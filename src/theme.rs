@@ -1,0 +1,562 @@
+//! Fonts, dark theme and the small custom widgets (cards, gauges, charts, bars, pills).
+
+#![forbid(unsafe_code)]
+use std::collections::VecDeque;
+use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
+
+use eframe::egui::{
+    self, epaint, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Id, Margin, Pos2, Rect, RichText,
+    Sense, Shadow, Shape, Stroke, TextStyle, Ui, Vec2,
+};
+use egui_plot::{GridMark, HoverPosition, Line, Plot, PlotPoints};
+
+use crate::procs::Sample;
+
+// ---------------------------------------------------------------------------------------------
+// Palette
+// ---------------------------------------------------------------------------------------------
+
+pub const BG: Color32 = Color32::from_rgb(15, 17, 21);
+pub const SIDEBAR: Color32 = Color32::from_rgb(19, 22, 27);
+pub const CARD: Color32 = Color32::from_rgb(23, 26, 33);
+pub const CARD_HOVER: Color32 = Color32::from_rgb(30, 34, 43);
+pub const BORDER: Color32 = Color32::from_rgb(36, 41, 52);
+pub const TRACK: Color32 = Color32::from_rgb(38, 43, 54);
+pub const TEXT: Color32 = Color32::from_rgb(232, 234, 240);
+pub const MUTED: Color32 = Color32::from_rgb(142, 150, 167);
+pub const FAINT: Color32 = Color32::from_rgb(98, 106, 124);
+pub const ACCENT: Color32 = Color32::from_rgb(88, 142, 255);
+pub const TEAL: Color32 = Color32::from_rgb(45, 212, 191);
+pub const GREEN: Color32 = Color32::from_rgb(52, 211, 153);
+pub const AMBER: Color32 = Color32::from_rgb(251, 191, 36);
+pub const RED: Color32 = Color32::from_rgb(248, 113, 113);
+pub const VIOLET: Color32 = Color32::from_rgb(167, 139, 250);
+
+pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let f = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
+    Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
+}
+
+/// Green below ~55%, blending to amber by ~70%, to red from ~80% to ~90%.
+pub fn level_color(frac: f32) -> Color32 {
+    if frac < 0.55 {
+        GREEN
+    } else if frac < 0.70 {
+        lerp_color(GREEN, AMBER, (frac - 0.55) / 0.15)
+    } else if frac < 0.80 {
+        AMBER
+    } else if frac < 0.90 {
+        lerp_color(AMBER, RED, (frac - 0.80) / 0.10)
+    } else {
+        RED
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fonts and theme
+// ---------------------------------------------------------------------------------------------
+
+const INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+const INTER_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
+const MONO_MEDIUM: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Medium.ttf");
+const PHOSPHOR: &[u8] = include_bytes!("../assets/fonts/Phosphor.ttf");
+
+pub fn semibold_family() -> FontFamily {
+    FontFamily::Name("semibold".into())
+}
+
+fn load_fonts(ctx: &egui::Context) {
+    let mut fonts = FontDefinitions::default();
+    let insert = |fonts: &mut FontDefinitions, name: &str, data: FontData| {
+        fonts.font_data.insert(name.to_owned(), Arc::new(data));
+    };
+    insert(&mut fonts, "inter", FontData::from_static(INTER_REGULAR));
+    insert(&mut fonts, "inter-semibold", FontData::from_static(INTER_SEMIBOLD));
+    insert(&mut fonts, "jetbrains-mono", FontData::from_static(MONO_MEDIUM));
+    fonts.font_data.insert("phosphor".to_owned(), Arc::new(FontData::from_static(PHOSPHOR)));
+
+    let default_prop = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    let default_mono = fonts.families.get(&FontFamily::Monospace).cloned().unwrap_or_default();
+    let with =
+        |first: &[&str], rest: &[String]| -> Vec<String> { first.iter().map(|s| (*s).to_owned()).chain(rest.iter().cloned()).collect() };
+    fonts.families.insert(FontFamily::Proportional, with(&["inter", "phosphor"], &default_prop));
+    fonts.families.insert(semibold_family(), with(&["inter-semibold", "phosphor"], &default_prop));
+    fonts.families.insert(FontFamily::Monospace, with(&["jetbrains-mono", "phosphor"], &default_mono));
+    ctx.set_fonts(fonts);
+}
+
+pub fn apply_theme(ctx: &egui::Context) {
+    load_fonts(ctx);
+
+    let mut v = egui::Visuals::dark();
+    v.panel_fill = BG;
+    v.window_fill = CARD;
+    v.extreme_bg_color = Color32::from_rgb(12, 14, 18);
+    v.faint_bg_color = Color32::from_rgb(19, 22, 28);
+    v.code.bg_color = TRACK;
+    v.window_stroke = Stroke::new(1.0_f32, BORDER);
+    v.window_corner_radius = CornerRadius::same(14);
+    v.menu_corner_radius = CornerRadius::same(10);
+    v.window_shadow = Shadow { offset: [0, 10], blur: 32, spread: 0, color: Color32::from_black_alpha(140) };
+    v.popup_shadow = Shadow { offset: [0, 6], blur: 20, spread: 0, color: Color32::from_black_alpha(120) };
+    v.selection.bg_fill = ACCENT.gamma_multiply(0.22);
+    v.selection.stroke = Stroke::new(1.0_f32, ACCENT);
+    v.hyperlink_color = ACCENT;
+    v.override_text_color = Some(TEXT);
+    // egui_extras 0.38 tables ignore item_spacing and pad cells with `table.cell_margin` instead;
+    // 8 px top/bottom reproduces the 0.31 row pitch (row height + 16).
+    v.table.cell_margin = Margin::symmetric(4, 8);
+    let r = CornerRadius::same(8);
+    v.widgets.noninteractive.bg_fill = CARD;
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER);
+    v.widgets.noninteractive.corner_radius = r;
+    for (w, fill) in [
+        (&mut v.widgets.inactive, Color32::from_rgb(34, 39, 50)),
+        (&mut v.widgets.hovered, Color32::from_rgb(44, 51, 66)),
+        (&mut v.widgets.active, ACCENT.gamma_multiply(0.45)),
+        (&mut v.widgets.open, Color32::from_rgb(44, 51, 66)),
+    ] {
+        w.weak_bg_fill = fill;
+        w.bg_fill = fill;
+        w.corner_radius = r;
+        w.bg_stroke = Stroke::NONE;
+    }
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT.gamma_multiply(0.55));
+    v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
+    v.widgets.hovered.expansion = 0.0;
+    v.widgets.active.expansion = 0.0;
+    ctx.set_visuals(v);
+
+    ctx.all_styles_mut(|s| {
+        s.spacing.item_spacing = Vec2::new(8.0, 8.0);
+        s.spacing.button_padding = Vec2::new(14.0, 7.0);
+        s.spacing.interact_size = Vec2::new(36.0, 32.0);
+        s.spacing.window_margin = Margin::same(16);
+        s.spacing.scroll = egui::style::ScrollStyle::solid();
+        s.spacing.scroll.bar_width = 8.0;
+        s.spacing.scroll.bar_inner_margin = 2.0;
+        s.spacing.scroll.bar_outer_margin = 2.0;
+        s.interaction.selectable_labels = false;
+        let f = |size: f32| FontId::new(size, FontFamily::Proportional);
+        s.text_styles.insert(TextStyle::Heading, FontId::new(24.0, semibold_family()));
+        s.text_styles.insert(TextStyle::Body, f(14.0));
+        s.text_styles.insert(TextStyle::Button, f(14.0));
+        s.text_styles.insert(TextStyle::Small, f(12.0));
+        s.text_styles.insert(TextStyle::Monospace, FontId::new(13.0, FontFamily::Monospace));
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Text helpers
+// ---------------------------------------------------------------------------------------------
+
+/// Semibold body text.
+pub fn semi(text: impl Into<String>) -> RichText {
+    RichText::new(text.into()).family(semibold_family())
+}
+
+/// Section header: 16 px semibold.
+pub fn h2(text: impl Into<String>) -> RichText {
+    RichText::new(text.into()).family(semibold_family()).size(16.0)
+}
+
+/// Body text in the muted colour.
+pub fn muted(text: impl Into<String>) -> RichText {
+    RichText::new(text.into()).color(MUTED)
+}
+
+/// Caption: 12 px muted.
+pub fn caption(text: impl Into<String>) -> RichText {
+    RichText::new(text.into()).size(12.0).color(MUTED)
+}
+
+/// Tabular numbers (PIDs, sizes, rates).
+pub fn num(text: impl Into<String>) -> RichText {
+    RichText::new(text.into()).monospace().size(13.0)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Containers
+// ---------------------------------------------------------------------------------------------
+
+pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    Frame::new()
+        .fill(CARD)
+        .stroke(Stroke::new(1.0_f32, BORDER))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::same(16))
+        .shadow(Shadow { offset: [0, 3], blur: 14, spread: 0, color: Color32::from_black_alpha(70) })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+            add(ui)
+        })
+        .inner
+}
+
+/// A card that matches the height of its sibling in the same row (`group`, with `idx` 0 or 1).
+pub fn card_eq<R>(ui: &mut Ui, group: &str, idx: usize, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let ctx = ui.ctx().clone();
+    let key = |i: usize| Id::unique((group, i));
+    let min_h = (0..2).map(|i| ctx.data(|d| d.get_temp::<f32>(key(i))).unwrap_or(0.0)).fold(0.0_f32, f32::max);
+    card(ui, |ui| {
+        ui.set_min_height(min_h);
+        let out = ui.vertical(add);
+        ctx.data_mut(|d| d.insert_temp(key(idx), out.response.rect.height()));
+        out.inner
+    })
+}
+
+/// A tinted notice box (amber for warnings).
+pub fn notice<R>(ui: &mut Ui, color: Color32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    Frame::new()
+        .fill(color.gamma_multiply(0.10))
+        .stroke(Stroke::new(1.0_f32, color.gamma_multiply(0.35)))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(14, 12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
+}
+
+pub fn page_title(ui: &mut Ui, icon: &str, title: &str, subtitle: &str) {
+    page_header(ui, icon, title, subtitle, |_| {});
+}
+
+/// Clicked by the How it works button in a page header. App::update consumes this once per frame.
+pub fn request_explain(ui: &mut Ui) {
+    ui.ctx().data_mut(|d| d.insert_temp(Id::unique("wt_open_explain"), true));
+}
+
+pub fn take_explain_request(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|d| d.remove_temp::<bool>(Id::unique("wt_open_explain")).unwrap_or(false))
+}
+
+pub fn how_it_works_button(ui: &mut Ui) -> bool {
+    let label = format!("{}  How it works", crate::icons::INFO);
+    ui.add(egui::Button::new(RichText::new(label).color(TEXT).size(13.0)).fill(CARD).stroke(Stroke::new(1.0_f32, BORDER)))
+        .on_hover_text("How this page works")
+        .clicked()
+}
+
+/// A rounded-square tile with an icon glyph, tinted by `color`.
+pub fn icon_badge(ui: &mut Ui, icon: &str, color: Color32, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same((size * 0.28) as u8), color.gamma_multiply(0.16));
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon, FontId::proportional(size * 0.5), color);
+}
+
+/// A capsule label, optionally with a leading icon.
+pub fn pill(ui: &mut Ui, icon: Option<&str>, text: &str, color: Color32) {
+    let font = FontId::new(12.5, semibold_family());
+    let text_galley = ui.painter().layout_no_wrap(text.to_owned(), font, color);
+    let icon_galley = icon.map(|i| ui.painter().layout_no_wrap(i.to_owned(), FontId::proportional(14.0), color));
+    let icon_w = icon_galley.as_ref().map_or(0.0, |g| g.size().x + 5.0);
+    let size = Vec2::new(text_galley.size().x + icon_w + 20.0, 24.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::same(12), color.gamma_multiply(0.16));
+    let mut x = rect.left() + 10.0;
+    if let Some(g) = icon_galley {
+        let w = g.size().x;
+        p.galley(Pos2::new(x, rect.center().y - g.size().y / 2.0), g, color);
+        x += w + 5.0;
+    }
+    p.galley(Pos2::new(x, rect.center().y - text_galley.size().y / 2.0), text_galley, color);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Gauge, sparkline, bars
+// ---------------------------------------------------------------------------------------------
+
+/// 270-degree ring gauge with a gradient arc, round caps, and a value + label in the middle.
+pub fn gauge(ui: &mut Ui, id: &str, frac: f32, color: Color32, value: &str, label: &str, size: f32) {
+    let frac = ui.ctx().animate_value_with_time(Id::unique(id), frac.clamp(0.0, 1.0), 0.6);
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    let painter = ui.painter_at(rect.expand(2.0));
+    let thickness = (size * 0.105).max(8.0);
+    let radius = size * 0.5 - thickness * 0.5 - 2.0;
+    let c = rect.center();
+    let start = 0.75 * PI;
+    let sweep = 1.5 * PI;
+    let point = |a: f32| c + Vec2::new(a.cos(), a.sin()) * radius;
+    let arc = |f: f32| -> Vec<Pos2> {
+        let n = ((110.0 * f).ceil() as usize).max(2);
+        (0..=n).map(|i| point(start + sweep * f * (i as f32 / n as f32))).collect()
+    };
+    painter.add(Shape::line(arc(1.0), Stroke::new(thickness, TRACK)));
+    painter.circle_filled(point(start), thickness / 2.0, TRACK);
+    painter.circle_filled(point(start + sweep), thickness / 2.0, TRACK);
+    if frac > 0.003 {
+        let dark = lerp_color(color, Color32::from_rgb(20, 24, 32), 0.45);
+        let stroke = epaint::PathStroke::new_uv(thickness, move |_, p| {
+            let a = (p - c).angle();
+            let t = ((a - start).rem_euclid(TAU) / sweep).clamp(0.0, 1.0);
+            lerp_color(dark, color, (t / frac.max(0.01)).clamp(0.0, 1.0))
+        });
+        painter.add(epaint::PathShape::line(arc(frac), stroke));
+        painter.circle_filled(point(start), thickness / 2.0, dark);
+        painter.circle_filled(point(start + sweep * frac), thickness / 2.0, color);
+    }
+    let mut vsize = (size * 0.2).clamp(18.0, 34.0);
+    let inner = radius * 1.45;
+    let wide = painter.layout_no_wrap(value.to_owned(), FontId::new(vsize, semibold_family()), TEXT).size().x;
+    if wide > inner {
+        vsize *= inner / wide;
+    }
+    painter.text(c + Vec2::new(0.0, -size * 0.02), Align2::CENTER_CENTER, value, FontId::new(vsize, semibold_family()), TEXT);
+    painter.text(c + Vec2::new(0.0, size * 0.15), Align2::CENTER_CENTER, label, FontId::proportional(12.0), MUTED);
+}
+
+/// A smooth line with a soft gradient fill underneath.
+pub fn sparkline(ui: &mut Ui, values: &[f32], max: f32, color: Color32, height: f32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+    let painter = ui.painter_at(rect);
+    if values.len() < 2 {
+        return;
+    }
+    let max = max.max(f32::EPSILON);
+    let pad = 3.0;
+    let pts: Vec<Pos2> = values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            Pos2::new(
+                rect.left() + rect.width() * i as f32 / (values.len() - 1) as f32,
+                rect.bottom() - pad - (v / max).clamp(0.0, 1.0) * (rect.height() - 2.0 * pad),
+            )
+        })
+        .collect();
+    let mut mesh = epaint::Mesh::default();
+    let top = color.gamma_multiply(0.34);
+    let bottom = Color32::TRANSPARENT;
+    for p in &pts {
+        mesh.colored_vertex(*p, top);
+        mesh.colored_vertex(Pos2::new(p.x, rect.bottom()), bottom);
+    }
+    for i in 0..pts.len() as u32 - 1 {
+        let k = i * 2;
+        mesh.add_triangle(k, k + 1, k + 2);
+        mesh.add_triangle(k + 1, k + 3, k + 2);
+    }
+    painter.add(Shape::mesh(mesh));
+    painter.add(Shape::line(pts, Stroke::new(1.8_f32, color)));
+}
+
+/// Horizontal bar-chart row: label, rounded bar, value.
+pub fn hbar(ui: &mut Ui, label: &str, frac: f32, value: &str, color: Color32) {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());
+    let p = ui.painter_at(rect);
+    let label_w = (rect.width() * 0.34).min(190.0);
+    let value_w = 76.0;
+    let name: String = if label.chars().count() > 22 { label.chars().take(21).collect::<String>() + "…" } else { label.to_owned() };
+    p.text(rect.left_center(), Align2::LEFT_CENTER, name, FontId::proportional(14.0), TEXT);
+    let bar = Rect::from_min_max(
+        Pos2::new(rect.left() + label_w, rect.center().y - 4.0),
+        Pos2::new(rect.right() - value_w, rect.center().y + 4.0),
+    );
+    p.rect_filled(bar, CornerRadius::same(4), TRACK);
+    let w = (bar.width() * frac.clamp(0.0, 1.0)).max(if frac > 0.0 { 10.0 } else { 0.0 });
+    if w > 0.0 {
+        let fill = Rect::from_min_size(bar.min, Vec2::new(w, bar.height()));
+        p.rect_filled(fill, CornerRadius::same(4), color);
+    }
+    p.text(rect.right_center(), Align2::RIGHT_CENTER, value, FontId::new(13.0, FontFamily::Monospace), MUTED);
+    resp.on_hover_text(label);
+}
+
+/// A slim usage bar that fills the current table cell, with the value in mono text on the right.
+pub fn usage_bar(ui: &mut Ui, frac: f32, text: &str, color: Color32, strong: bool) {
+    let w = ui.available_width().max(40.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 22.0), Sense::hover());
+    let p = ui.painter_at(rect);
+    let font = FontId::new(13.0, FontFamily::Monospace);
+    let galley = p.layout_no_wrap(text.to_owned(), font, if strong { Color32::WHITE } else { TEXT });
+    let tw = galley.size().x;
+    let bar_right = (rect.right() - tw - 12.0).max(rect.left() + 24.0);
+    p.galley(Pos2::new(rect.right() - tw, rect.center().y - galley.size().y / 2.0), galley, TEXT);
+    let bar = Rect::from_min_max(Pos2::new(rect.left(), rect.center().y - 3.0), Pos2::new(bar_right, rect.center().y + 3.0));
+    p.rect_filled(bar, CornerRadius::same(3), TRACK);
+    let frac = frac.clamp(0.0, 1.0);
+    if frac > 0.0 {
+        let fill = Rect::from_min_size(bar.min, Vec2::new((bar.width() * frac).max(6.0), bar.height()));
+        p.rect_filled(fill, CornerRadius::same(3), color);
+    }
+}
+
+/// A compact tile for per-core load: small label and value above a thin bar.
+pub fn mini_bar(ui: &mut Ui, label: &str, frac: f32, text: &str, color: Color32, width: f32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 34.0), Sense::hover());
+    let p = ui.painter_at(rect);
+    p.text(rect.left_top() + Vec2::new(0.0, 1.0), Align2::LEFT_TOP, label, FontId::proportional(12.0), MUTED);
+    p.text(rect.right_top() + Vec2::new(0.0, 1.0), Align2::RIGHT_TOP, text, FontId::new(12.0, FontFamily::Monospace), TEXT);
+    let bar = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - 7.0), Pos2::new(rect.right(), rect.bottom() - 2.0));
+    p.rect_filled(bar, CornerRadius::same(3), TRACK);
+    let frac = frac.clamp(0.0, 1.0);
+    if frac > 0.0 {
+        let fill = Rect::from_min_size(bar.min, Vec2::new((bar.width() * frac).max(5.0), bar.height()));
+        p.rect_filled(fill, CornerRadius::same(3), color);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Charts
+// ---------------------------------------------------------------------------------------------
+
+pub struct Series {
+    pub color: Color32,
+    pub y: fn(&Sample) -> f64,
+    pub legend: &'static str,
+}
+
+/// Rolling 60-second line chart (egui_plot) with a soft filled area, subtle grid and a legend.
+pub fn chart(ui: &mut Ui, id: &str, history: &VecDeque<Sample>, height: f32, y_max: f64, series: &[Series], fmt: fn(f64) -> String) {
+    ui.horizontal(|ui| {
+        for s in series {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+            ui.painter().rect_filled(r, CornerRadius::same(3), s.color);
+            ui.label(caption(s.legend));
+            ui.add_space(6.0);
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(caption(format!("max {}", fmt(y_max))));
+        });
+    });
+    let y_max = y_max.max(1.0);
+    let now = history.back().map_or(60.0, |s| f64::from(s.t));
+    Frame::new()
+        .fill(Color32::from_rgb(18, 21, 27))
+        .stroke(Stroke::new(1.0_f32, BORDER))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(6, 6))
+        .show(ui, |ui| {
+            Plot::new(id.to_owned())
+                .height(height)
+                .allow_zoom(false)
+                .allow_drag(false)
+                .allow_scroll(false)
+                .allow_boxed_zoom(false)
+                .allow_double_click_reset(false)
+                .show_axes([false, false])
+                .show_grid([false, true])
+                .show_background(false)
+                .set_margin_fraction(Vec2::ZERO)
+                .include_x(now - 60.0)
+                .include_x(now)
+                .include_y(0.0)
+                .include_y(y_max)
+                .y_grid_spacer(move |_| (1..4).map(|i| GridMark { value: y_max * f64::from(i) / 4.0, step_size: y_max / 4.0 }).collect())
+                .cursor_color(Color32::from_white_alpha(70))
+                .label_formatter(move |pos| {
+                    Some(match pos {
+                        HoverPosition::NearDataPoint { plot_name, position, .. } => format!("{plot_name}  {}", fmt(position.y)),
+                        HoverPosition::Elsewhere { position } => format!("  {}", fmt(position.y)),
+                    })
+                })
+                .show(ui, |plot| {
+                    for s in series {
+                        let pts: PlotPoints = history.iter().map(|p| [f64::from(p.t), (s.y)(p)]).collect();
+                        plot.line(Line::new(s.legend, pts).color(s.color).width(2.2_f32).fill(0.0_f32).fill_alpha(0.16_f32));
+                    }
+                });
+        });
+    ui.horizontal(|ui| {
+        ui.label(caption("60 s ago"));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(caption("now"));
+        });
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shared bits for the management pages
+// ---------------------------------------------------------------------------------------------
+
+/// Page title with controls (for example Refresh) aligned to the right.
+pub fn page_header(ui: &mut Ui, icon: &str, title: &str, subtitle: &str, right: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        icon_badge(ui, icon, ACCENT, 44.0);
+        ui.add_space(4.0);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.heading(title);
+            if !subtitle.is_empty() {
+                ui.label(muted(subtitle));
+            }
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            right(ui);
+            if how_it_works_button(ui) {
+                request_explain(ui);
+            }
+        });
+    });
+    ui.add_space(8.0);
+}
+
+/// A filled accent button for the main action on a page.
+pub fn primary_button(ui: &mut Ui, enabled: bool, text: impl Into<String>) -> egui::Response {
+    ui.add_enabled(
+        enabled,
+        egui::Button::new(RichText::new(text.into()).color(Color32::WHITE).family(semibold_family())).fill(if enabled {
+            ACCENT.gamma_multiply(0.9)
+        } else {
+            TRACK
+        }),
+    )
+}
+
+/// Summary tile: icon, small label, large value and an optional caption.
+pub fn stat_tile(ui: &mut Ui, icon: &str, color: Color32, label: &str, value: &str, sub: &str) {
+    card(ui, |ui| {
+        ui.horizontal(|ui| {
+            icon_badge(ui, icon, color, 40.0);
+            ui.add_space(2.0);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.label(caption(label));
+                ui.add(egui::Label::new(RichText::new(value).family(semibold_family()).size(17.0).color(TEXT)).truncate());
+                if !sub.is_empty() {
+                    ui.add(egui::Label::new(caption(sub)).truncate());
+                }
+            });
+        });
+    });
+}
+
+/// Two-column key/value list (muted keys, normal values).
+pub fn kv_grid(ui: &mut Ui, id: &str, rows: &[(String, String)]) {
+    egui::Grid::new(id).num_columns(2).spacing([24.0, 8.0]).min_col_width(120.0).show(ui, |ui| {
+        for (k, v) in rows {
+            ui.label(muted(k));
+            ui.add(egui::Label::new(RichText::new(v).color(TEXT)).wrap());
+            ui.end_row();
+        }
+    });
+}
+
+/// Upper-case table header cell.
+pub fn table_head(ui: &mut Ui, text: &str, right: bool) {
+    let t = RichText::new(text.to_uppercase()).size(11.5).family(semibold_family()).color(MUTED);
+    if right {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(t);
+        });
+    } else {
+        ui.label(t);
+    }
+}
+
+/// Centered spinner with a label, for pages that are still loading.
+pub fn loading(ui: &mut Ui, text: &str) {
+    card(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(muted(text));
+        });
+    });
+}

@@ -1,0 +1,88 @@
+[package]
+name = "windows-toolbox"
+version = "0.9.2"
+edition = "2021"
+description = "Local AI PC Manager (formerly Windows Toolbox): a Windows PC manager with local-LLM agents, a GPU trainer and a 'Know my PC' index. Process manager, security checks, inventory, services, scheduled tasks and reports."
+license = "MIT"
+repository = "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager"
+readme = "README.md"
+keywords = ["windows", "system-tools", "egui", "ollama", "local-llm"]
+categories = ["command-line-utilities", "gui"]
+authors = ["Krishna Venkataraman"]
+build = "build.rs"
+publish = false
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow", "wgpu", "default_fonts"] }
+egui_extras = "0.38"
+egui_plot = "0.39"
+sysinfo = "0.40"
+csv = "1"
+roxmltree = "0.21"
+# Know my PC (v0.9.0): unpacking .docx files (raw deflate with a size limit against zip bombs).
+miniz_oxide = "0.9"
+# Agents (v0.8.0): agent definitions, run history and LLM requests/responses are JSON.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Blocking HTTP client for the Ollama and OpenAI-compatible providers, on worker threads only.
+# rustls with the ring provider (no OpenSSL, no C toolchain beyond what ring needs) and the
+# operating system's certificate store (platform-verifier), so corporate roots work.
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+
+# The app targets Windows. These are only for the Linux preview build used to render screenshots.
+[target.'cfg(not(windows))'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow", "wgpu", "default_fonts", "x11"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(windows)'.dependencies]
+wmi = { version = "0.18", default-features = false }
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_Media",
+    "Win32_Media_MediaFoundation",
+    "Win32_Graphics_Gdi",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Cryptography_Catalog",
+    "Win32_Security_Credentials",
+    "Win32_Security_WinTrust",
+    "Win32_System_Registry",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Services",
+    "Win32_System_SystemInformation",
+    "Win32_UI_Shell",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+    "Win32_System_JobObjects",
+    "Win32_System_Power",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell_Common",
+    # Duplicate apps (v0.9.2): list and remove Store packages for the current user.
+    "ApplicationModel",
+    "Foundation",
+    "Foundation_Collections",
+    "Management_Deployment",
+    "System",
+]
+
+[dev-dependencies]
+# Property-based fuzz tests for the parsers (src/fuzz_tests.rs). Run more cases with
+# PROPTEST_CASES=20000 cargo test --release fuzz_
+proptest = { version = "1", default-features = false, features = ["std"] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

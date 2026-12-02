@@ -1,0 +1,50 @@
+# Build output
+/target/
+**/*.rs.bk
+/dist/
+/out/
+/build/
+
+# Binaries and packages are published as GitHub release assets, never committed
+*.exe
+*.dll
+*.pdb
+*.msi
+*.zip
+*.7z
+*.tar.gz
+
+# Signing material: keys, certificates with private parts, passwords. These live OUTSIDE the repository.
+*.pfx
+*.p12
+*.key
+*.pem
+*.snk
+*.jks
+*.keystore
+codesign.*
+*-signing/
+signing/
+signed-*/
+
+# Secrets and local settings
+.env
+.env.*
+*.secret
+/secrets.*
+/credentials*
+*.token
+
+# Screenshots and scratch output from local preview runs (curated ones live in docs/screenshots)
+/screenshots/
+/shots/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Allowed exceptions
+!docs/screenshots/*.png

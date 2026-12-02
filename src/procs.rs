@@ -1,0 +1,673 @@
+//! Process sampling, system-wide stats, heavy-usage alerts, and process actions.
+
+// Unsafe is needed here: Win32 process calls (OpenProcess, TerminateProcess, SetPriorityClass...) have no safe wrappers. Every block has a SAFETY comment.
+#![allow(unsafe_code)]
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
+
+use sysinfo::{DiskRefreshKind, Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System};
+
+#[cfg(not(windows))]
+#[path = "procs_demo.rs"]
+mod demo;
+
+pub use native::{creation_time, local_time_label, set_priority, terminate};
+
+const HISTORY_SECS: f32 = 60.0;
+/// Older alerts are dropped so the list cannot grow without bound.
+const MAX_ALERTS: usize = 50;
+
+#[derive(Clone, Debug)]
+pub struct ProcRow {
+    pub pid: u32,
+    pub name: String,
+    /// Percent of total CPU capacity (like Task Manager), 0..100.
+    pub cpu: f32,
+    pub mem_bytes: u64,
+    /// Disk read + write in bytes/second since the previous sample.
+    pub disk_bps: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct DiskRow {
+    pub mount: String,
+    pub used: u64,
+    pub free: u64,
+    pub total: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct NicRow {
+    pub name: String,
+    pub down_bps: f64,
+    pub up_bps: f64,
+}
+
+#[derive(Clone, Copy)]
+pub struct Sample {
+    pub t: f32,
+    pub cpu: f32,
+    pub mem: u64,
+    pub swap: u64,
+    pub net_down: f64,
+    pub net_up: f64,
+    pub disk_io: f64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum AlertKind {
+    Cpu,
+    Memory,
+}
+
+impl AlertKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            AlertKind::Cpu => "CPU",
+            AlertKind::Memory => "Memory",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Alert {
+    pub id: u64,
+    pub pid: u32,
+    pub name: String,
+    pub kind: AlertKind,
+    pub value: String,
+    pub at: String,
+}
+
+pub struct Alerts {
+    next_id: u64,
+    watching: HashMap<(u32, AlertKind), Instant>,
+    dismissed: HashSet<(u32, AlertKind)>,
+    pub active: Vec<Alert>,
+}
+
+impl Alerts {
+    pub fn new() -> Self {
+        Self { next_id: 1, watching: HashMap::new(), dismissed: HashSet::new(), active: Vec::new() }
+    }
+
+    pub fn update(&mut self, rows: &[ProcRow], cpu_pct: f32, mem_bytes: u64, hold: Duration) {
+        let live: HashSet<u32> = rows.iter().map(|r| r.pid).collect();
+        for r in rows {
+            if protection(r.pid, &r.name) == Protection::Critical {
+                continue;
+            }
+            self.consider(r, AlertKind::Cpu, r.cpu >= cpu_pct, hold, format!("{:.0}%", r.cpu));
+            self.consider(r, AlertKind::Memory, r.mem_bytes >= mem_bytes, hold, fmt_bytes(r.mem_bytes));
+        }
+        self.watching.retain(|(pid, _), _| live.contains(pid));
+        self.dismissed.retain(|(pid, _)| live.contains(pid));
+    }
+
+    fn consider(&mut self, r: &ProcRow, kind: AlertKind, over: bool, hold: Duration, value: String) {
+        let key = (r.pid, kind);
+        if !over {
+            self.watching.remove(&key);
+            self.dismissed.remove(&key);
+            return;
+        }
+        if let Some(a) = self.active.iter_mut().find(|a| a.pid == r.pid && a.kind == kind) {
+            a.value = value;
+            a.name = r.name.clone();
+            return;
+        }
+        if self.dismissed.contains(&key) {
+            return;
+        }
+        let start = *self.watching.entry(key).or_insert_with(Instant::now);
+        if start.elapsed() >= hold {
+            self.active.insert(0, Alert { id: self.next_id, pid: r.pid, name: r.name.clone(), kind, value, at: local_time_label() });
+            self.next_id += 1;
+            self.watching.remove(&key);
+            self.active.truncate(MAX_ALERTS);
+        }
+    }
+
+    pub fn dismiss(&mut self, id: u64) {
+        if let Some(i) = self.active.iter().position(|a| a.id == id) {
+            let a = self.active.remove(i);
+            self.dismissed.insert((a.pid, a.kind));
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Protection {
+    None,
+    /// Killing it would break the session; only a warning-confirm is offered.
+    Warn,
+    /// Never touched by this app.
+    Critical,
+}
+
+const CRITICAL: &[&str] = &[
+    "system",
+    "system idle process",
+    "registry",
+    "memory compression",
+    "secure system",
+    "smss.exe",
+    "csrss.exe",
+    "wininit.exe",
+    "services.exe",
+    "lsass.exe",
+    "winlogon.exe",
+    "fontdrvhost.exe",
+    "dwm.exe",
+];
+
+pub fn protection(pid: u32, name: &str) -> Protection {
+    let n = name.to_ascii_lowercase();
+    if pid <= 4 || pid == std::process::id() || CRITICAL.contains(&n.as_str()) {
+        Protection::Critical
+    } else if n == "explorer.exe" {
+        Protection::Warn
+    } else {
+        Protection::None
+    }
+}
+
+/// One snapshot of everything the pages show. Produced by the sampler thread every 2 s.
+#[derive(Clone, Default)]
+pub struct Stats {
+    pub rows: Vec<ProcRow>,
+    pub total_cpu: f32,
+    pub per_core: Vec<f32>,
+    pub cpu_brand: String,
+    pub mem_used: u64,
+    pub mem_total: u64,
+    pub swap_used: u64,
+    pub swap_total: u64,
+    pub disk_rows: Vec<DiskRow>,
+    pub disk_read_bps: f64,
+    pub disk_write_bps: f64,
+    pub nic_rows: Vec<NicRow>,
+    pub net_down_bps: f64,
+    pub net_up_bps: f64,
+    pub uptime_secs: u64,
+    pub history: VecDeque<Sample>,
+}
+
+impl Stats {
+    pub fn exists(&self, pid: u32) -> bool {
+        self.rows.iter().any(|r| r.pid == pid)
+    }
+}
+
+/// Compares the name and creation time captured at selection with what the just-opened process
+/// reports. Used by `open_checked`; unit-tested without Windows.
+///
+/// It fails closed: if the current name cannot be read, or either creation time is unknown, the
+/// action is refused rather than guessed. (PIDs are reused, so "probably the same" is not enough
+/// to end a process.)
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn identity_matches(
+    expected_name: &str,
+    expected_created: Option<u64>,
+    actual_file: &str,
+    actual_created: Option<u64>,
+) -> Result<(), String> {
+    if actual_file.is_empty() {
+        return Err("could not be identified (its name cannot be read); nothing was changed".to_owned());
+    }
+    if expected_name.is_empty() || !actual_file.eq_ignore_ascii_case(expected_name) {
+        return Err(format!("now belongs to {actual_file}, not {expected_name}; nothing was changed"));
+    }
+    match (expected_created, actual_created) {
+        (Some(want), Some(got)) if want == got => Ok(()),
+        (Some(_), Some(_)) => Err(format!("now belongs to {actual_file} (same name, started later); nothing was changed")),
+        _ => Err("could not be verified (start time unavailable); refresh the list, select it again and retry".to_owned()),
+    }
+}
+
+/// Handle to the background sampler thread. The UI thread never calls sysinfo itself, so a slow
+/// process or drive query can never freeze the window.
+pub struct Sampler {
+    rx: Receiver<Stats>,
+    wake: Sender<()>,
+}
+
+impl Sampler {
+    pub fn spawn(ctx: eframe::egui::Context, every: Duration) -> Self {
+        let (tx, rx) = channel();
+        let (wake, wake_rx) = channel::<()>();
+        std::thread::Builder::new()
+            .name("sampler".to_owned())
+            .spawn(move || {
+                let mut engine = Engine::new();
+                loop {
+                    if tx.send(engine.s.clone()).is_err() {
+                        break; // the window has closed
+                    }
+                    ctx.request_repaint();
+                    match wake_rx.recv_timeout(every) {
+                        Ok(()) | Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    }
+                    while wake_rx.try_recv().is_ok() {}
+                    engine.refresh();
+                }
+            })
+            .expect("failed to start the sampler thread");
+        Self { rx, wake }
+    }
+
+    /// The newest snapshot, if one arrived since the last call.
+    pub fn latest(&self) -> Option<Stats> {
+        self.rx.try_iter().last()
+    }
+
+    /// Ask for a fresh sample now (for example right after ending a process).
+    pub fn wake(&self) {
+        let _ = self.wake.send(());
+    }
+}
+
+/// One snapshot taken on the calling thread (about 1 s, so CPU use can be measured). For agent
+/// tools, which run on a worker thread.
+pub fn snapshot_blocking() -> Stats {
+    let mut e = Engine::new();
+    std::thread::sleep(Duration::from_millis(1000));
+    e.refresh();
+    e.s
+}
+
+/// sysinfo 0.40 constructors are fallible (`Error::Unsupported`); a missing source just leaves its
+/// part of the dashboard empty instead of panicking.
+struct Engine {
+    sys: Option<System>,
+    disks: Option<Disks>,
+    networks: Option<Networks>,
+    last: Instant,
+    started: Instant,
+    cores: f32,
+    s: Stats,
+}
+
+impl Engine {
+    fn new() -> Self {
+        let mut sys = System::new().ok();
+        if let Some(sys) = sys.as_mut() {
+            sys.refresh_cpu_all();
+        }
+        let cpus = sys.as_ref().map_or(&[][..], System::cpus);
+        let cpu_brand =
+            cpus.first().map(|c| c.brand().trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Unknown CPU".to_owned());
+        let mut e = Self {
+            cores: cpus.len().max(1) as f32,
+            sys,
+            disks: Disks::new_with_refreshed_list_specifics(DiskRefreshKind::everything()).ok(),
+            networks: Networks::new_with_refreshed_list().ok(),
+            last: Instant::now(),
+            started: Instant::now(),
+            s: Stats { cpu_brand, uptime_secs: System::uptime().unwrap_or(0), ..Stats::default() },
+        };
+        #[cfg(not(windows))]
+        if demo::enabled() {
+            demo::seed(&mut e.s);
+            return e;
+        }
+        e.refresh();
+        e
+    }
+    fn refresh(&mut self) {
+        #[cfg(not(windows))]
+        if demo::enabled() {
+            demo::fill(&mut self.s);
+            return;
+        }
+        let kind = ProcessRefreshKind::nothing().with_cpu().with_memory().with_disk_usage();
+        if let Some(sys) = self.sys.as_mut() {
+            sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+            sys.refresh_cpu_usage();
+            sys.refresh_memory();
+            if sys.cpus().len() as f32 != self.cores {
+                self.cores = sys.cpus().len().max(1) as f32;
+            }
+        }
+        if let Some(disks) = self.disks.as_mut() {
+            disks.refresh_specifics(true, DiskRefreshKind::everything());
+        }
+        if let Some(networks) = self.networks.as_mut() {
+            networks.refresh(true);
+        }
+        let secs = self.last.elapsed().as_secs_f64().max(0.001);
+        self.last = Instant::now();
+        self.refresh_system(secs);
+        self.refresh_disks(secs);
+        self.refresh_networks(secs);
+        self.push_history();
+    }
+
+    fn refresh_system(&mut self, secs: f64) {
+        let Some(sys) = self.sys.as_ref() else { return };
+        self.s.rows = sys
+            .processes()
+            .iter()
+            .map(|(pid, p)| {
+                let d = p.disk_usage();
+                ProcRow {
+                    pid: pid.as_u32(),
+                    name: p.name().to_string_lossy().into_owned(),
+                    cpu: (p.cpu_usage() / self.cores).min(100.0),
+                    mem_bytes: p.memory(),
+                    disk_bps: (d.read_bytes + d.written_bytes) as f64 / secs,
+                }
+            })
+            .collect();
+        self.s.total_cpu = sys.global_cpu_usage();
+        self.s.per_core = sys.cpus().iter().map(|c| c.usage().min(100.0)).collect();
+        self.s.mem_used = sys.used_memory();
+        self.s.mem_total = sys.total_memory();
+        self.s.swap_used = sys.used_swap();
+        self.s.swap_total = sys.total_swap();
+        if let Ok(up) = System::uptime() {
+            self.s.uptime_secs = up;
+        }
+    }
+
+    fn refresh_disks(&mut self, secs: f64) {
+        let Some(disks) = self.disks.as_ref() else { return };
+        let mut seen_disks = HashSet::new();
+        let mut read = 0u64;
+        let mut write = 0u64;
+        self.s.disk_rows = disks
+            .iter()
+            .filter(|d| d.total_space() > 0)
+            .map(|d| {
+                let key = d.name().to_string_lossy().into_owned();
+                if seen_disks.insert(key) {
+                    let u = d.usage();
+                    read += u.read_bytes;
+                    write += u.written_bytes;
+                }
+                let total = d.total_space();
+                let free = d.available_space();
+                DiskRow { mount: d.mount_point().display().to_string(), used: total.saturating_sub(free), free, total }
+            })
+            .collect();
+        self.s.disk_read_bps = read as f64 / secs;
+        self.s.disk_write_bps = write as f64 / secs;
+    }
+
+    fn refresh_networks(&mut self, secs: f64) {
+        let Some(networks) = self.networks.as_ref() else { return };
+        let mut down = 0.0;
+        let mut up = 0.0;
+        self.s.nic_rows = networks
+            .iter()
+            .map(|(name, data)| (name.to_string_lossy(), data))
+            .filter(|(name, _)| !is_loopback(name))
+            .map(|(name, data)| {
+                let d = data.received() as f64 / secs;
+                let u = data.transmitted() as f64 / secs;
+                down += d;
+                up += u;
+                NicRow { name: crate::safety::clip_text(&name, 128), down_bps: d, up_bps: u }
+            })
+            .collect();
+        self.s.nic_rows.sort_by(|a, b| b.down_bps.total_cmp(&a.down_bps));
+        self.s.net_down_bps = down;
+        self.s.net_up_bps = up;
+    }
+
+    fn push_history(&mut self) {
+        let t = self.started.elapsed().as_secs_f32();
+        self.s.history.push_back(Sample {
+            t,
+            cpu: self.s.total_cpu,
+            mem: self.s.mem_used,
+            swap: self.s.swap_used,
+            net_down: self.s.net_down_bps,
+            net_up: self.s.net_up_bps,
+            disk_io: self.s.disk_read_bps + self.s.disk_write_bps,
+        });
+        while self.s.history.front().is_some_and(|s| t - s.t > HISTORY_SECS) {
+            self.s.history.pop_front();
+        }
+    }
+}
+
+fn is_loopback(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n.contains("loopback") || n == "lo" || n.starts_with("lo:")
+}
+
+#[derive(Clone, Copy)]
+pub enum Priority {
+    Normal,
+    BelowNormal,
+    Idle,
+}
+
+impl Priority {
+    pub fn label(self) -> &'static str {
+        match self {
+            Priority::Normal => "Normal",
+            Priority::BelowNormal => "Below normal",
+            Priority::Idle => "Idle (lowest)",
+        }
+    }
+}
+
+#[cfg(windows)]
+mod native {
+    use super::Priority;
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::System::SystemInformation::GetLocalTime;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, SetPriorityClass, TerminateProcess, BELOW_NORMAL_PRIORITY_CLASS, IDLE_PRIORITY_CLASS,
+        NORMAL_PRIORITY_CLASS, PROCESS_ACCESS_RIGHTS, PROCESS_CREATION_FLAGS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_SET_INFORMATION, PROCESS_TERMINATE,
+    };
+
+    fn class(p: Priority) -> PROCESS_CREATION_FLAGS {
+        match p {
+            Priority::Normal => NORMAL_PRIORITY_CLASS,
+            Priority::BelowNormal => BELOW_NORMAL_PRIORITY_CLASS,
+            Priority::Idle => IDLE_PRIORITY_CLASS,
+        }
+    }
+
+    fn explain(e: &windows::core::Error) -> String {
+        if e.code().0 as u32 == 0x8007_0005 {
+            "access denied - try running Windows Toolbox as administrator".to_owned()
+        } else {
+            e.message()
+        }
+    }
+
+    /// Closes the process handle when dropped.
+    struct Proc(HANDLE);
+
+    impl Drop for Proc {
+        fn drop(&mut self) {
+            // SAFETY: the handle came from OpenProcess and is closed exactly once.
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+
+    fn filetime_u64(high: u32, low: u32) -> u64 {
+        (u64::from(high) << 32) | u64::from(low)
+    }
+
+    /// Creation time from `GetProcessTimes` (FILETIME ticks), if it can be read.
+    fn creation_from_handle(h: HANDLE) -> Option<u64> {
+        use windows::Win32::Foundation::FILETIME;
+        use windows::Win32::System::Threading::GetProcessTimes;
+        let mut created = FILETIME::default();
+        let mut exit = FILETIME::default();
+        let mut kernel = FILETIME::default();
+        let mut user = FILETIME::default();
+        // SAFETY: `h` is a valid process handle with PROCESS_QUERY_LIMITED_INFORMATION.
+        unsafe { GetProcessTimes(h, &mut created, &mut exit, &mut kernel, &mut user) }.ok()?;
+        let v = filetime_u64(created.dwHighDateTime, created.dwLowDateTime);
+        (v != 0).then_some(v)
+    }
+
+    /// Captures the process creation time at selection (or any other moment before an action).
+    pub fn creation_time(pid: u32) -> Option<u64> {
+        // SAFETY: plain Win32 call; the handle is owned by the guard.
+        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+        let p = Proc(h);
+        creation_from_handle(p.0)
+    }
+
+    /// Opens `pid` and makes sure it is still the program the user picked. PIDs are reused, so
+    /// between the click and the action the number could belong to a different process. The
+    /// check uses the executable name and, when known, the `GetProcessTimes` creation time
+    /// captured at selection.
+    fn open_checked(pid: u32, access: PROCESS_ACCESS_RIGHTS, expected: &str, expected_created: Option<u64>) -> Result<Proc, String> {
+        // SAFETY: plain Win32 call; the handle is owned by the guard.
+        let h = unsafe { OpenProcess(access | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.map_err(|e| explain(&e))?;
+        let p = Proc(h);
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        // SAFETY: `buf` is writable for `len` UTF-16 units.
+        let ok = unsafe { QueryFullProcessImageNameW(p.0, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len) }.is_ok();
+        let file = if ok {
+            let path = String::from_utf16_lossy(&buf[..(len as usize).min(buf.len())]);
+            path.rsplit('\\').next().unwrap_or(&path).to_owned()
+        } else {
+            String::new()
+        };
+        let actual_created = creation_from_handle(p.0);
+        super::identity_matches(expected, expected_created, &file, actual_created).map_err(|e| format!("PID {pid} {e}"))?;
+        // The UI already hides these actions for system processes; enforce it here too, on the
+        // name Windows reports right now (not the one the UI remembered).
+        if super::protection(pid, &file) == super::Protection::Critical {
+            return Err(format!("{file} is a protected system process - nothing was changed"));
+        }
+        Ok(p)
+    }
+
+    pub fn set_priority(pid: u32, expected: &str, expected_created: Option<u64>, prio: Priority) -> Result<(), String> {
+        let p = open_checked(pid, PROCESS_SET_INFORMATION, expected, expected_created)?;
+        // SAFETY: `p.0` is a valid process handle with PROCESS_SET_INFORMATION.
+        unsafe { SetPriorityClass(p.0, class(prio)) }.map_err(|e| explain(&e))
+    }
+
+    pub fn terminate(pid: u32, expected: &str, expected_created: Option<u64>) -> Result<(), String> {
+        let p = open_checked(pid, PROCESS_TERMINATE, expected, expected_created)?;
+        // SAFETY: `p.0` is a valid process handle with PROCESS_TERMINATE.
+        unsafe { TerminateProcess(p.0, 1) }.map_err(|e| explain(&e))
+    }
+
+    pub fn local_time_label() -> String {
+        // SAFETY: no arguments; returns the local time by value.
+        let st = unsafe { GetLocalTime() };
+        let (hour, ampm) = match st.wHour {
+            0 => (12, "AM"),
+            1..=11 => (st.wHour, "AM"),
+            12 => (12, "PM"),
+            h => (h - 12, "PM"),
+        };
+        format!("{hour}:{:02}:{:02} {ampm}", st.wMinute, st.wSecond)
+    }
+}
+
+#[cfg(not(windows))]
+mod native {
+    use super::Priority;
+
+    pub fn creation_time(_pid: u32) -> Option<u64> {
+        None
+    }
+
+    pub fn set_priority(_pid: u32, _expected: &str, _expected_created: Option<u64>, _prio: Priority) -> Result<(), String> {
+        Err("not supported on this platform (preview build)".to_owned())
+    }
+
+    pub fn terminate(_pid: u32, _expected: &str, _expected_created: Option<u64>) -> Result<(), String> {
+        Err("not supported on this platform (preview build)".to_owned())
+    }
+
+    pub fn local_time_label() -> String {
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+            + crate::cmd::local_offset_secs();
+        let secs = secs.rem_euclid(86_400);
+        let (h, m, s) = ((secs / 3600) % 24, (secs / 60) % 60, secs % 60);
+        let (hour, ampm) = match h {
+            0 => (12, "AM"),
+            1..=11 => (h, "AM"),
+            12 => (12, "PM"),
+            h => (h - 12, "PM"),
+        };
+        format!("{hour}:{m:02}:{s:02} {ampm}")
+    }
+}
+
+pub fn fmt_bytes(n: u64) -> String {
+    const GB: f64 = 1_073_741_824.0;
+    const MB: f64 = 1_048_576.0;
+    if (n as f64) >= GB {
+        format!("{:.1} GB", n as f64 / GB)
+    } else {
+        format!("{:.1} MB", n as f64 / MB)
+    }
+}
+
+pub fn fmt_bps(bps: f64) -> String {
+    const MB: f64 = 1_048_576.0;
+    const KB: f64 = 1024.0;
+    if bps >= MB {
+        format!("{:.1} MB/s", bps / MB)
+    } else {
+        format!("{:.1} KB/s", bps / KB)
+    }
+}
+
+pub fn fmt_uptime(secs: u64) -> String {
+    let d = secs / 86_400;
+    let h = (secs % 86_400) / 3_600;
+    let m = (secs % 3_600) / 60;
+    if d > 0 {
+        format!("{d}d {h}h {m}m")
+    } else if h > 0 {
+        format!("{h}h {m}m")
+    } else {
+        format!("{m}m")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::identity_matches;
+
+    #[test]
+    fn identity_name_and_start_time() {
+        assert!(identity_matches("chrome.exe", Some(100), "chrome.exe", Some(100)).is_ok());
+        assert!(identity_matches("chrome.exe", Some(100), "CHROME.EXE", Some(100)).is_ok());
+        // Name changed: PID was reused by a different program.
+        let e = identity_matches("chrome.exe", Some(100), "notepad.exe", Some(200)).unwrap_err();
+        assert!(e.contains("notepad.exe"));
+        // Same name, later start: PID was reused by a new instance.
+        let e = identity_matches("chrome.exe", Some(100), "chrome.exe", Some(200)).unwrap_err();
+        assert!(e.contains("started later"));
+        // Fail closed: unknown start time on either side, or an unreadable name, refuses the action.
+        assert!(identity_matches("chrome.exe", Some(100), "chrome.exe", None).is_err());
+        assert!(identity_matches("chrome.exe", None, "chrome.exe", Some(100)).is_err());
+        assert!(identity_matches("chrome.exe", None, "chrome.exe", None).is_err());
+        assert!(identity_matches("chrome.exe", Some(100), "", Some(100)).is_err());
+        assert!(identity_matches("", Some(100), "chrome.exe", Some(100)).is_err());
+    }
+
+    #[test]
+    fn protected_processes() {
+        use super::{protection, Protection};
+        assert_eq!(protection(4, "System"), Protection::Critical);
+        assert_eq!(protection(900, "LSASS.EXE"), Protection::Critical);
+        assert_eq!(protection(std::process::id(), "windows-toolbox.exe"), Protection::Critical);
+        assert_eq!(protection(5000, "explorer.exe"), Protection::Warn);
+        assert_eq!(protection(5000, "notepad.exe"), Protection::None);
+    }
+}

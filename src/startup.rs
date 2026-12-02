@@ -1,0 +1,346 @@
+//! Start-up path: process hardening, `--diag` logging, a panic hook, and the window.
+//!
+//! v0.8.0 exited with no window and no message when Control Flow Guard refused an
+//! indirect call during renderer start-up. This module makes the same path visible
+//! (`%AppData%\Windows Toolbox\startup.log` and `crash.log`, plus a message box)
+//! and prefers the wgpu renderer (Direct3D 12 / Vulkan) so the OpenGL ICD is not
+//! used unless the user asks, or wgpu itself fails.
+
+// Unsafe is needed here: A Win32 MessageBoxW call for fatal start-up errors. Every block has a SAFETY comment.
+#![allow(unsafe_code)]
+use std::fs::{self, File, OpenOptions};
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use eframe::egui::{IconData, ViewportBuilder};
+
+use crate::cmd;
+use crate::{agent_runner, App, ICON_RGBA};
+
+static DIAG: Mutex<Option<File>> = Mutex::new(None);
+static DIAG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// True when `flag` appears as a whole argument.
+pub fn has_flag(args: &[String], flag: &str) -> bool {
+    args.iter().any(|a| a == flag)
+}
+
+fn lock_file(m: &Mutex<Option<File>>) -> std::sync::MutexGuard<'_, Option<File>> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Starts appending to `%AppData%\Windows Toolbox\startup.log` (created if needed).
+pub fn start_diag() {
+    let dir = cmd::app_config_dir();
+    let _ = fs::create_dir_all(&dir);
+    let path = dir.join("startup.log");
+    match OpenOptions::new().create(true).append(true).open(&path) {
+        Ok(f) => {
+            *lock_file(&DIAG) = Some(f);
+            *DIAG_PATH.lock().unwrap_or_else(|e| e.into_inner()) = Some(path.clone());
+            diag(&format!("Windows Toolbox {} — diagnostic log {}", env!("CARGO_PKG_VERSION"), path.display()));
+        }
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "could not open {}: {e}", path.display());
+        }
+    }
+}
+
+/// One start-up step, when `--diag` is on: timestamped line in the log and on stderr.
+pub fn diag(step: &str) {
+    let line = format!("{}  {step}", cmd::local_stamp(cmd::now_unix()));
+    if let Some(f) = lock_file(&DIAG).as_mut() {
+        let _ = writeln!(f, "{line}");
+        let _ = f.flush();
+    }
+    let _ = writeln!(std::io::stderr(), "{line}");
+}
+
+fn crash_log_path() -> PathBuf {
+    cmd::app_config_dir().join("crash.log")
+}
+
+/// Writes `crash.log` and (unless this is a headless agent run) shows a message box.
+pub fn install_panic_hook(headless: bool) {
+    std::panic::set_hook(Box::new(move |info| {
+        let payload = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            (*s).to_owned()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "unknown panic".to_owned()
+        };
+        let loc =
+            info.location().map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column())).unwrap_or_else(|| "unknown location".to_owned());
+        // Know my PC workers read the owner's files, and a panic message can quote the text it was
+        // working on (for example a slice out of range prints the string). Only the place is kept,
+        // and no message box is shown: these panics are caught and the run carries on.
+        if std::thread::current().name().is_some_and(is_know_thread) {
+            let _ = write_crash_log(&format!("A Know my PC worker hit an error at {loc}. The message is not kept because it can contain text from a file. The app carried on."));
+            return;
+        }
+        let text = format!(
+            "Windows Toolbox {} crashed.\n\n{payload}\n\nat {loc}\n\nA copy of this message was written to:\n{}",
+            env!("CARGO_PKG_VERSION"),
+            crash_log_path().display()
+        );
+        let _ = write_crash_log(&text);
+        if !headless {
+            show_error("Windows Toolbox has stopped", &text);
+        }
+    }));
+}
+
+/// Threads of the Know my PC indexer (`know-indexer`, `know-read-N`).
+pub fn is_know_thread(name: &str) -> bool {
+    name.starts_with("know-")
+}
+
+fn write_crash_log(text: &str) -> std::io::Result<()> {
+    let dir = cmd::app_config_dir();
+    fs::create_dir_all(&dir)?;
+    let mut f = OpenOptions::new().create(true).append(true).open(crash_log_path())?;
+    writeln!(f, "----- {} -----", cmd::local_stamp(cmd::now_unix()))?;
+    writeln!(f, "{text}")?;
+    f.flush()
+}
+
+/// A blocking OK / error message box on Windows; stderr on other platforms.
+pub fn show_error(title: &str, message: &str) {
+    #[cfg(windows)]
+    {
+        use windows::core::PCWSTR;
+        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TASKMODAL};
+        let t = cmd::wide(title);
+        let m = cmd::wide(message);
+        // SAFETY: pointers come from NUL-terminated wide buffers that live for the call.
+        unsafe {
+            let _ = MessageBoxW(None, PCWSTR(m.as_ptr()), PCWSTR(t.as_ptr()), MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TASKMODAL);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = writeln!(std::io::stderr(), "{title}: {message}");
+    }
+}
+
+/// Which renderer the command line asked for, if any.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RendererChoice {
+    Wgpu,
+    Glow,
+}
+
+pub fn renderer_from_args(args: &[String]) -> Option<RendererChoice> {
+    // `--renderer=wgpu` / `--renderer glow`
+    for (i, a) in args.iter().enumerate() {
+        let v = if let Some(rest) = a.strip_prefix("--renderer=") {
+            rest
+        } else if a == "--renderer" {
+            args.get(i + 1).map(String::as_str).unwrap_or("")
+        } else {
+            continue;
+        };
+        return match v.to_ascii_lowercase().as_str() {
+            "wgpu" | "dx12" | "vulkan" => Some(RendererChoice::Wgpu),
+            "glow" | "opengl" | "gl" => Some(RendererChoice::Glow),
+            _ => None,
+        };
+    }
+    None
+}
+
+fn viewport() -> ViewportBuilder {
+    ViewportBuilder::default()
+        .with_title("Windows Toolbox")
+        .with_icon(std::sync::Arc::new(IconData { rgba: ICON_RGBA.to_vec(), width: 128, height: 128 }))
+        .with_inner_size([1280.0, 820.0])
+        .with_min_inner_size([1000.0, 640.0])
+}
+
+fn wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
+    let mut opts = eframe::egui_wgpu::WgpuConfiguration::default();
+    // Prefer Direct3D 12 and Vulkan. The default also includes OpenGL, which is the
+    // path that tripped Control Flow Guard in v0.8.0 (GPU vendor ICD + GetProcAddress).
+    // OpenGL remains available as a separate glow fallback (possibly in a new process).
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut opts.wgpu_setup {
+        setup.instance_descriptor.backends = eframe::wgpu::Backends::DX12 | eframe::wgpu::Backends::VULKAN;
+    }
+    opts
+}
+
+fn options_for(choice: RendererChoice) -> eframe::NativeOptions {
+    eframe::NativeOptions {
+        viewport: viewport(),
+        renderer: match choice {
+            RendererChoice::Wgpu => eframe::Renderer::Wgpu,
+            RendererChoice::Glow => eframe::Renderer::Glow,
+        },
+        wgpu_options: wgpu_options(),
+        ..Default::default()
+    }
+}
+
+fn describe(choice: RendererChoice) -> &'static str {
+    match choice {
+        RendererChoice::Wgpu => "wgpu (Direct3D 12 or Vulkan)",
+        RendererChoice::Glow => "glow (OpenGL)",
+    }
+}
+
+fn launch(choice: RendererChoice) -> Result<(), eframe::Error> {
+    diag(&format!("creating the window with {}", describe(choice)));
+    eframe::run_native(
+        "Windows Toolbox",
+        options_for(choice),
+        Box::new(|cc| {
+            diag("renderer ready, constructing the app");
+            Ok(Box::new(App::new(&cc.egui_ctx)))
+        }),
+    )
+}
+
+/// Re-launch this exe with `--renderer=glow` so the fallback does not have to create a
+/// second winit event loop in the same process (winit allows only one).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn glow_relaunch_args(args: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut skip_next = false;
+    for a in args.iter().skip(1) {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if a == "--renderer" {
+            skip_next = true;
+            continue;
+        }
+        if a.starts_with("--renderer=") {
+            continue;
+        }
+        out.push(a.clone());
+    }
+    out.push("--renderer=glow".to_owned());
+    out
+}
+
+#[cfg(windows)]
+fn relaunch_with_glow(args: &[String]) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("could not find this program: {e}"))?;
+    let forwarded = glow_relaunch_args(args);
+    diag(&format!("re-launching {} {}", exe.display(), forwarded.join(" ")));
+    let mut cmd = std::process::Command::new(&exe);
+    cmd.args(&forwarded);
+    // So the child knows it is the fallback (avoids a relaunch loop if someone strips the flag).
+    cmd.env("WINDOWS_TOOLBOX_RENDERER_FALLBACK", "1");
+    cmd.spawn().map(|_| ()).map_err(|e| format!("could not start the OpenGL fallback: {e}"))
+}
+
+/// Entry point used by `main`.
+pub fn run() -> Result<(), eframe::Error> {
+    let args: Vec<String> = std::env::args().collect();
+    let headless = has_flag(&args, "--headless") && has_flag(&args, "--run-agent");
+    cmd::harden_process();
+    if has_flag(&args, "--diag") {
+        start_diag();
+    }
+    install_panic_hook(headless);
+    diag("process hardening done");
+
+    if let Some(code) = agent_runner::headless(&args) {
+        diag(&format!("headless agent finished with exit code {code}"));
+        std::process::exit(code);
+    }
+
+    run_window(&args)
+}
+
+fn run_window(args: &[String]) -> Result<(), eframe::Error> {
+    // Linux preview and screenshots default to OpenGL so the existing harness is unchanged.
+    #[cfg(not(windows))]
+    {
+        let choice = renderer_from_args(args).unwrap_or(RendererChoice::Glow);
+        diag(&format!("Linux preview: {}", describe(choice)));
+        launch(choice)
+    }
+
+    #[cfg(windows)]
+    {
+        let forced = renderer_from_args(args);
+        let already_fallback = std::env::var_os("WINDOWS_TOOLBOX_RENDERER_FALLBACK").is_some();
+        let choice = forced.unwrap_or(if already_fallback { RendererChoice::Glow } else { RendererChoice::Wgpu });
+
+        match launch(choice) {
+            Ok(()) => {
+                diag("window closed normally");
+                Ok(())
+            }
+            Err(err) => {
+                let err_text = err.to_string();
+                diag(&format!("{} failed: {err_text}", describe(choice)));
+                let _ = write_crash_log(&format!(
+                    "Windows Toolbox {} could not open its window ({})\n{err_text}",
+                    env!("CARGO_PKG_VERSION"),
+                    describe(choice)
+                ));
+                if choice == RendererChoice::Wgpu && forced.is_none() && !already_fallback {
+                    match relaunch_with_glow(args) {
+                        Ok(()) => {
+                            diag("OpenGL fallback process started");
+                            return Ok(());
+                        }
+                        Err(e) => diag(&e),
+                    }
+                }
+                let extra = if choice == RendererChoice::Wgpu {
+                    "\n\nYou can also start the program with --renderer=glow to try OpenGL."
+                } else {
+                    ""
+                };
+                let log_hint = DIAG_PATH
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.clone())
+                    .map(|p| format!("\n\nDiagnostic log:\n{}", p.display()))
+                    .unwrap_or_default();
+                show_error(
+                    "Windows Toolbox could not start",
+                    &format!(
+                        "The window could not be created ({renderer}).\n\n{err_text}{extra}\n\nDetails were written to:\n{crash}{log_hint}",
+                        renderer = describe(choice),
+                        crash = crash_log_path().display(),
+                    ),
+                );
+                Err(err)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(s: &str) -> Vec<String> {
+        s.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn flags_and_renderer_choice() {
+        assert!(has_flag(&args("app --diag"), "--diag"));
+        assert!(!has_flag(&args("app --run-agent x --headless"), "--diag"));
+        assert_eq!(renderer_from_args(&args("app --renderer=glow")), Some(RendererChoice::Glow));
+        assert_eq!(renderer_from_args(&args("app --renderer opengl")), Some(RendererChoice::Glow));
+        assert_eq!(renderer_from_args(&args("app --renderer=dx12")), Some(RendererChoice::Wgpu));
+        assert_eq!(renderer_from_args(&args("app")), None);
+        assert_eq!(glow_relaunch_args(&args("app --diag --renderer=wgpu")), vec!["--diag".to_owned(), "--renderer=glow".to_owned()]);
+        assert_eq!(glow_relaunch_args(&args("app --renderer glow --diag")), vec!["--diag".to_owned(), "--renderer=glow".to_owned()]);
+    }
+
+    #[test]
+    fn know_my_pc_threads_are_recognised_by_name() {
+        assert!(is_know_thread("know-indexer") && is_know_thread("know-read-2"));
+        assert!(!is_know_thread("main") && !is_know_thread("sampler"));
+    }
+}

@@ -1,0 +1,208 @@
+# Changelog
+
+All notable changes, newest first. The project was called **Windows Toolbox** until it was published
+as **Local AI PC Manager**; the program file is still `windows-toolbox.exe` and its data folders are still
+named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
+GitHub releases page.
+
+## v0.9.2 — Duplicate apps, a Microsoft Office launcher, and a beginner's guide to local AI
+
+- **Duplicate apps** (Manage): finds programs installed more than once (several versions, 32-bit and 64-bit side by side, a Store copy next to a
+  classic one, a per-user copy next to an all-users one) from the three Uninstall registry views and the Store packages of the current user.
+  It recommends which copy to keep and why (the one in use, else the newest), with a confidence label, and lets you remove the extras safely.
+  Visual C++ redistributables, .NET, Windows SDKs, Python, Java, WebView2, drivers, Office components, system components and anything the running
+  Toolbox needs are shown as "kept on purpose" and can never be ticked. Nothing is pre-ticked. A review window lists the exact commands; a
+  System Restore point is created first (without one, nothing runs unless you tick an extra box); the program's own uninstaller (or the package
+  manager for a Store app) runs one at a time; each item is re-checked right before it runs, its exit code is read, the entry is checked to be gone,
+  and an audit log is written to `%LocalAppData%\Windows Toolbox\duplicate-apps-audit.log`. This app deletes no files itself. All-users copies
+  need administrator rights, and the page says so before anything starts.
+- **Launch** (was Browsers): the browsers plus a Microsoft Office card. It shows only the Office programs that are installed (Word, Excel, PowerPoint,
+  Outlook, OneNote, Access, Publisher, Visio, Project, Teams) with the program's own icon, and the Click-to-Run version and update channel. Click to
+  launch; a **Safe mode** row uses Microsoft's documented `/safe` switch (only for the programs Microsoft lists); **Recent files** come from Office's own
+  recent lists and open only existing local documents.
+- **How local AI works** (Automate): a beginner's guide with diagrams and a small "will this model fit in video memory?" calculator, using the models
+  on this PC as examples (gemma4, llama3.2:3b, nomic-embed-text, an NVIDIA RTX A2000 Laptop GPU). Chat, Know my PC and the GPU Trainer each have a
+  **How this works** button that opens it at the right section. The same text is in `docs/LEARN.md` (2.19).
+
+## v0.9.1 — security review and speed of Know my PC
+
+Fixes: local Ollama calls no longer go through an `HTTP_PROXY` setting; a hostile
+line can no longer hang the secret scrubber; files are re-checked at read time (a link swapped in after the scan is not followed); `.docx` XML and
+entry limits; file text can no longer leak through a panic message; earlier file-based answers are not sent to a cloud model without the opt-in;
+Suggest fixes is off after file-based answers; *Open* from a citation no longer allows `.csv`, `.tsv` or `.pdf`; more secret shapes and history
+files are skipped. Faster: searching 100,000 passages 68 ms to about 13 ms, indexing 3,000 files about 4 to 6 times faster with batched embeddings,
+re-indexing changed files much faster (Linux benchmark numbers; details in `docs/CODE_REVIEW.md`).
+
+## v0.9.0 — Know my PC: ask Chat about your own files
+
+A local retrieval index (RAG: retrieval-augmented generation). The facts live in an index next to the model, not inside it.
+Nothing is read until you add a folder.
+
+- **Know my PC page**: choose folders (suggestions: Documents, Desktop, Developer; none by default), optional include and
+  exclude patterns (`*.md`, `projects/**`), the file types and a size limit. Progress, **Pause / Resume / Stop**,
+  "only while I am away", and a scan for changed files every 15 minutes (modified time and size; unchanged files are never
+  read or embedded again). The indexer runs at below-normal priority.
+- **What is read**: text, Markdown, code, CSV, JSON, logs, HTML (tags removed) and Word `.docx`. **PDF files are
+  listed but their text is not read yet** (no pure-Rust PDF reader was small and safe enough; they appear under "left out").
+- **Also indexed, as system documents**: this PC's hardware (including the GPU), installed software, services, startup items
+  and scheduled tasks, and a CPU/memory/drive overview.
+- **Never read, whatever you choose**: `.env`, `*.pem`, `*.key`, `*.pfx`, `id_rsa*`, anything named like a password, secret or
+  credential, `.ssh`, browser profiles, `AppData`, password databases, `node_modules`, `.git` and build folders. Links are
+  never followed. Files that contain a private key block are skipped, and values after `password` / `token` / `api_key` /
+  `secret` (and common token shapes) are blanked *before* anything is chunked or embedded. This is best effort.
+- **Embeddings** come from your local Ollama (`/api/embed`, default `nomic-embed-text`). If the model is missing the page
+  says so and offers **Download nomic-embed-text** (one click: Ollama's own pull request) or **Copy: ollama pull ...**.
+  Nothing is indexed to a cloud service; a non-local Ollama address is refused.
+- **Chat: "Use my files"** (switches on once an index exists). The best 6 passages go to the model as fenced, untrusted data
+  and it answers with numbered citations `[1]`, `[2]`. Under each answer, **Sources** lists the cited files with **Open**
+  (only indexed files of non-executable types such as .md, .txt, .docx, .json) and **Show folder**. A citation number the
+  model made up is flagged. With a **cloud** model you are asked first, for this session only, and passages are always redacted.
+- The index is one file, `%LocalAppData%\Windows Toolbox\index\index.bin`; **Delete index** removes it (your files are never
+  touched). Retrieval is behind `src/knowledge.rs` so later apps can use it (see `docs/ARCHITECTURE.md`); there is no local API yet.
+- Limits: at most 100,000 passages and 12 folders; files up to 50 MB (default 5 MB); brute-force search (fast at that size);
+  requires Ollama on this PC with an embedding model; the Windows-only parts (folder walk on NTFS, idle detection, thread
+  priority, Ollama calls) have not been run on a real Windows PC by the author.
+
+The download package is `WindowsToolbox-v0.9.1-x64.zip`.
+
+## v0.8.3 — review fixes, three Chat helpers, camera preview
+
+- **Explain this** (Processes, Event Logs, Services, Security cards and lines, including startup items): opens Chat
+  and answers in plain English what the item is, whether it looks safe and whether to worry. The item's facts are
+  sent as fenced, redacted data; local Ollama is the default model.
+- **Suggest fixes** (button under an answer): the model may propose only the two allow-listed actions (lower a
+  process's priority, restart a non-protected service). Each is checked against the live PC, shown with the model's
+  reasoning and added to the approval queue; nothing runs until you approve. Free-form commands never run. (Ending
+  a process or disabling a startup item is *not* on the allow-list; that list was deliberately not widened.)
+- **Analyze crashes** (Event Logs button and a chat chip): reads 14 days of app crashes (event 1000), hangs (1002),
+  blue screens (1001) and unexpected shutdowns (41, 6008), Windows Error Reporting files and the Reliability Monitor
+  history, then asks for the likely root cause and next steps. Read-only.
+- **Silent speak (Preview)**: an opt-in camera panel in Chat (off by default, red "camera on" indicator, Stop).
+  **Nothing is recognised yet**: no visual-speech model is included. Frames stay in memory and never leave the PC.
+- Code-review fixes to the v0.8.2 chat and trainer, listed in [`docs/CODE_REVIEW.md`](docs/CODE_REVIEW.md): a user
+  Stop no longer auto-restarts, the confirmation is re-verified at Start, a run stops after 60 s without a GPU
+  temperature, and local models get 300 s.
+
+
+## v0.8.2 — friendlier Chat, and the GPU Trainer
+
+Two separate changes.
+
+*Chat with your PC was redesigned and the "no data / no answer" problem was fixed.* In v0.8.1 the page showed a
+raw system prompt and, with GitHub Copilot as the default model, often produced no answer at all. On a PC where
+`copilot` on the PATH is only the VS Code helper (`...\copilot-shim\copilot.exe`) nothing could answer.
+
+- One simple chat: pick a model from a drop-down (every model that is *ready* is listed, found automatically:
+  Ollama models from `/api/tags`, GitHub Copilot if the official CLI is installed, an OpenAI-compatible service if
+  configured; each marked **On this PC** or **Cloud**), type a question, press **Ask** (or Enter).
+- The app picks the data by keyword (slow → snapshot and top processes, secure → security scan,
+  restart/updates → patches, errors → event logs, tasks → scheduled tasks) and shows the answer as a chat bubble
+  with a "Thinking…" timer and **Stop**. Follow-up questions keep the conversation. Data choice, the exact text
+  sent and redaction live in a collapsed **Details: what data was used** under each answer; the system prompt is
+  never shown by default.
+- Every failure is a plain-language bubble with a button (**Use local model …**, **Open AI providers**,
+  **Copy install command**, **Try again**). The VS Code Copilot helper is detected (never started) and explained:
+  `winget install GitHub.Copilot`, restart the app, **Sign in with GitHub**.
+- The default model is the first one that is ready (a local Ollama model if Copilot is not). Ollama works with the
+  models you really have (`gemma4:latest`, `llama3.2:3b`): the configured name is matched against `/api/tags`, a
+  larger context window is requested, thinking is switched off and `<think>…</think>` text is removed.
+- **AI providers** starts with **What is ready on this PC** and a one-click **Use this model**; the Agents page
+  shows a Ready / Not ready badge for its default model.
+
+*GPU Trainer (new page under AUTOMATE).* Live NVIDIA GPU load, temperature, video memory and power (from the
+driver's `nvidia-smi.exe`), and an **idle trainer**: it starts a training program you chose when the PC has had no
+keyboard or mouse use for N minutes, is on AC power, the GPU is cool and (optionally) the time is inside your hours;
+it stops or pauses it when you come back, when the GPU gets too hot, on battery, or outside the hours. It keeps a
+log tail and counts GPU hours. A status card also appears on the Agents page. Safety: no shell, shells refused as
+the program, you confirm the exact command (tied to a fingerprint in Credential Manager), never runs while the app
+is elevated, below-normal priority, a Job object kills the whole process tree. See
+[`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md) and `docs/LEARN.md` section 2.14. Limits: the app must be
+open (it can be minimised); GPU numbers need an NVIDIA driver; pausing a program inside WSL only freezes the
+Windows side, so use Stop with checkpoints for WSL; "GPU hours" is the wall-clock time the program ran.
+
+The download package is `WindowsToolbox-v0.8.2-x64.zip`.
+
+## v0.8.1 — start-up fix
+
+v0.8.0 crashed the instant it was started on a real Windows 11 PC
+(WER exception `0xC0000409` in `ntdll.dll`, fast-fail `FAST_FAIL_GUARD_ICALL_CHECK_FAILURE`).
+Control Flow Guard refused an indirect call — almost certainly a function pointer from the OpenGL
+driver or a delay-load helper — that was not in the CFG bitmap. Rust's prebuilt standard library
+and most third-party crates are not CFG-instrumented, so those checks were not safe to ship.
+### What changed in v0.8.1
+
+- Drops `/GUARD:CF`, rustc's `control-flow-guard`, `/CETCOMPAT` and the `/DELAYLOAD` list.
+  **ASLR, high-entropy ASLR, DEP, `/GS` and `DependentLoadFlags = 0x800` (this exe's imports come
+  from System32 only) stay.** `SetDefaultDllDirectories(System32)` still runs at start-up.
+- Opens the window with the **wgpu** renderer (**Direct3D 12 or Vulkan**), not OpenGL. If that
+  fails, the app starts a second process with the OpenGL (glow) renderer. Either failure shows a
+  message box instead of exiting silently, and writes `%AppData%\Windows Toolbox\crash.log`.
+- `--diag` appends start-up steps to `%AppData%\Windows Toolbox\startup.log`.
+  `--renderer=glow` or `--renderer=wgpu` forces one backend.
+
+The features in v0.8.0 were unchanged by v0.8.1.
+
+## v0.8.0 — Agents
+
+A new **AUTOMATE** group in the sidebar:
+
+- **Agents** – named, scheduled checks (every N minutes, hourly, daily, weekly or manual). Each agent runs
+  read-only built-in tools (system snapshot, top processes, security scan, event-log errors of the last 24 h,
+  patches and pending reboot, services, flagged scheduled tasks, installed software, health report), sends
+  the results with your instructions to a language model, and shows a **summary, severity, recommendations**
+  and, only if you allowed it for that agent, **proposed actions** (lower a process's priority, restart a
+  non-protected service) that wait in an **approval queue**. Nothing is ever done without your click; there
+  is no shell or command tool. Five templates: Daily health check, Weekly security review, High CPU
+  investigator, Event log triage, Patch status reminder. Run history with tool outputs, the exact text sent
+  and the raw answer; an in-app badge and optional Windows notifications; optional **Run when the app is
+  closed** through a user-level Windows scheduled task (`--run-agent <id> --headless`), created only after
+  you confirm and removed when you switch it off.
+- **Chat with your PC** – ask a question, pick a model; the app picks read-only data and a model answers in a
+  chat bubble (what was sent is under *Details*). Redesigned in v0.8.2, see above.
+- **AI providers** – **GitHub Copilot** (default, through the official GitHub Copilot CLI and your Copilot
+  subscription), **Ollama** (local) or any **OpenAI-compatible** endpoint (OpenAI, Azure OpenAI, Groq,
+  LM Studio), with Test connection. Keys and tokens are kept in **Windows Credential Manager**, never in a
+  file, a log or a command line. HTTPS is required for anything that is not this PC. Redaction of user and
+  PC names, profile paths, e-mail, IP and MAC addresses is on by default for cloud providers.
+- See "AI agents: setup" below, `docs/LEARN.md` section 2.13 and the Agents section of
+  `docs/SECURITY_REVIEW.md` (threat model: prompt injection, data leaving the PC, secrets, scheduling).
+
+## v0.7.0 — hardening release
+
+Closes most of the risks the v0.6.1 review left open:
+
+- **Signed exe.** Authenticode SHA-256 signature with a trusted timestamp, the public certificate
+  (`WindowsToolbox-codesign.cer`) and `SHA256SUMS` in the zip. The certificate is **self-signed**: see
+  `docs/BUILD_AND_DEPLOY.md` (signing and SmartScreen) for what that proves and what it does not.
+- **No DLL planting at start-up.** Built with MSVC: the loader takes the exe's DLLs from System32 only
+  (`DependentLoadFlags`), and every DLL that is not a Windows "known DLL" is loaded on first use, after the
+  app has locked its DLL search to System32. ASLR, DEP, and (until v0.8.1) Control Flow Guard and CET.
+- **Safer uninstall.** The uninstaller file is locked from the final check until it is running; its real
+  path (links and junctions resolved) and its digital signature are checked again on the locked file and
+  must match what the dialog showed; a file with an invalid signature is refused. The dialog shows the
+  signature status.
+- **Current dependencies**: egui 0.38, egui_plot 0.39, sysinfo 0.40, windows 0.62. `cargo audit` is clean
+  (no vulnerabilities, no unmaintained crates). The look is unchanged.
+- **Fuzz tests** for the event-log, scheduled-task, uninstall-string and URL parsers (220,000 random cases
+  per release run). A security-check bug was fixed on the way: a signed program that had been modified
+  was reported as "could not check" instead of "invalid signature".
+
+## v0.6.1 — security release
+
+A full security review of the code (`docs/SECURITY_REVIEW.md`: method, findings
+table, `cargo audit` / `cargo deny` results, and the risks that remain). Fixes include: the browser launcher no
+longer trusts HKCU; uninstall commands are parsed, refused if they point at a shell or network path, and shown in
+full (with a warning outside Program Files) before they run; only http, https and ms-settings addresses can be
+opened; reports carry a Content-Security-Policy and neutralise CSV formulas; the process "same program?" check fails
+closed; the security checks never touch network paths; DLL search and heap hardening at start-up.
+
+## v0.6.0
+
+Every page has a **How it works** button (info icon) in its header. It opens a side panel that
+explains, in plain English, what the page does, how it talks to Windows, which thread it uses, what needs
+admin, and a short engineering concept. A **Guide** entry under Tools shows the architecture, the app
+lifecycle, and jumps to each page's explanation, plus a button that opens the full learning page in your
+browser. On first launch a small tip points you at the button.
+
+v0.5.1 added the process start-time check, moved process actions and browser icons off the UI thread.
+The download package is `WindowsToolbox-v0.9.1-x64.zip`. Font and icon licences are in `LICENSE` and `docs/licenses/`.

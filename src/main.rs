@@ -1,0 +1,526 @@
+#![windows_subsystem = "windows"]
+// Unsafe code is denied everywhere except the few modules that call Win32 directly; each of those
+// says why at its top (`#![allow(unsafe_code)]`), and the others use `#![forbid(unsafe_code)]`.
+#![deny(unsafe_code)]
+#![deny(clippy::undocumented_unsafe_blocks)]
+
+mod agent_demo;
+mod agent_runner;
+mod agent_tools;
+mod agents;
+mod agents_page;
+mod ai_learn;
+#[cfg(test)]
+mod bench_tests;
+mod browsers;
+mod chat_page;
+mod cmd;
+mod dupes;
+#[cfg(not(windows))]
+mod dupes_demo;
+mod dupes_page;
+#[cfg(windows)]
+mod dupes_win;
+mod explain;
+#[cfg(test)]
+mod fuzz_tests;
+mod gpu;
+mod guide;
+mod icons;
+mod know_ingest;
+mod know_page;
+mod knowledge;
+#[cfg(windows)]
+mod launch_win;
+mod llm;
+mod manage;
+#[cfg(not(windows))]
+mod manage_demo;
+mod manage_pages;
+#[cfg(windows)]
+mod manage_win;
+mod office;
+mod office_page;
+mod pages;
+mod procs;
+mod report;
+mod safety;
+#[cfg(not(windows))]
+mod sec_demo;
+#[cfg(windows)]
+mod sec_win;
+mod secrets;
+mod security;
+mod security_page;
+#[cfg(not(windows))]
+mod shot;
+mod silent;
+#[cfg(windows)]
+mod silent_win;
+mod startup;
+mod theme;
+mod trainer;
+mod trainer_page;
+mod trainer_sys;
+#[cfg(windows)]
+mod winreg;
+
+use std::collections::HashMap;
+use std::sync::mpsc::{channel, Receiver};
+use std::time::Duration;
+
+use crate::icons as icon;
+use eframe::egui::{
+    self, Align2, Color32, ColorImage, CornerRadius, FontId, Frame, Margin, Pos2, Sense, Stroke, TextureHandle, TextureOptions, Vec2,
+};
+use manage::{Ops, Reload};
+use procs::{Alerts, Protection, Sampler, Stats};
+use security::Scan;
+use theme::{ACCENT, AMBER, BORDER, CARD_HOVER, FAINT, GREEN, MUTED, RED, SIDEBAR, TEXT};
+
+const REFRESH: Duration = Duration::from_secs(2);
+const DEFAULT_CPU_PCT: f32 = 50.0;
+const DEFAULT_MEM_GB: f32 = 2.0;
+const DEFAULT_HOLD_SECS: f32 = 10.0;
+/// Re-run the security scan when the tab is opened and the last scan is older than this.
+const RESCAN_AFTER: Duration = Duration::from_secs(120);
+pub(crate) const ICON_RGBA: &[u8] = include_bytes!("../assets/icon128.rgba");
+
+#[derive(PartialEq, Clone, Copy)]
+pub enum Tab {
+    Dashboard,
+    Browsers,
+    Processes,
+    System,
+    Security,
+    Inventory,
+    Software,
+    Duplicates,
+    Patches,
+    Services,
+    Events,
+    Tasks,
+    Reports,
+    Agents,
+    AgentChat,
+    AgentSettings,
+    Knowledge,
+    Trainer,
+    LocalAi,
+    Guide,
+}
+
+#[derive(PartialEq, Clone, Copy)]
+pub enum SortBy {
+    Cpu,
+    Memory,
+    Disk,
+}
+
+/// A process the user clicked, with the identity captured at that moment.
+#[derive(Clone)]
+struct SelectedProc {
+    pid: u32,
+    name: String,
+    /// `GetProcessTimes` creation FILETIME, taken when the row was selected.
+    created: Option<u64>,
+}
+
+pub struct App {
+    tab: Tab,
+    prev_tab: Tab,
+    browsers: Vec<browsers::Browser>,
+    browser_icons: HashMap<&'static str, Option<TextureHandle>>,
+    /// Background icon extraction; textures are created on the UI thread when this arrives.
+    ai_learn: ai_learn::AiLearn,
+    office: office::Suite,
+    office_status: String,
+    icon_rx: Option<Receiver<LaunchScan>>,
+    url: String,
+    /// Latest snapshot from the sampler thread (pages read this).
+    sampler: Stats,
+    sampler_thread: Sampler,
+    sort: SortBy,
+    selected: Option<SelectedProc>,
+    confirm_kill: Option<(u32, String, Protection, Option<u64>)>,
+    proc_ops: Ops,
+    status: String,
+    /// Right-hand "How it works" panel for the current page.
+    explain_open: bool,
+    /// First-launch tip, until the user dismisses it (persisted on disk).
+    show_tip: bool,
+    alerts: Alerts,
+    cpu_threshold: f32,
+    mem_threshold_gb: f32,
+    hold_secs: f32,
+    scan: Scan,
+    logo: TextureHandle,
+    mgmt: manage_pages::Mgmt,
+    agents: agents_page::AgentsState,
+    trainer: trainer_page::TrainerUi,
+    know: know_page::KnowUi,
+    dupes: dupes_page::DupesUi,
+    #[cfg(not(windows))]
+    shot: Option<shot::State>,
+}
+
+impl App {
+    fn new(ctx: &egui::Context) -> Self {
+        // `--diag` writes how long each part of start-up took to startup.log (a step that is slow
+        // on one PC shows up there; guesses about start-up time are not worth much).
+        let t_all = std::time::Instant::now();
+        macro_rules! timed {
+            ($name:expr, $e:expr) => {{
+                let t = std::time::Instant::now();
+                let v = $e;
+                startup::diag(&format!("App::new: {} {} ms", $name, t.elapsed().as_millis()));
+                v
+            }};
+        }
+        timed!("theme", theme::apply_theme(ctx));
+        #[cfg(not(windows))]
+        if let Some(ppp) = std::env::var("TOOLBOX_PPP").ok().and_then(|v| v.parse::<f32>().ok()) {
+            ctx.set_pixels_per_point(ppp);
+        }
+        let logo = timed!(
+            "logo texture",
+            ctx.load_texture("logo", ColorImage::from_rgba_unmultiplied([128, 128], ICON_RGBA), TextureOptions::LINEAR)
+        );
+        let mut app = Self {
+            tab: Tab::Dashboard,
+            prev_tab: Tab::Dashboard,
+            browsers: Vec::new(),
+            browser_icons: HashMap::new(),
+            ai_learn: ai_learn::AiLearn::default(),
+            office: office::Suite::default(),
+            office_status: String::new(),
+            icon_rx: None,
+            url: String::new(),
+            sampler: Stats::default(),
+            sampler_thread: timed!("sampler", Sampler::spawn(ctx.clone(), REFRESH)),
+            sort: SortBy::Cpu,
+            selected: None,
+            confirm_kill: None,
+            proc_ops: Ops::new(),
+            status: String::new(),
+            explain_open: false,
+            show_tip: timed!("first-launch tip", crate::guide::should_show_tip()),
+            alerts: Alerts::new(),
+            cpu_threshold: DEFAULT_CPU_PCT,
+            mem_threshold_gb: DEFAULT_MEM_GB,
+            hold_secs: DEFAULT_HOLD_SECS,
+            scan: timed!("security scan start", Scan::start(ctx.clone())),
+            logo,
+            mgmt: timed!("management pages", manage_pages::Mgmt::new()),
+            agents: timed!("agents", agents_page::AgentsState::new(ctx)),
+            trainer: timed!("trainer", trainer_page::TrainerUi::new(ctx)),
+            know: timed!("know my pc", know_page::KnowUi::new(ctx)),
+            dupes: dupes_page::DupesUi::new(),
+            #[cfg(not(windows))]
+            shot: shot::State::from_env(),
+        };
+        timed!("know auto-rescan", app.know.start_auto(&app.agents.settings.ollama));
+        timed!("browser detection (starts a thread)", app.start_icon_load(ctx));
+        startup::diag(&format!("App::new: total {} ms", t_all.elapsed().as_millis()));
+        app
+    }
+
+    /// Called when a new snapshot arrives from the sampler thread.
+    fn on_sample(&mut self, s: Stats) {
+        self.sampler = s;
+        if let Some(p) = self.selected.as_ref().map(|s| s.pid) {
+            if !self.sampler.exists(p) {
+                self.selected = None;
+            }
+        }
+        let mem_bytes = (f64::from(self.mem_threshold_gb.max(0.1)) * 1_073_741_824.0) as u64;
+        self.alerts.update(
+            &self.sampler.rows,
+            self.cpu_threshold.clamp(1.0, 100.0),
+            mem_bytes,
+            Duration::from_secs_f32(self.hold_secs.clamp(2.0, 120.0)),
+        );
+    }
+
+    fn rescan(&mut self, ctx: &egui::Context) {
+        self.scan = Scan::start(ctx.clone());
+    }
+
+    fn jump_to_process(&mut self, pid: u32) {
+        self.select_process(pid);
+        self.tab = Tab::Processes;
+        if let Some(s) = &self.selected {
+            self.status = format!("Selected {} (PID {pid})", s.name);
+        } else {
+            self.status = format!("Selected process (PID {pid})");
+        }
+    }
+
+    /// Records the PID, name and `GetProcessTimes` creation time at the moment of selection.
+    pub(crate) fn select_process(&mut self, pid: u32) {
+        let name = self.sampler.rows.iter().find(|r| r.pid == pid).map_or_else(|| "process".to_owned(), |r| r.name.clone());
+        self.selected = Some(SelectedProc { pid, name, created: procs::creation_time(pid) });
+    }
+
+    fn poll_proc_ops(&mut self) {
+        for done in self.proc_ops.poll() {
+            self.status = done.message;
+            if matches!(done.reload, Reload::Processes | Reload::EndedProcess) {
+                self.sampler_thread.wake();
+            }
+            if done.reload == Reload::EndedProcess && done.ok {
+                self.selected = None;
+            }
+        }
+    }
+
+    fn poll_icons(&mut self, ctx: &egui::Context) {
+        let Some(rx) = &self.icon_rx else { return };
+        let Ok(scan) = rx.try_recv() else { return };
+        self.browsers = scan.browsers;
+        self.office = scan.office;
+        for (name, rgba) in scan.icons {
+            let tex =
+                rgba.map(|(w, h, px)| ctx.load_texture(name, ColorImage::from_rgba_unmultiplied([w, h], &px), TextureOptions::LINEAR));
+            self.browser_icons.insert(name, tex);
+        }
+        self.icon_rx = None;
+    }
+
+    /// Finds the installed browsers and extracts their icons, on a worker thread (the registry and
+    /// file checks and the icon extraction are not needed for the first frame).
+    pub(crate) fn start_icon_load(&mut self, ctx: &egui::Context) {
+        let (tx, rx) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let browsers = browsers::detect();
+            let office = office::detect();
+            let mut icons = browsers::load_icons(&browsers);
+            icons.extend(browsers::load_icons(&office::icon_targets(&office)));
+            let _ = tx.send(LaunchScan { browsers, office, icons });
+            ctx.request_repaint();
+        });
+        self.icon_rx = Some(rx);
+    }
+
+    fn sidebar(&mut self, root: &mut egui::Ui) {
+        let alerts = self.alerts.active.len();
+        let sec_badge = self.scan.score().map(|s| {
+            let c = if s >= 85 {
+                GREEN
+            } else if s >= 65 {
+                AMBER
+            } else {
+                RED
+            };
+            (s.to_string(), c)
+        });
+        egui::Panel::left("nav")
+            .exact_size(234.0) // egui 0.38 counts the frame stroke in the outer size; 234 keeps the 0.31 layout
+            .resizable(false)
+            .frame(Frame::new().fill(SIDEBAR).inner_margin(Margin::symmetric(16, 20)).stroke(Stroke::new(1.0_f32, BORDER)))
+            .show(root, |ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.horizontal(|ui| {
+                    ui.add(egui::Image::new(&self.logo).fit_to_exact_size(Vec2::splat(40.0)));
+                    ui.add_space(4.0);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.label(theme::semi("Windows Toolbox").size(15.0));
+                        ui.label(theme::caption("System toolkit"));
+                    });
+                });
+                ui.add_space(16.0);
+                let flagged_tasks = self.mgmt.tasks.ok().map_or(0, |t| t.iter().filter(|t| t.flag.is_some()).count());
+                let agents_badge = self.agents_badge();
+                let groups: [(&str, Vec<NavEntry>); 5] = [
+                    (
+                        "MONITOR",
+                        vec![
+                            (Tab::Dashboard, icon::SQUARES_FOUR, "Dashboard", None),
+                            (Tab::Processes, icon::LIST_BULLETS, "Processes", None),
+                            (Tab::System, icon::CHART_LINE_UP, "System Monitor", (alerts > 0).then(|| (alerts.to_string(), AMBER))),
+                        ],
+                    ),
+                    (
+                        "MANAGE",
+                        vec![
+                            (Tab::Inventory, icon::DESKTOP_TOWER, "Inventory", None),
+                            (Tab::Software, icon::PACKAGE, "Software", None),
+                            (Tab::Duplicates, icon::STACK, "Duplicate apps", None),
+                            (Tab::Patches, icon::BANDAIDS, "Patches", None),
+                            (Tab::Services, icon::GEAR_SIX, "Services", None),
+                            (Tab::Events, icon::LIST_MAGNIFYING_GLASS, "Event Logs", None),
+                            (
+                                Tab::Tasks,
+                                icon::CALENDAR_DOTS,
+                                "Scheduled Tasks",
+                                (flagged_tasks > 0).then(|| (flagged_tasks.to_string(), AMBER)),
+                            ),
+                        ],
+                    ),
+                    (
+                        "SECURITY",
+                        vec![(Tab::Security, icon::SHIELD_CHECK, "Security", sec_badge), (Tab::Reports, icon::FILE_TEXT, "Reports", None)],
+                    ),
+                    (
+                        "AUTOMATE",
+                        vec![
+                            (Tab::Agents, icon::ROBOT, "Agents", agents_badge),
+                            (Tab::AgentChat, icon::CHAT_CIRCLE_DOTS, "Chat with your PC", None),
+                            (Tab::Knowledge, icon::LAPTOP, "Know my PC", None),
+                            (Tab::AgentSettings, icon::PLUGS_CONNECTED, "AI providers", None),
+                            (Tab::Trainer, icon::CIRCUITRY, "GPU Trainer", None),
+                            (Tab::LocalAi, icon::GRADUATION_CAP, "How local AI works", None),
+                        ],
+                    ),
+                    ("TOOLS", vec![(Tab::Guide, icon::BOOK_OPEN_TEXT, "Guide", None), (Tab::Browsers, icon::GLOBE_SIMPLE, "Launch", None)]),
+                ];
+                let list_h = (ui.available_height() - 64.0).max(120.0);
+                egui::ScrollArea::vertical().id_salt("nav_scroll").max_height(list_h).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    for (g, (title, items)) in groups.into_iter().enumerate() {
+                        if g > 0 {
+                            ui.add_space(10.0);
+                        }
+                        ui.label(egui::RichText::new(title).size(11.0).color(FAINT).family(theme::semibold_family()));
+                        ui.add_space(2.0);
+                        for (tab, ic, label, badge) in items {
+                            if nav_item(ui, ic, label, self.tab == tab, badge) {
+                                self.tab = tab;
+                            }
+                        }
+                    }
+                });
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    ui.label(theme::caption(format!("Version {}", env!("CARGO_PKG_VERSION"))));
+                    ui.add_space(6.0);
+                    let (text, color, ic) =
+                        if self.scan.admin { ("Administrator", GREEN, icon::SEAL_CHECK) } else { ("Standard user", MUTED, icon::USER) };
+                    theme::pill(ui, Some(ic), text, color);
+                });
+            });
+    }
+}
+
+/// (tab, icon, label, optional badge text and colour)
+type NavEntry = (Tab, &'static str, &'static str, Option<(String, Color32)>);
+
+fn nav_item(ui: &mut egui::Ui, ic: &str, label: &str, selected: bool, badge: Option<(String, Color32)>) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
+    let p = ui.painter();
+    if selected {
+        p.rect_filled(rect, CornerRadius::same(10), ACCENT.gamma_multiply(0.16));
+    } else if resp.hovered() {
+        p.rect_filled(rect, CornerRadius::same(10), CARD_HOVER);
+    }
+    let text_color = if selected {
+        Color32::WHITE
+    } else if resp.hovered() {
+        TEXT
+    } else {
+        MUTED
+    };
+    let icon_color = if selected { ACCENT } else { text_color };
+    p.text(rect.left_center() + Vec2::new(14.0, 0.0), Align2::LEFT_CENTER, ic, FontId::proportional(20.0), icon_color);
+    let font = if selected { FontId::new(14.0, theme::semibold_family()) } else { FontId::proportional(14.0) };
+    p.text(rect.left_center() + Vec2::new(46.0, 0.0), Align2::LEFT_CENTER, label, font, text_color);
+    if let Some((text, c)) = badge {
+        let galley = p.layout_no_wrap(text, FontId::new(12.0, theme::semibold_family()), c);
+        let pill =
+            egui::Rect::from_center_size(rect.right_center() - Vec2::new(24.0, 0.0), Vec2::new((galley.size().x + 14.0).max(26.0), 20.0));
+        p.rect_filled(pill, CornerRadius::same(10), c.gamma_multiply(0.18));
+        p.galley(Pos2::new(pill.center().x - galley.size().x / 2.0, pill.center().y - galley.size().y / 2.0), galley, c);
+    }
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp.clicked()
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &root.ctx().clone();
+        if let Some(s) = self.sampler_thread.latest() {
+            self.on_sample(s);
+        }
+        self.scan.poll();
+        self.poll_mgmt(ctx);
+        self.poll_proc_ops();
+        self.poll_icons(ctx);
+        self.poll_agents();
+        if theme::take_explain_request(ctx) {
+            self.explain_open = true;
+        }
+
+        // The camera is only ever on while the Chat page is showing.
+        if self.tab != Tab::AgentChat && self.agents.chat.silent.camera_active() {
+            self.agents.chat.silent.turn_off();
+            self.agents.chat.silent.poll();
+        }
+        if self.tab != self.prev_tab {
+            if self.tab == Tab::Security && !self.scan.running() && self.scan.started.elapsed() > RESCAN_AFTER {
+                self.rescan(ctx);
+            }
+            self.prev_tab = self.tab;
+        }
+
+        self.sidebar(root);
+        egui::Panel::bottom("status")
+            .frame(Frame::new().fill(SIDEBAR).inner_margin(Margin::symmetric(24, 8)).stroke(Stroke::new(1.0_f32, BORDER)))
+            .show(root, |ui| {
+                ui.label(theme::caption(if self.status.is_empty() { "Ready" } else { &self.status }));
+            });
+        if self.explain_open {
+            self.explain_panel(root);
+        }
+        egui::CentralPanel::default().frame(Frame::new().fill(theme::BG).inner_margin(Margin::symmetric(28, 24))).show(root, |ui| {
+            // Pages built around a big table scroll inside the table and fill the page.
+            match self.tab {
+                Tab::Processes => return self.processes_ui(ui),
+                Tab::Software => return self.software_ui(ui, ctx),
+                Tab::Patches => return self.patches_ui(ui, ctx),
+                Tab::Services => return self.services_ui(ui, ctx),
+                Tab::Events => return self.events_ui(ui, ctx),
+                Tab::Tasks => return self.tasks_ui(ui, ctx),
+                _ => {}
+            }
+            {
+                egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("page").show(ui, |ui| match self.tab {
+                    Tab::Dashboard => self.dashboard_ui(ui),
+                    Tab::Browsers => self.browsers_ui(ui),
+                    Tab::System => self.system_ui(ui),
+                    Tab::Security => self.security_ui(ui, ctx),
+                    Tab::Inventory => self.inventory_ui(ui, ctx),
+                    Tab::Reports => self.reports_ui(ui, ctx),
+                    Tab::Agents => self.agents_ui(ui, ctx),
+                    Tab::AgentChat => self.agent_chat_ui(ui, ctx),
+                    Tab::AgentSettings => self.agent_settings_ui(ui, ctx),
+                    Tab::Knowledge => self.know_ui(ui, ctx),
+                    Tab::Duplicates => self.dupes_ui(ui, ctx),
+                    Tab::Trainer => self.trainer_ui(ui, ctx),
+                    Tab::LocalAi => self.local_ai_ui(ui),
+                    Tab::Guide => self.guide_ui(ui),
+                    _ => {}
+                });
+            }
+        });
+        self.confirm_dialog(ctx);
+        self.mgmt_confirm_dialog(ctx);
+        self.agents_confirm_dialog(ctx);
+        self.first_launch_tip(ctx);
+        #[cfg(not(windows))]
+        self.drive_shots(ctx);
+    }
+}
+
+/// What the Launch page's background scan found: browsers, Office, and their icons.
+struct LaunchScan {
+    browsers: Vec<browsers::Browser>,
+    office: office::Suite,
+    icons: browsers::IconJob,
+}
+
+fn main() -> eframe::Result {
+    startup::run()
+}

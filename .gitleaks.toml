@@ -1,0 +1,15 @@
+# gitleaks configuration (https://github.com/gitleaks/gitleaks). Run: gitleaks git . / gitleaks dir .
+[extend]
+useDefault = true
+
+# These three strings are deliberately fake secrets used as test inputs for the "secret scrubber"
+# in src/know_ingest.rs (it must blank them before any text is indexed). Nothing else is allowed.
+[[allowlists]]
+description = "fake secrets used as test fixtures for the secret scrubber"
+condition = "AND"
+paths = ['''src/know_ingest\.rs''']
+regexes = [
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U''',
+  '''abcdefghijklmnop1234''',
+  '''AbCdEfGh1234567890==''',
+]

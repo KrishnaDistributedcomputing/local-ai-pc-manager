@@ -1,0 +1,37 @@
+# Explicit PE hardening flags for the Windows (MinGW) build. Recent toolchains already pass these
+# by default; spelling them out keeps the protections if the defaults ever change.
+# Verify any build with: tools/check-pe.sh <path-to-exe>
+[target.x86_64-pc-windows-gnu]
+rustflags = [
+    "-C", "link-args=-Wl,--dynamicbase,--nxcompat,--high-entropy-va",
+]
+
+# Release build: MSVC target, cross-built on Linux with cargo-xwin (lld-link + the
+# Microsoft CRT/SDK libraries that cargo-xwin downloads).
+#   cargo xwin build --release --target x86_64-pc-windows-msvc
+# What the flags do:
+#   +crt-static              statically link the C runtime, so no vcruntime140.dll / VC++ redist is needed
+#   /DEPENDENTLOADFLAG:0x800 the loader resolves this exe's static imports from System32 only
+#                            (LOAD_LIBRARY_SEARCH_SYSTEM32, honoured on Windows 10 1607 and later)
+#   /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT  ASLR (64-bit, high entropy) and DEP, spelled out
+#
+# v0.8.1 deliberately does *not* pass /GUARD:CF, -C control-flow-guard, /CETCOMPAT or /DELAYLOAD.
+# v0.8.0 crashed on a real Windows 11 PC (WER 0xC0000409, FAST_FAIL_GUARD_ICALL_CHECK_FAILURE)
+# when an indirect call (OpenGL ICD / GetProcAddress function pointer, or a delay-load thunk)
+# was not in the CFG bitmap. Rust's prebuilt standard library and most third-party code are not
+# CFG-instrumented, so those checks were not safe to ship. DLL planting of *this exe's* imports
+# is still closed by DependentLoadFlags; SetDefaultDllDirectories(System32) still runs at
+# start-up for later LoadLibrary calls.
+# Verify with: python3 tools/check_pe.py target/x86_64-pc-windows-msvc/release/windows-toolbox.exe
+[target.x86_64-pc-windows-msvc]
+rustflags = [
+    "-C", "target-feature=+crt-static",
+    "-C", "link-arg=/DYNAMICBASE",
+    "-C", "link-arg=/HIGHENTROPYVA",
+    "-C", "link-arg=/NXCOMPAT",
+    "-C", "link-arg=/DEPENDENTLOADFLAG:0x800",
+    # Record only the PDB file name (not the build machine's path) and silence the
+    # "no PDB for libcmt" notices; the release profile strips symbols anyway.
+    "-C", "link-arg=/PDBALTPATH:%_PDB%",
+    "-C", "link-arg=/IGNORE:4099",
+]
