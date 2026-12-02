@@ -160,6 +160,31 @@ pub fn service(s: &Service) -> Facts {
     Facts { kind: "service", label: if s.display.is_empty() { s.name.clone() } else { s.display.clone() }, text: t }
 }
 
+/// The self-healing report: what is open and the latest timeline lines. Every line is one clipped
+/// line of plain text; names that came from the PC are data, and the chat fences this block.
+pub fn heal(e: &crate::heal::Engine, now: i64) -> Facts {
+    use crate::heal::one_line;
+    let mut t = String::new();
+    let _ = writeln!(t, "Item type: self-healing report");
+    let _ = writeln!(t, "Time: {}", crate::cmd::local_stamp(now));
+    let _ = writeln!(t, "Open items: {}", e.items.len());
+    for i in e.items.iter().take(12) {
+        let plan = match &i.plan {
+            crate::heal::Plan::Report => "heads-up only",
+            crate::heal::Plan::Ask(_) => "waiting for the owner's OK",
+            crate::heal::Plan::Auto => "will be fixed automatically",
+            crate::heal::Plan::NeedsAdmin(_) => "needs administrator rights",
+        };
+        let _ =
+            writeln!(t, "  - {} ({plan}): {}", clip_text(&one_line(&i.finding.short), 80), clip_text(&one_line(&i.finding.detail), 240));
+    }
+    let _ = writeln!(t, "Timeline (newest first):");
+    for ev in e.events.iter().rev().filter(|x| x.kind.headline()).take(15) {
+        let _ = writeln!(t, "  {} [{}] {}", crate::cmd::local_stamp(ev.at), ev.kind.id(), clip_text(&one_line(&ev.text), 200));
+    }
+    Facts { kind: "self-healing report", label: "Self-healing".to_owned(), text: t }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

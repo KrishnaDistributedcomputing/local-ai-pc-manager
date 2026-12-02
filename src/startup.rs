@@ -20,6 +20,19 @@ use crate::{agent_runner, App, ICON_RGBA};
 
 static DIAG: Mutex<Option<File>> = Mutex::new(None);
 static DIAG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
+static SAFE_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static PREV_CRASH: Mutex<Option<crate::heal::CrashObs>> = Mutex::new(None);
+
+/// True when the watchdog started this copy in safe mode (`--safe-mode`): basic renderer, and the
+/// GPU Trainer, Know my PC re-scans, scheduled agents and automatic fixes are off.
+pub fn safe_mode() -> bool {
+    SAFE_MODE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// What the previous run of this app left behind, if it crashed.
+pub fn previous_crash() -> Option<crate::heal::CrashObs> {
+    PREV_CRASH.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
 
 /// True when `flag` appears as a whole argument.
 pub fn has_flag(args: &[String], flag: &str) -> bool {
@@ -248,12 +261,35 @@ pub fn run() -> Result<(), eframe::Error> {
     install_panic_hook(headless);
     diag("process hardening done");
 
+    // The crash watchdog (v0.9.4): a windowless copy that only waits for the app to end.
+    if let Some(pid) = crate::watchdog::parse_arg(&args) {
+        install_panic_hook(true);
+        std::process::exit(crate::watchdog::run(pid));
+    }
+    SAFE_MODE.store(has_flag(&args, "--safe-mode"), std::sync::atomic::Ordering::Relaxed);
+
     if let Some(code) = agent_runner::headless(&args) {
         diag(&format!("headless agent finished with exit code {code}"));
         std::process::exit(code);
     }
 
-    run_window(&args)
+    // Remember how this run starts so the next run can tell whether it ended cleanly, and start the
+    // crash watchdog (Windows only; never in the preview build).
+    let tracked = !crate::llm::demo_mode() && std::env::var_os("TOOLBOX_SHOT_DIR").is_none();
+    if tracked {
+        let crash = crate::heal_ops::session_begin(cmd::now_unix(), safe_mode(), has_flag(&args, "--recovered"));
+        *PREV_CRASH.lock().unwrap_or_else(|e| e.into_inner()) = crash;
+        if crate::heal::HealSettings::load().watchdog {
+            if let Err(e) = crate::watchdog::spawn_helper() {
+                diag(&e);
+            }
+        }
+    }
+    let r = run_window(&args);
+    if tracked {
+        crate::heal_ops::session_end();
+    }
+    r
 }
 
 fn run_window(args: &[String]) -> Result<(), eframe::Error> {

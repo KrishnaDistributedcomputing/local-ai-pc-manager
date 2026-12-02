@@ -47,6 +47,8 @@ const STEPS: &[(Tab, &str)] = &[
     (Tab::Trainer, "trainer"),
     (Tab::Trainer, "trainer-settings"),
     (Tab::Trainer, "trainer-confirm"),
+    (Tab::Heal, "self-healing"),
+    (Tab::Heal, "self-healing-fixed"),
     (Tab::Dashboard, "how-it-works"),
     (Tab::Guide, "guide"),
 ];
@@ -105,6 +107,7 @@ impl App {
                     Tab::Agents | Tab::AgentChat | Tab::AgentSettings => self.agents_shot_setup(name, ctx),
                     Tab::Trainer => self.trainer_shot_setup(name),
                     Tab::Duplicates => self.dupes_shot_setup(name, ctx),
+                    Tab::Heal if name == "self-healing-fixed" => crate::heal_page::demo_all_good(&mut self.heal),
                     Tab::LocalAi if name == "local-ai-training" => self.ai_learn.target = Some(crate::ai_learn::AiSection::Training),
                     _ => {}
                 }

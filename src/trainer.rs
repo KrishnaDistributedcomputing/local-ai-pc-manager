@@ -718,7 +718,7 @@ fn worker(ctx: &eframe::egui::Context, shared: &Arc<Mutex<View>>, rx: &Receiver<
     loop {
         match rx.recv_timeout(Duration::from_secs(1)) {
             Ok(Cmd::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
-            Ok(Cmd::Start) => want_start = true,
+            Ok(Cmd::Start) => want_start = !crate::startup::safe_mode(),
             Ok(Cmd::Stop) => want_stop = true,
             Ok(Cmd::Pause) => want_pause = Some(true),
             Ok(Cmd::Resume) => want_pause = Some(false),
@@ -734,7 +734,10 @@ fn worker(ctx: &eframe::egui::Context, shared: &Arc<Mutex<View>>, rx: &Receiver<
             }
             Err(RecvTimeoutError::Timeout) => {}
         }
-        let (cfg, confirmed) = shared.lock().map(|v| (v.config.clone(), v.confirmed)).unwrap_or_default();
+        let (mut cfg, confirmed) = shared.lock().map(|v| (v.config.clone(), v.confirmed)).unwrap_or_default();
+        if crate::startup::safe_mode() {
+            cfg.enabled = false; // safe mode: the GPU Trainer stays off
+        }
         let dt = last_tick.elapsed().as_secs();
         if dt > 0 {
             last_tick = Instant::now();

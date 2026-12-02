@@ -7,8 +7,8 @@ AI "agents", and supervise a GPU training job while you are away.
 It manages **this PC only**: no server, no installed service, no driver, no telemetry. Everything is read-only until you click an
 action and confirm it.
 
-> **Status: v0.9.3, early software.** Earlier releases ran on the author's Windows 11 PC. The Windows-only code added in v0.9.2 and v0.9.3
-> (duplicate-app removal, Office launcher, one-click trainer setup, folder picker, winget install) is compiled and tested for logic but **has not yet been exercised on a real Windows PC**.
+> **Status: v0.9.4, early software.** Earlier releases ran on the author's Windows 11 PC. The Windows-only code added in v0.9.2 to v0.9.4
+> (duplicate-app removal, Office launcher, one-click trainer setup, folder picker, winget install, self-healing and its watchdog) is compiled and tested for logic but **has not yet been exercised on a real Windows PC**.
 > Back up before removing programs, and read [what it can't do](docs/FEATURES.md#notes-and-limitations).
 
 <p align="center">
@@ -23,7 +23,7 @@ action and confirm it.
 | **Monitor** | Dashboard, Processes (priority, end), System Monitor (live charts) |
 | **Manage this PC** | Inventory, Software, **Duplicate apps** (safe removal), Patches, Services, Event Logs, Scheduled Tasks |
 | **Security** | Read-only security score (Defender, firewall, updates, start-up items), Reports you can keep or print |
-| **Automate (AI)** | **Agents** (scheduled checks with a model's summary, actions wait for your approval), **Chat with your PC**, **Know my PC** (private index of folders you choose), **AI providers**, **GPU Trainer**, **How local AI works** |
+| **Automate (AI)** | **Agents** (scheduled checks with a model's summary, actions wait for your approval), **Chat with your PC**, **Know my PC** (private index of folders you choose), **AI providers**, **GPU Trainer**, **How local AI works**, **Self-healing** |
 | **Tools** | Launch (browsers and Microsoft Office with safe mode and recent files), Guide |
 
 <table>
@@ -34,6 +34,10 @@ action and confirm it.
 <tr>
 <td><img src="docs/screenshots/duplicate-apps-review.png" alt="Duplicate apps review window listing exact commands"><br><sub>Duplicate apps: review the exact commands first</sub></td>
 <td><img src="docs/screenshots/agent-run.png" alt="Agents page with an approval queue"><br><sub>Agents: proposals wait for your approval</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/self-healing.png" alt="Self-healing page with a status card and a timeline"><br><sub>Self-healing: what it watches, what it fixed, what needs your OK</sub></td>
+<td><img src="docs/screenshots/local-ai-training.png" alt="GPU Trainer with usage averages for the last hour, today and 7 days"><br><sub>GPU Trainer: live gauges and usage averages</sub></td>
 </tr>
 <tr>
 <td><img src="docs/screenshots/chat-suggested-fixes.png" alt="Chat with suggested fixes and a warning before files leave the PC"><br><sub>Chat: suggestions, and a warning before anything goes to the cloud</sub></td>

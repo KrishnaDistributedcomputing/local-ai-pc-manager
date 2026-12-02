@@ -26,6 +26,10 @@ mod explain;
 #[cfg(test)]
 mod fuzz_tests;
 mod gpu;
+mod heal;
+mod heal_ops;
+mod heal_page;
+
 mod guide;
 mod icons;
 mod know_ingest;
@@ -66,6 +70,9 @@ mod trainer;
 mod trainer_page;
 mod trainer_setup;
 mod trainer_sys;
+mod usage;
+mod usage_ui;
+mod watchdog;
 mod winget;
 #[cfg(windows)]
 mod winreg;
@@ -111,6 +118,7 @@ pub enum Tab {
     AgentSettings,
     Knowledge,
     Trainer,
+    Heal,
     LocalAi,
     Guide,
 }
@@ -165,6 +173,9 @@ pub struct App {
     trainer: trainer_page::TrainerUi,
     know: know_page::KnowUi,
     dupes: dupes_page::DupesUi,
+    heal: heal_page::HealUi,
+    usage: usage::Store,
+    usage_range: usage::Range,
     #[cfg(not(windows))]
     shot: Option<shot::State>,
 }
@@ -221,6 +232,9 @@ impl App {
             trainer: timed!("trainer", trainer_page::TrainerUi::new(ctx)),
             know: timed!("know my pc", know_page::KnowUi::new(ctx)),
             dupes: dupes_page::DupesUi::new(),
+            heal: timed!("self-healing", heal_page::HealUi::new()),
+            usage: timed!("usage history", usage::Store::open(cmd::now_unix())),
+            usage_range: usage::Range::LastHour,
             #[cfg(not(windows))]
             shot: shot::State::from_env(),
         };
@@ -245,6 +259,29 @@ impl App {
             mem_bytes,
             Duration::from_secs_f32(self.hold_secs.clamp(2.0, 120.0)),
         );
+    }
+
+    /// Every 10 seconds: one reading of CPU, memory, GPU load and video memory into the usage history.
+    fn usage_tick(&mut self, ctx: &egui::Context) {
+        if llm::demo_mode() {
+            return;
+        }
+        self.trainer.gpu.want_slow(Duration::from_secs(30));
+        ctx.request_repaint_after(usage::SAMPLE_EVERY);
+        if !self.usage.due() || self.sampler.rows.is_empty() || self.sampler.mem_total == 0 {
+            return;
+        }
+        let gpu = self.trainer.gpu.snapshot();
+        let fresh = gpu.status == gpu::GpuStatus::Ok && gpu.updated.is_some_and(|t| t.elapsed() < Duration::from_secs(25));
+        let g = gpu.samples.first().filter(|_| fresh);
+        let sample = usage::Sample {
+            cpu: self.sampler.total_cpu,
+            ram: (self.sampler.mem_used as f64 * 100.0 / self.sampler.mem_total as f64) as f32,
+            gpu: g.and_then(|s| s.util),
+            vram_mb: g.and_then(|s| s.mem_used_mb),
+            vram_total_mb: g.and_then(|s| s.mem_total_mb),
+        };
+        self.usage.record(cmd::now_unix(), sample);
     }
 
     fn rescan(&mut self, ctx: &egui::Context) {
@@ -338,6 +375,7 @@ impl App {
                 ui.add_space(16.0);
                 let flagged_tasks = self.mgmt.tasks.ok().map_or(0, |t| t.iter().filter(|t| t.flag.is_some()).count());
                 let agents_badge = self.agents_badge();
+                let heal_badge = self.heal.badge();
                 let groups: [(&str, Vec<NavEntry>); 5] = [
                     (
                         "MONITOR",
@@ -376,6 +414,7 @@ impl App {
                             (Tab::Knowledge, icon::LAPTOP, "Know my PC", None),
                             (Tab::AgentSettings, icon::PLUGS_CONNECTED, "AI providers", None),
                             (Tab::Trainer, icon::CIRCUITRY, "GPU Trainer", None),
+                            (Tab::Heal, icon::HEARTBEAT, "Self-healing", heal_badge),
                             (Tab::LocalAi, icon::GRADUATION_CAP, "How local AI works", None),
                         ],
                     ),
@@ -454,6 +493,8 @@ impl eframe::App for App {
         self.poll_proc_ops();
         self.poll_icons(ctx);
         self.poll_agents();
+        self.heal_tick(ctx);
+        self.usage_tick(ctx);
         if theme::take_explain_request(ctx) {
             self.explain_open = true;
         }
@@ -504,6 +545,7 @@ impl eframe::App for App {
                     Tab::Knowledge => self.know_ui(ui, ctx),
                     Tab::Duplicates => self.dupes_ui(ui, ctx),
                     Tab::Trainer => self.trainer_ui(ui, ctx),
+                    Tab::Heal => self.heal_ui(ui, ctx),
                     Tab::LocalAi => self.local_ai_ui(ui),
                     Tab::Guide => self.guide_ui(ui),
                     _ => {}

@@ -93,3 +93,6 @@ pub const COPY: &str = "\u{E1CA}";
 pub const DOWNLOAD_SIMPLE: &str = "\u{E20C}";
 pub const STAR: &str = "\u{E46A}";
 pub const CLOCK: &str = "\u{E19A}";
+
+// Self-healing (v0.9.4)
+pub const HEARTBEAT: &str = "\u{E2AC}";

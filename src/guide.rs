@@ -266,6 +266,18 @@ pub fn for_tab(tab: Tab) -> PageGuide {
             concept: "Checkpoint and resume",
             concept_body: "Training can be interrupted at any second here, so the program must save its progress regularly and continue from the latest checkpoint when it starts again (for example Hugging Face Trainer's resume_from_checkpoint). Stopping is then cheap and safe; the cost of an interruption is only the work since the last checkpoint.",
         },
+        Tab::Heal => PageGuide {
+            title: "Self-healing",
+            what: "Every few minutes (5 by default) this page checks the things that most often go wrong on a PC: an automatic service that stopped, Ollama not answering, the system drive filling up, one program using most of the CPU for many minutes, a hot GPU, a damaged settings file or Know my PC index, and this app's own crashes. Small safe problems are fixed for you; anything else waits for your OK. Every check and fix is written to a log and shown as a timeline.",
+            windows: "Services come from the Service Control Manager, the Ollama check is a request to 127.0.0.1:11434, disk space and processes come from the same sampler as the Dashboard, the GPU from nvidia-smi. Priority uses SetPriorityClass, services use StartService. The crash watchdog is a second, windowless copy of this program that waits on the main process handle and reads its exit code.",
+            flow: "A timer starts a round of checks on a worker thread. A plain-logic engine turns what it saw into findings, applies each check's mode (Off, Ask me, Fix automatically), the cooldown and the retry limit, and lists the fixes to run. Each fix is one of six allow-listed actions and runs on its own worker thread. The result goes to the timeline and to self-healing.log.",
+            thread: "The UI thread only draws and polls. Checks and fixes run on worker threads; a stuck check cannot freeze the window.",
+            refresh: "Every 5 minutes by default (1 to 60), plus Check now. Only while the app is open.",
+            admin: "No. Everything runs as you. A fix that Windows only allows administrators to do (starting most services) is shown as Needs your OK with plain steps; the app never raises its own rights.",
+            safety: "Only six fixes exist and each is tied to its own check; the list is checked again where the fix runs. Protected Windows services and processes are never touched, no program is ever closed, nothing runs through a shell. Automatic is on only for the clearly safe ones (restart Ollama, lower a priority, restore a damaged settings file from a backup). Deleting old temp files and starting services default to Ask me. Each fix has a cooldown and a retry limit, so it never loops. Text that came from the PC (process names, log lines) is data: it is fenced and redacted before the AI chat sees it.",
+            concept: "Self-healing needs limits",
+            concept_body: "A fix that runs automatically can also run wrongly, again and again. So every fix here is small, undoable or asks first, is tried a few times at most with a wait in between, and gives up out loud (a line in the timeline) instead of looping. After a crash the app comes back once; after two crashes in 5 minutes it comes back in safe mode with the risky parts switched off.",
+        },
         Tab::Guide => PageGuide {
             title: "Guide",
             what: "A map of Windows Toolbox: how the parts fit together, how the app starts and runs, and a shortcut to each page's explanation. A button opens the full online learning page in your browser.",
@@ -509,7 +521,7 @@ impl App {
                 ("Monitor", &[Tab::Dashboard, Tab::Processes, Tab::System]),
                 ("Manage", &[Tab::Inventory, Tab::Software, Tab::Duplicates, Tab::Patches, Tab::Services, Tab::Events, Tab::Tasks]),
                 ("Security", &[Tab::Security, Tab::Reports]),
-                ("Automate", &[Tab::Agents, Tab::AgentChat, Tab::Knowledge, Tab::AgentSettings, Tab::Trainer, Tab::LocalAi]),
+                ("Automate", &[Tab::Agents, Tab::AgentChat, Tab::Knowledge, Tab::AgentSettings, Tab::Trainer, Tab::Heal, Tab::LocalAi]),
                 ("Tools", &[Tab::Browsers, Tab::Guide]),
             ];
             let mut jump = None;
@@ -611,6 +623,7 @@ fn tab_icon(tab: Tab) -> &'static str {
         Tab::AgentSettings => icon::PLUGS_CONNECTED,
         Tab::Knowledge => icon::LAPTOP,
         Tab::Trainer => icon::CIRCUITRY,
+        Tab::Heal => icon::HEARTBEAT,
         Tab::LocalAi => icon::GRADUATION_CAP,
         Tab::Guide => icon::BOOK_OPEN_TEXT,
     }

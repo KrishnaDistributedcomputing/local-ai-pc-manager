@@ -56,6 +56,11 @@ So the window never waits on anything slow; it only reads finished results.
 | `office.rs` | Office launcher logic: the ten products, Click-to-Run channel names, Office MRU parsing, what may be launched (pure functions) and Windows detection |
 | `office_page.rs` | The Microsoft Office card on the Launch page |
 | `ai_learn.rs` | "How local AI works": the page, its diagrams and the fit calculator |
+| `heal.rs` | Self-healing logic (pure): checks and evaluators, the `Fix` allow-list, `Mode`, cooldown/try `Gate`, the `Engine` state machine (`step(observation, now)` gives orders and events), rotating settings backups, the log |
+| `heal_ops.rs` | Self-healing operations: Ollama probe and start, temp cleaning, index/settings backup and restore, session marker and crash evidence, observation collection, `run_fix` |
+| `heal_page.rs` | Self-healing page and the timer that runs a round on a background thread |
+| `watchdog.rs` | Helper process (`--watchdog=<pid>`): waits for the app, `decide()` relaunch / safe mode / give up |
+| `usage.rs`, `usage_ui.rs` | Usage history: 10 s samples folded into minute lines (`usage-history/minutes.csv`, 7 days), averages and peaks per range; the cards and charts on the Dashboard and Trainer pages |
 | `*_demo.rs`, `shot.rs` | Linux preview only: synthetic data and the screenshot harness |
 
 ## Startup

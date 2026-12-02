@@ -1,4 +1,4 @@
-# Security review: Local AI PC Manager (formerly Windows Toolbox) v0.9.3 (one-click trainer, winget, folder picker), v0.9.2 (pre-publication audit), v0.9.2 (duplicate-app removal, Office launcher), v0.9.1 (adversarial review of Know my PC), v0.9.0 (Know my PC), v0.8.3 (explain, fixes, crash analyzer, camera preview), v0.8.2 (chat, GPU trainer), v0.8.1 (start-up), v0.8.0 (agents) and v0.7.0
+# Security review: Local AI PC Manager (formerly Windows Toolbox) v0.9.4 (self-healing, watchdog, usage history), v0.9.3 (one-click trainer, winget, folder picker), v0.9.2 (pre-publication audit), v0.9.2 (duplicate-app removal, Office launcher), v0.9.1 (adversarial review of Know my PC), v0.9.0 (Know my PC), v0.8.3 (explain, fixes, crash analyzer, camera preview), v0.8.2 (chat, GPU trainer), v0.8.1 (start-up), v0.8.0 (agents) and v0.7.0
 
 This review covers the whole code base (22 source files, about 10,400 lines of Rust, plus `build.rs`,
 the manifest, the linker settings and the dependency tree). v0.6.1 was the first full audit; it ended
@@ -57,6 +57,26 @@ third-party code. `cargo clippy -- -D warnings` passes on Linux and on the MSVC 
 is read-only, but enabling Dependabot, secret scanning with push protection and branch protection on the repository is the owner's step
 (see the checklist in the release notes). (3) Self-signed releases do not satisfy SmartScreen and do not prove the publisher. (4) Everything
 under "Residual risks" below.
+
+## v0.9.4: self-healing, watchdog, usage history
+
+New code: `heal.rs` (checks, allow-list, cooldowns, backups, log), `heal_ops.rs` (the operations), `heal_page.rs`, `watchdog.rs`, `usage.rs`, `usage_ui.rs`. The only new `unsafe` is the Win32 wait and exit-code read in `watchdog.rs` (SAFETY comments; MSVC clippy `-D warnings` is clean).
+
+| Risk | What was done |
+|---|---|
+| Automatic repair becomes a way to run or delete things | The set of actions is a closed enum (`Fix`). `allowed(check, &fix)` ties each action to the one check that may use it and is checked again in `run_fix` right before it runs. There is no shell, no free-form command and no elevation; Ollama, services and processes are started or changed through the existing allow-listed helpers. A service is only started if `valid_service_name` accepts it, it is not on the protected list, it is auto-start, was seen running earlier, and is not on the ignore list. |
+| A fix fights the user or loops | Per check: Off / Ask me / Fix automatically, with Auto only for undoable fixes by default. Each fix has a cooldown and a maximum number of tries per window (persisted in `self-healing-state.json`); a check with nothing to fix cannot be set to Auto. |
+| Lowering priority hits the wrong process | Protected processes are refused, and the process identity (pid + start time) is re-checked just before. Only Below normal is ever set, and it ends with the process. |
+| Temp clean deletes the wrong folder | The root must be the user's `AppData\Local\Temp` from the Windows known-folder API (never the `TEMP` variable, which a program could point elsewhere). Only files whose modified **and** created times are older than 7 days are removed; symbolic links and junctions are not followed or removed; depth, file count and size are capped. A preview is shown and the default mode is Ask me, because deleting cannot be undone. |
+| A restore overwrites good data with bad | Backups are only taken from valid JSON (settings) or an index that passes `quick_check`; 5 are kept. A restore keeps the damaged file beside it, and the index is swapped, not edited in place. |
+| The watchdog loops or hides a crash | `decide()` is a pure, tested table: first crash relaunch, second within 5 minutes safe mode, crash in safe mode or 3 relaunches in 30 minutes gives up. It relaunches with a fixed argument list of the app's own exe (`relaunch_args`). Crash evidence needs a crash exit code or a `crash.log` entry; a log-off is not a crash. |
+| Safe mode | `--safe-mode` turns off the trainer, Know my PC auto-scan and the agent scheduler and makes automatic fixes ask first. |
+| Log and Explain leak or are injected | Log fields are stripped of control characters and clipped (a name cannot forge a line); the log is rotated at 1 MB. Explain sends only the findings, passed through the redactor and fenced as untrusted data like every other explain feature; it cannot start a fix. |
+| Usage history | A local CSV of numbers only (no names, paths or titles), 7 days, at most 4 MB read; read through a strict parser that drops bad lines. No network. |
+
+Dependency: `pin-project-lite` was updated to 0.2.19 because 0.2.18 was yanked; `cargo deny check` and `cargo audit` are now clean.
+
+Not verified on a real Windows PC yet: Windows service start, Ollama launch, the watchdog wait and relaunch, the real `%TEMP%` cleaning, and the session marker. The logic around them is tested on Linux with fake machines and temporary folders.
 
 ## v0.9.3: one-click trainer, winget install, folder picker, model pull
 

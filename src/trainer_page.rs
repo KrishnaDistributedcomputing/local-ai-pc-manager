@@ -257,6 +257,13 @@ impl App {
             ui.add_space(4.0);
         }
         self.gpu_card(ui, &info, v.config.max_temp_c as f32);
+        crate::usage_ui::usage_section(
+            ui,
+            &self.usage,
+            &mut self.usage_range,
+            &[crate::usage::Metric::Gpu, crate::usage::Metric::Vram],
+            "trainer_usage",
+        );
         ui.add_space(6.0);
         self.trainer_card(ui, ctx, &v, &info);
         ui.add_space(6.0);

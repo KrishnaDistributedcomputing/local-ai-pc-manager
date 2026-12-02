@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 pub const HISTORY: usize = 120;
 const POLL: Duration = Duration::from_secs(3);
 const RECHECK_MISSING: Duration = Duration::from_secs(60);
+/// How often the GPU is read just for the usage history (no GPU page open).
+const SLOW_POLL: Duration = Duration::from_secs(10);
 /// Columns of the `--query-gpu` list below.
 const FIELDS: usize = 13;
 const QUERY: &str = "--query-gpu=index,name,driver_version,utilization.gpu,utilization.memory,temperature.gpu,memory.used,memory.total,power.draw,power.limit,clocks.sm,clocks.mem,fan.speed";
@@ -147,6 +149,8 @@ pub struct Gpu {
     pub info: Mutex<GpuInfo>,
     epoch: Instant,
     want_until_ms: AtomicU64,
+    /// The usage history wants a reading every 10 seconds, even when no GPU page is open.
+    slow_until_ms: AtomicU64,
     /// Preview build only: the trainer says whether the fake GPU is busy.
     pub demo_load: AtomicBool,
 }
@@ -157,6 +161,7 @@ impl Gpu {
             info: Mutex::new(GpuInfo::new()),
             epoch: Instant::now(),
             want_until_ms: AtomicU64::new(0),
+            slow_until_ms: AtomicU64::new(0),
             demo_load: AtomicBool::new(false),
         });
         let g = Arc::clone(&gpu);
@@ -168,6 +173,16 @@ impl Gpu {
     pub fn want(&self, d: Duration) {
         let until = (self.epoch.elapsed() + d).as_millis() as u64;
         self.want_until_ms.fetch_max(until, Ordering::Relaxed);
+    }
+
+    /// "Keep a slow reading going" for `d` from now (the usage history).
+    pub fn want_slow(&self, d: Duration) {
+        let until = (self.epoch.elapsed() + d).as_millis() as u64;
+        self.slow_until_ms.fetch_max(until, Ordering::Relaxed);
+    }
+
+    fn slow_wanted(&self) -> bool {
+        (self.epoch.elapsed().as_millis() as u64) < self.slow_until_ms.load(Ordering::Relaxed)
     }
 
     fn wanted(&self) -> bool {
@@ -185,10 +200,17 @@ fn sampler(g: &Gpu, ctx: &eframe::egui::Context) {
     let mut tick = 0u32;
     loop {
         std::thread::sleep(Duration::from_millis(500));
-        if !g.wanted() {
+        let fast = g.wanted();
+        if !fast && !g.slow_wanted() {
             continue;
         }
-        let gap = if missing_since.is_some() { RECHECK_MISSING } else { POLL };
+        let gap = if missing_since.is_some() {
+            RECHECK_MISSING
+        } else if fast {
+            POLL
+        } else {
+            SLOW_POLL
+        };
         if last.elapsed() < gap {
             continue;
         }

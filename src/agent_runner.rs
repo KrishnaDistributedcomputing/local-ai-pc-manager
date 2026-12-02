@@ -332,7 +332,7 @@ fn scheduler_loop(ctx: eframe::egui::Context, store: Store, cmd_rx: Receiver<Cmd
         }
         wait = Duration::from_secs(20);
         let agents = store.load_agents().map(|(a, _)| a).unwrap_or_default();
-        if !llm::demo_mode() {
+        if !llm::demo_mode() && !crate::startup::safe_mode() {
             let now = crate::cmd::now_unix();
             let offset = crate::cmd::local_offset_secs();
             let mut last = store.last_runs();

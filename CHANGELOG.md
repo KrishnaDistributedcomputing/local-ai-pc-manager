@@ -5,6 +5,31 @@ as **Local AI PC Manager**; the program file is still `windows-toolbox.exe` and 
 named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
 GitHub releases page.
 
+## v0.9.4 — Self-healing, and usage history
+
+- **Self-healing page (Automate).** A status card at the top says **All good**, **Fixed 2 things today** or **Needs your OK: 1**. Every 5 minutes
+  (while the app is open) it checks, with real data only: auto-start services that are stopped (never protected ones, never ones you set to
+  Disabled or told it to ignore, and only after it saw them running), Ollama not answering on `127.0.0.1:11434`, low free space on the system drive,
+  a process using a lot of CPU or memory for more than N minutes, a GPU over its temperature limit, the Know my PC index or a settings file that is
+  damaged, and the app's own crash. Each shows in plain words with a **What happened** timeline (`11:02 Ollama stopped -> restarted, OK`) that is also
+  written to `%LocalAppData%\Windows Toolbox\self-healing.log`.
+- **A short allow-list of fixes, all as you, never elevated:** start Ollama; lower a process to Below normal priority; start a stopped service
+  (when Windows allows it without admin, otherwise plain steps and an **Open Services** button, because the app never raises UAC itself);
+  clear the app's own leftovers and your `%TEMP%` files older than 7 days (with a preview first); restore a damaged settings file or the Know my PC
+  index from the last good backup (the damaged copy is kept next to it). Each check is **Off / Ask me / Fix automatically**. Automatic by default:
+  Ollama, priority, settings file. Ask me by default: services, disk, index. GPU temperature and crash only tell you.
+- **It never loops.** Every fix has a cooldown and a maximum number of tries per window; once it gives up it says so and asks you.
+- **Rotating backups.** Settings files are copied (only when valid JSON) to `backups\` and the last 5 are kept; the index gets a last-good copy at most once a day after a quick integrity check.
+- **App watchdog and safe mode.** A tiny helper (the same exe, `--watchdog`) waits for the app. After a crash it relaunches it once; if it crashed
+  twice within 5 minutes it starts in **safe mode** (software renderer, trainer / Know my PC auto-scan / scheduler off, automatic fixes become Ask me).
+  It stops after a crash in safe mode or 3 relaunches in 30 minutes. A log-off or shutdown is not treated as a crash.
+- **Explain** button sends the current findings to your local model, fenced as untrusted data like the other explain features.
+- **Usage history (Dashboard and GPU Trainer).** The app samples CPU %, RAM %, GPU load and video memory every 10 seconds and keeps one line per
+  minute for 7 days in `%LocalAppData%\Windows Toolbox\usage-history\minutes.csv` (about 1 MB at most). Cards show the **average and peak** for **Last hour /
+  Today / Last 7 days** with a small chart each; until 5 minutes are recorded it says "collecting… (n minutes so far)". Gaps are times the app was
+  closed. Nothing is invented: a PC with no readable GPU simply has no GPU cards.
+- Dependency: `pin-project-lite` 0.2.18 (yanked) -> 0.2.19. Tests: 335 pass (34 for the check logic, cooldowns, allow-list and backups; 13 for the file/temp/session code; 13 for usage aggregation and rollover; the watchdog decision table).
+
 ## v0.9.3 — One-click GPU Trainer, a 1-2-3 Know my PC, seamless AI providers, a visual guide
 
 - **GPU Trainer, one click.** The idle trainer card now starts with **Set up and start (one click)**. It looks at this PC (a WSL2 distro with

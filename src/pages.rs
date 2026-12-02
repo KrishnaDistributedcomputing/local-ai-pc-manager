@@ -184,6 +184,8 @@ impl App {
             });
         });
 
+        crate::usage_ui::usage_section(ui, &self.usage, &mut self.usage_range, &crate::usage::Metric::ALL, "dash_usage");
+
         // Top consumers
         let mut jump = None;
         ui.scope(|ui| {

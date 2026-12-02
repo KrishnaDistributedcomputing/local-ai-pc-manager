@@ -518,6 +518,38 @@ impl Index {
         std::fs::rename(&tmp, dir.join("index.bin")).map_err(|e| format!("could not save the index: {e}"))
     }
 
+    /// A cheap health check of an index file without loading the vectors: magic number, header
+    /// and the size the header promises. Returns the number of chunks. Used by self-healing.
+    pub fn quick_check(path: &Path) -> Result<usize, String> {
+        let f = std::fs::File::open(path).map_err(|e| format!("cannot be opened: {e}"))?;
+        let len = f.metadata().map_err(|e| e.to_string())?.len();
+        let mut r = std::io::BufReader::new(f);
+        let damaged = || "the index header is damaged".to_owned();
+        if !(16..=MAX_FILE_BYTES).contains(&len) {
+            return Err("not an index file".to_owned());
+        }
+        let mut head = [0u8; 16];
+        r.read_exact(&mut head).map_err(|_| "not an index file".to_owned())?;
+        if &head[..8] != MAGIC {
+            return Err("not an index file".to_owned());
+        }
+        let jl = u64::from_le_bytes(head[8..16].try_into().map_err(|_| "short file")?);
+        if jl > MAX_HEADER_BYTES || 16 + jl > len {
+            return Err(damaged());
+        }
+        let mut json = vec![0u8; jl as usize];
+        r.read_exact(&mut json).map_err(|_| damaged())?;
+        let h: Header = serde_json::from_slice(&json).map_err(|_| damaged())?;
+        if h.dim > MAX_DIM || h.chunks.len() > MAX_CHUNKS || h.docs.len() > MAX_DOCS {
+            return Err("the index is larger than allowed".to_owned());
+        }
+        let n = h.chunks.len().checked_mul(h.dim).ok_or("size overflow")?;
+        if (len - 16 - jl) != (n as u64).checked_mul(4).ok_or("size overflow")? {
+            return Err("the index vectors do not match its chunks".to_owned());
+        }
+        Ok(h.chunks.len())
+    }
+
     /// Loads `index.bin`; a missing file is an empty index, a damaged one is set aside.
     pub fn load(dir: &Path, model: &str) -> Index {
         let path = dir.join("index.bin");
@@ -672,6 +704,15 @@ impl Knowledge {
 
     pub fn loaded(&self) -> bool {
         self.index.read().map(|i| i.loaded).unwrap_or(false)
+    }
+
+    /// Replaces the in-memory index with what is on disk now (after self-healing put a backup back).
+    pub fn reload(&self) {
+        let model = self.index.read().map(|i| i.model.clone()).unwrap_or_default();
+        let loaded = Index::load(&self.dir, &model);
+        if let Ok(mut ix) = self.index.write() {
+            *ix = loaded;
+        }
     }
 
     pub fn has_index(&self) -> bool {

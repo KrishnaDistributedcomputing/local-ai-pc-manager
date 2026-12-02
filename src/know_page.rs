@@ -98,7 +98,7 @@ impl KnowUi {
 
     /// At start-up: re-scan quietly when the owner chose folders and automatic re-scans.
     pub fn start_auto(&self, ollama: &llm::OllamaCfg) {
-        if self.cfg.auto_rescan && !self.cfg.folders.is_empty() {
+        if self.cfg.auto_rescan && !self.cfg.folders.is_empty() && !crate::startup::safe_mode() {
             self.know.send(Cmd::Run(self.cfg.clone(), ollama.clone(), false));
         }
     }
