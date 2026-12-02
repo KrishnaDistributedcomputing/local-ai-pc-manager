@@ -89,7 +89,7 @@ pub fn ollama_installed() -> Option<OllamaExe> {
 }
 
 /// Starts Ollama as the user and waits up to 25 seconds for it to answer.
-fn start_ollama() -> Result<String, FixError> {
+pub(crate) fn start_ollama() -> Result<String, FixError> {
     let Some(exe) = ollama_installed() else {
         return Err(FixError::Failed("Ollama is not installed in its usual folder".to_owned()));
     };

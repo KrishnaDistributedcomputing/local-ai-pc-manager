@@ -834,7 +834,7 @@ pub fn hit_row(ui: &mut Ui, h: &Hit, open: &mut Option<(String, bool)>, goto: &m
     ui.horizontal_wrapped(|ui| {
         pill(ui, None, &format!("[{}]", h.n), VIOLET);
         ui.label(semi(&h.title));
-        ui.label(caption(format!("score {:.2}", h.score)));
+        ui.label(caption(match_label(h.score))).on_hover_text(format!("Similarity score {:.2}", h.score));
     });
     ui.horizontal_wrapped(|ui| match h.kind {
         DocKind::File => {
@@ -900,6 +900,17 @@ impl App {
             }
             _ => true,
         }
+    }
+}
+
+/// How well a passage matches the question, in words (the raw similarity score is on hover).
+pub fn match_label(score: f32) -> &'static str {
+    if score >= 0.5 {
+        "strong match"
+    } else if score >= 0.3 {
+        "good match"
+    } else {
+        "weak match"
     }
 }
 

@@ -263,6 +263,8 @@ fn bench_chat_clone() {
             details: Some(d),
             plan: None,
             sources: hits,
+            tech: None,
+            stale: false,
         });
     }
     let t = Instant::now();

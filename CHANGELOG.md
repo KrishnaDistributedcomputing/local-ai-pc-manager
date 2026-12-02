@@ -5,6 +5,29 @@ as **Local AI PC Manager**; the program file is still `windows-toolbox.exe` and 
 named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
 GitHub releases page.
 
+## v0.9.5 — AI features that are easy to use
+
+- **One place to start.** The sidebar group is now **AI**, with **Chat with your PC** first, then Know my PC, Agents, Self-healing, AI providers
+  and GPU Trainer. The sidebar shows the published name, Local AI PC Manager.
+- **Readiness check with one button.** Chat and AI providers show what is missing, with one button for it: **Start Ollama** (the copy installed in
+  its usual folder, as you, the same fix Self-healing uses), **Download llama3.2:3b (2.0 GB)** with a progress bar (asks the Ollama on this PC,
+  like `ollama pull`), or **Get Ollama** (opens ollama.com). No more copying commands into a terminal. Nothing is installed or elevated.
+- **Answers stream in, with Stop.** Local (Ollama) answers appear word by word. The progress line says what is happening: looking at this PC,
+  searching your files, loading the model (with a note that the first answer after a restart can take a minute), writing. **Stop** cancels
+  the request and keeps what was already written.
+- **Starter cards.** An empty chat shows six cards (slow PC, security, restart needed, today's errors, crashes, suspicious tasks; "find something
+  in my files" when an index exists). After the first question they become a short row of chips.
+- **Plain errors with a fix button.** "Ollama isn't running" -> **Start Ollama and ask again**; "The model isn't downloaded yet" -> **Download
+  llama3.2:3b and ask again** or use another installed model; "The model took too long" -> **Ask again** or a smaller model. The raw error is under
+  **Technical details**. Only the newest problem keeps its buttons; older ones shrink to one line.
+- **Copy, Ask again, Suggest fixes** under each answer, and **New chat** in the header (also stops a running answer). Suggested fixes still go
+  only through the allow-list and the approval queue; answers from your files still never propose actions.
+- **Know my PC stays out of PC questions unless you say so.** While "Use my files" is on by itself, questions about the PC (slow, secure,
+  crashes…) use live PC data only, so they keep their Suggest fixes button; other questions use your files and show their sources. Ticking or
+  unticking the box decides for every question. Search results say strong / good / weak match instead of a raw score.
+- **A fresh install defaults to the model on this PC** (Ollama) instead of GitHub Copilot. Saved settings are not changed.
+- Tests: 343 pass (new: streamed-answer parsing, Stop, readiness states, plain error mapping, the files rule, starter questions).
+
 ## v0.9.4 — Self-healing, and usage history
 
 - **Self-healing page (Automate).** A status card at the top says **All good**, **Fixed 2 things today** or **Needs your OK: 1**. Every 5 minutes

@@ -1,4 +1,4 @@
-# Security review: Local AI PC Manager (formerly Windows Toolbox) v0.9.4 (self-healing, watchdog, usage history), v0.9.3 (one-click trainer, winget, folder picker), v0.9.2 (pre-publication audit), v0.9.2 (duplicate-app removal, Office launcher), v0.9.1 (adversarial review of Know my PC), v0.9.0 (Know my PC), v0.8.3 (explain, fixes, crash analyzer, camera preview), v0.8.2 (chat, GPU trainer), v0.8.1 (start-up), v0.8.0 (agents) and v0.7.0
+# Security review: Local AI PC Manager (formerly Windows Toolbox) v0.9.5 (AI usability: streaming, one-click setup), v0.9.4 (self-healing, watchdog, usage history), v0.9.3 (one-click trainer, winget, folder picker), v0.9.2 (pre-publication audit), v0.9.2 (duplicate-app removal, Office launcher), v0.9.1 (adversarial review of Know my PC), v0.9.0 (Know my PC), v0.8.3 (explain, fixes, crash analyzer, camera preview), v0.8.2 (chat, GPU trainer), v0.8.1 (start-up), v0.8.0 (agents) and v0.7.0
 
 This review covers the whole code base (22 source files, about 10,400 lines of Rust, plus `build.rs`,
 the manifest, the linker settings and the dependency tree). v0.6.1 was the first full audit; it ended
@@ -57,6 +57,18 @@ third-party code. `cargo clippy -- -D warnings` passes on Linux and on the MSVC 
 is read-only, but enabling Dependabot, secret scanning with push protection and branch protection on the repository is the owner's step
 (see the checklist in the release notes). (3) Self-signed releases do not satisfy SmartScreen and do not prove the publisher. (4) Everything
 under "Residual risks" below.
+
+## v0.9.5: AI usability (streaming, one-click setup)
+
+- **Streaming** (`llm::complete_live`): Ollama answers are read as NDJSON lines from the same loopback-only, proxy-free client; each line is
+  capped at 1 MB and the whole answer at `MAX_HTTP_BODY`. The prompt is built exactly as before (same fencing, same redaction), and the text
+  shown while streaming is the same untrusted model output, rendered as plain text (no links, no commands). Stop sets a flag checked between lines.
+- **Start Ollama** reuses the Self-healing fix (`heal_ops::start_ollama`): only `ollama app.exe` / `ollama.exe` from the per-user or per-machine
+  install folder, as the user, no elevation. **Download a model** reuses `ollama_pull_stream`, which refuses a non-loopback server. **Get Ollama**
+  opens a fixed https URL through `cmd::open_uri` (scheme allow-list).
+- **No new actions.** Suggested fixes still come only from the allow-list and wait in the approval queue; answers written from file passages
+  still never propose actions. The automatic "Use my files" rule only *narrows* when file passages are sent (PC questions no longer carry them).
+- Default provider for a fresh settings file is now Ollama (local); existing settings files are not changed.
 
 ## v0.9.4: self-healing, watchdog, usage history
 

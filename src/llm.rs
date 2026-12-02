@@ -165,7 +165,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            default_provider: ProviderKind::Copilot,
+            default_provider: ProviderKind::Ollama,
             copilot: CopilotCfg::default(),
             ollama: OllamaCfg::default(),
             openai: OpenAiCfg::default(),
@@ -421,6 +421,153 @@ pub fn complete(settings: &Settings, provider: ProviderKind, prompt: &Prompt, wa
     Ok(Reply { text, provider: provider.label().to_owned(), model, demo: false })
 }
 
+/// What a chat request is doing, for the live progress line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Stage {
+    #[default]
+    Collecting,
+    SearchingFiles,
+    /// Sent; waiting for the first word (a local model may be loading).
+    Waiting,
+    /// Words are arriving.
+    Writing,
+}
+
+/// A streamed answer shared between the worker thread and the window. The window reads `raw`
+/// every frame and sets `cancel` when the owner presses Stop.
+#[derive(Debug, Default)]
+pub struct LiveText {
+    pub raw: String,
+    pub stage: Stage,
+    pub cancel: bool,
+}
+
+pub type Live = std::sync::Arc<std::sync::Mutex<LiveText>>;
+
+/// The error text of a request the owner stopped.
+pub const STOPPED: &str = "stopped by you";
+
+fn live_cancelled(live: &Live) -> bool {
+    live.lock().map(|g| g.cancel).unwrap_or(true)
+}
+
+fn live_set(live: &Live, f: impl FnOnce(&mut LiveText)) {
+    if let Ok(mut g) = live.lock() {
+        f(&mut g);
+    }
+}
+
+/// Like [`complete`] (never JSON), but the answer appears word by word in `live` where the
+/// provider can stream it (Ollama and the preview's mock); the others fill it in at the end.
+/// Stops early with [`STOPPED`] when `live.cancel` is set. Blocking: worker thread only.
+pub fn complete_live(settings: &Settings, provider: ProviderKind, prompt: &Prompt, live: &Live) -> Result<Reply, String> {
+    if live_cancelled(live) {
+        return Err(STOPPED.to_owned());
+    }
+    live_set(live, |l| l.stage = Stage::Waiting);
+    let model = settings.model_for(provider).to_owned();
+    if demo_mode() || provider != ProviderKind::Ollama {
+        let full = if demo_mode() && provider != ProviderKind::Copilot {
+            std::thread::sleep(Duration::from_millis(500));
+            Reply { text: crate::agent_demo::mock_reply(prompt, false), provider: provider.label().to_owned(), model, demo: true }
+        } else {
+            complete(settings, provider, prompt, false)?
+        };
+        if live_cancelled(live) {
+            return Err(STOPPED.to_owned());
+        }
+        live_set(live, |l| l.stage = Stage::Writing);
+        if full.demo {
+            // The mock "streams" too, so the preview shows what a local model looks like.
+            let mut shown = String::new();
+            for w in full.text.split_inclusive(' ') {
+                if live_cancelled(live) {
+                    return Err(STOPPED.to_owned());
+                }
+                shown.push_str(w);
+                live_set(live, |l| l.raw.clone_from(&shown));
+                std::thread::sleep(Duration::from_millis(40));
+            }
+        } else {
+            live_set(live, |l| l.raw.clone_from(&full.text));
+        }
+        return Ok(full);
+    }
+    let timeout = Duration::from_secs(u64::from(settings.timeout_secs.clamp(10, 600)));
+    let (text, used) = ollama_chat_stream(&settings.ollama, prompt, timeout, live)?;
+    let text = strip_think(&text);
+    if text.trim().is_empty() {
+        return Err(
+            "the model sent back an empty answer (some models only 'think' and then stop). Try again or pick another model".to_owned()
+        );
+    }
+    Ok(Reply { text, provider: provider.label().to_owned(), model: used, demo: false })
+}
+
+/// Folds one line of Ollama's streamed `/api/chat` answer into `out`. True on the last line.
+pub fn apply_chat_line(line: &str, out: &mut String) -> Result<bool, String> {
+    let v: serde_json::Value = serde_json::from_str(line.trim()).map_err(|_| "Ollama sent an answer that is not JSON".to_owned())?;
+    if let Some(e) = v.get("error").and_then(|e| e.as_str()) {
+        return Err(clip_text(e, 300));
+    }
+    if let Some(c) = v.pointer("/message/content").and_then(|c| c.as_str()) {
+        if (out.len() + c.len()) as u64 > MAX_HTTP_BODY {
+            return Err("the answer was too long".to_owned());
+        }
+        out.push_str(c);
+    }
+    Ok(v.get("done").and_then(serde_json::Value::as_bool).unwrap_or(false))
+}
+
+fn ollama_chat_stream(cfg: &OllamaCfg, prompt: &Prompt, timeout: Duration, live: &Live) -> Result<(String, String), String> {
+    use std::io::{BufRead, BufReader, Read};
+    let base = validate_base_url(&cfg.base_url)?;
+    let model = ollama_resolve_model(cfg)?;
+    let body = ollama_chat_body(&model, prompt, false, true);
+    // Loading the model and reading the prompt can take minutes on a CPU-only PC; the answer
+    // then streams, so the whole request gets more time than a single reply would.
+    let timeout = timeout.max(Duration::from_secs(600));
+    let mut resp = agent(&base, timeout)
+        .post(&format!("{}/api/chat", base.url))
+        .header("Content-Type", "application/json")
+        .send(body.to_string())
+        .map_err(|e| net_error(&e, &base))?;
+    let code = resp.status().as_u16();
+    if code != 200 {
+        let text = read_body(&mut resp)?;
+        return Err(status_error(code, &text, None));
+    }
+    let mut reader = BufReader::new(resp.body_mut().as_reader());
+    let mut line = Vec::new();
+    let mut out = String::new();
+    loop {
+        if live_cancelled(live) {
+            return Err(STOPPED.to_owned());
+        }
+        line.clear();
+        let n = (&mut reader)
+            .take(1 << 20)
+            .read_until(b'\n', &mut line)
+            .map_err(|e| format!("the answer stopped arriving: {}", short_err(&e.to_string())))?;
+        if n == 0 {
+            break;
+        }
+        let text = String::from_utf8_lossy(&line);
+        if text.trim().is_empty() {
+            continue;
+        }
+        let done = apply_chat_line(&text, &mut out)?;
+        live_set(live, |l| {
+            l.stage = Stage::Writing;
+            l.raw.clone_from(&out);
+        });
+        if done {
+            break;
+        }
+    }
+    Ok((out, model))
+}
+
 /// Removes `<think>…</think>` reasoning blocks (DeepSeek-R1, Qwen3, Gemma "thinking" models and
 /// others print them inline) so only the answer is shown.
 pub fn strip_think(text: &str) -> String {
@@ -516,13 +663,12 @@ pub(crate) fn status_error(code: u16, body: &str, key: Option<&Secret>) -> Strin
     secrets::scrub(&msg, key)
 }
 
-fn ollama_chat(cfg: &OllamaCfg, prompt: &Prompt, want_json: bool, timeout: Duration) -> Result<(String, String), String> {
-    let base = validate_base_url(&cfg.base_url)?;
+/// The installed model to use for `cfg.model` (the configured name may not be installed under
+/// exactly that name: "llama3.2" vs "llama3.2:3b").
+fn ollama_resolve_model(cfg: &OllamaCfg) -> Result<String, String> {
     if !valid_model(&cfg.model) {
         return Err("choose an Ollama model".to_owned());
     }
-    // The configured name may not be installed under exactly that name ("llama3.2" vs
-    // "llama3.2:3b"); ask the server what it has and use the closest installed model.
     let mut model = cfg.model.clone();
     if let Ok(installed) = ollama_models(cfg) {
         match pick_installed(&model, &installed) {
@@ -533,9 +679,13 @@ fn ollama_chat(cfg: &OllamaCfg, prompt: &Prompt, want_json: bool, timeout: Durat
             None => return Err("Ollama has no models installed yet (run: ollama pull llama3.2)".to_owned()),
         }
     }
+    Ok(model)
+}
+
+fn ollama_chat_body(model: &str, prompt: &Prompt, want_json: bool, stream: bool) -> serde_json::Value {
     let mut body = serde_json::json!({
         "model": model,
-        "stream": false,
+        "stream": stream,
         // Reasoning models would otherwise spend minutes "thinking"; models without the
         // feature ignore this.
         "think": false,
@@ -550,6 +700,13 @@ fn ollama_chat(cfg: &OllamaCfg, prompt: &Prompt, want_json: bool, timeout: Durat
     if want_json {
         body["format"] = serde_json::Value::String("json".to_owned());
     }
+    body
+}
+
+fn ollama_chat(cfg: &OllamaCfg, prompt: &Prompt, want_json: bool, timeout: Duration) -> Result<(String, String), String> {
+    let base = validate_base_url(&cfg.base_url)?;
+    let model = ollama_resolve_model(cfg)?;
+    let body = ollama_chat_body(&model, prompt, want_json, false);
     // The first request has to load the model and read the whole prompt, which on a CPU-only PC
     // can take several minutes with a 7B model.
     let timeout = timeout.max(Duration::from_secs(300));
@@ -1367,8 +1524,7 @@ mod tests {
             copilot::Status::Shim("C:\\x\\copilot".to_owned()),
             Ok(vec!["gemma4:latest".into(), "llama3.2:3b".into(), "nomic-embed-text:latest".into()]),
         );
-        let s = Settings::default();
-        assert_eq!(s.default_provider, ProviderKind::Copilot);
+        let s = Settings { default_provider: ProviderKind::Copilot, ..Settings::default() };
         let (n, msg) = choose_default(&s, &d).expect("must migrate");
         assert_eq!(n.default_provider, ProviderKind::Ollama);
         assert_eq!(n.ollama.model, "llama3.2:3b", "the configured llama3.2 resolves to the installed 3b");
@@ -1381,7 +1537,8 @@ mod tests {
     fn a_working_default_is_left_alone_and_nothing_ready_changes_nothing() {
         let ready = copilot::Status::Ready { path: "p".to_owned(), version: "1".to_owned() };
         let d = detected(ready, Ok(vec!["gemma4:latest".into()]));
-        assert!(choose_default(&Settings::default(), &d).is_none());
+        let copilot_default = Settings { default_provider: ProviderKind::Copilot, ..Settings::default() };
+        assert!(choose_default(&copilot_default, &d).is_none());
         let none = detected(copilot::Status::NotFound, Err("connection refused".to_owned()));
         assert!(choose_default(&Settings::default(), &none).is_none());
         // an Ollama default whose model vanished switches to an installed chat model, never an embedding model
@@ -1512,7 +1669,7 @@ mod tests {
     #[test]
     fn settings_round_trip_and_defaults() {
         let s = Settings::default();
-        assert_eq!(s.default_provider, ProviderKind::Copilot);
+        assert_eq!(s.default_provider, ProviderKind::Ollama, "a fresh install prefers the model on this PC");
         assert!(s.redact_cloud && !s.redact_local);
         assert!(s.is_cloud(ProviderKind::Copilot));
         assert!(!s.is_cloud(ProviderKind::Ollama));
@@ -1616,5 +1773,25 @@ mod tests {
         let _ = std::net::TcpStream::connect(("127.0.0.1", port));
         let _ = t.join();
         assert_eq!(r.unwrap(), vec!["nomic-embed-text:latest".to_owned()]);
+    }
+
+    #[test]
+    fn streamed_chat_lines_build_the_answer() {
+        let mut out = String::new();
+        assert!(!apply_chat_line(r#"{"message":{"role":"assistant","content":"Chrome "},"done":false}"#, &mut out).unwrap());
+        assert!(!apply_chat_line(r#"{"message":{"role":"assistant","content":"uses 55%."},"done":false}"#, &mut out).unwrap());
+        assert!(apply_chat_line(r#"{"message":{"role":"assistant","content":""},"done":true,"total_duration":1}"#, &mut out).unwrap());
+        assert_eq!(out, "Chrome uses 55%.");
+        assert!(apply_chat_line(r#"{"error":"model 'x' not found"}"#, &mut out).unwrap_err().contains("not found"));
+        assert!(apply_chat_line("not json", &mut out).is_err());
+    }
+
+    #[test]
+    fn a_stopped_live_answer_ends_at_once() {
+        let live: Live = std::sync::Arc::default();
+        live.lock().unwrap().cancel = true;
+        let s = Settings::default();
+        let p = Prompt { system: "s".into(), user: "u".into() };
+        assert_eq!(complete_live(&s, ProviderKind::Ollama, &p, &live).unwrap_err(), STOPPED);
     }
 }

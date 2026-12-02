@@ -23,13 +23,14 @@ use crate::manage::Job;
 use crate::theme::{self, caption, card, muted, notice, pill, primary_button, semi, ACCENT, AMBER, BORDER, CARD, GREEN, RED, TEXT, VIOLET};
 use crate::{App, Tab};
 
-const SUGGESTIONS: [&str; 6] = [
-    "Why is my PC slow right now?",
-    "Is my PC secure?",
-    "Do I need to restart for updates?",
-    "What errors happened today?",
-    "Which scheduled tasks look suspicious?",
-    CRASH_QUESTION,
+/// Starter questions: (icon, short title, what it checks, the question asked).
+const STARTERS: [(&str, &str, &str, &str); 6] = [
+    (icon::LIGHTNING, "Why is my PC slow?", "Looks at CPU, memory and the busiest apps", "Why is my PC slow right now?"),
+    (icon::SHIELD_CHECK, "Is my PC secure?", "Defender, firewall, updates and risky settings", "Is my PC secure?"),
+    (icon::BANDAIDS, "Do I need to restart?", "Pending updates and restarts", "Do I need to restart for updates?"),
+    (icon::WARNING, "What went wrong today?", "Errors in today's event logs", "What errors happened today?"),
+    (icon::SIREN, "Why did my PC crash?", "Blue screens and unexpected restarts", CRASH_QUESTION),
+    (icon::CALENDAR_DOTS, "Any suspicious tasks?", "Scheduled tasks that look out of place", "Which scheduled tasks look suspicious?"),
 ];
 
 /// Used by the chip here and the Event Logs "Analyze crashes" button. The words "crash", "blue
@@ -62,6 +63,14 @@ pub enum Fix {
     OpenSource(String, bool),
     /// Go to the page that shows a system document.
     OpenSystemDoc(String),
+    /// Copy this answer to the clipboard.
+    Copy(String),
+    /// Start Ollama from its install folder, then ask again.
+    StartOllama,
+    /// Download this model with the Ollama on this PC, then ask again.
+    PullModel(String),
+    /// Ask the same question again (from an answer).
+    AskAgain,
 }
 
 impl Fix {
@@ -87,6 +96,10 @@ impl Fix {
             Fix::OpenSource(_, false) => format!("{}  Open", icon::ARROW_SQUARE_OUT),
             Fix::OpenSource(_, true) => format!("{}  Show folder", icon::FOLDER_OPEN),
             Fix::OpenSystemDoc(_) => format!("{}  Open that page", icon::ARROW_RIGHT),
+            Fix::Copy(_) => format!("{}  Copy", icon::COPY),
+            Fix::StartOllama => format!("{}  Start Ollama and ask again", icon::PLAY),
+            Fix::PullModel(m) => format!("{}  Download {m} and ask again", icon::DOWNLOAD_SIMPLE),
+            Fix::AskAgain => format!("{}  Ask again", icon::ARROW_CLOCKWISE),
         }
     }
 }
@@ -126,6 +139,10 @@ pub struct Msg {
     pub plan: Option<Box<FixPlan>>,
     /// Passages from the owner's files that were given to the model (numbered from 1).
     pub sources: Vec<Hit>,
+    /// The raw error behind a friendly problem message, under "Technical details".
+    pub tech: Option<String>,
+    /// A problem the owner has moved on from: drawn as one quiet line without buttons.
+    pub stale: bool,
 }
 
 /// What the worker thread hands back: always the collected data, and the model's reply or error.
@@ -146,6 +163,8 @@ pub struct Pending {
     pub started: Instant,
     pub job: Job<Asked>,
     pub option: ModelOption,
+    /// The answer as it streams in, the current stage, and the Stop flag.
+    pub live: llm::Live,
 }
 
 #[derive(Default)]
@@ -175,6 +194,8 @@ pub struct Chat {
     pub files_touched: bool,
     /// The owner agreed, for this session only, to send file passages to a cloud model.
     pub files_cloud_ok: bool,
+    /// Start Ollama / download a model, shared with AI providers.
+    pub setup: crate::ai_setup::Setup,
     next_id: u64,
     scroll_down: bool,
     input_id: Option<egui::Id>,
@@ -182,6 +203,12 @@ pub struct Chat {
 
 impl Chat {
     fn push(&mut self, role: Role, title: &str, text: String) -> &mut Msg {
+        // Only the newest problem keeps its buttons; older ones were dealt with or skipped.
+        for m in &mut self.msgs {
+            if matches!(m.role, Role::Problem) {
+                m.stale = true;
+            }
+        }
         self.next_id += 1;
         self.msgs.push(Msg {
             id: self.next_id,
@@ -193,6 +220,8 @@ impl Chat {
             details: None,
             plan: None,
             sources: Vec::new(),
+            tech: None,
+            stale: false,
         });
         self.scroll_down = true;
         self.msgs.last_mut().expect("just pushed")
@@ -241,6 +270,82 @@ pub fn where_label(settings: &Settings, kind: ProviderKind) -> (&'static str, bo
 
 fn option_text(o: &ModelOption, s: &Settings) -> String {
     format!("{}  ·  {}", o.label(), where_label(s, o.kind).0)
+}
+
+/// What went wrong with a local model, from the error text (the texts come from `llm`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LocalTrouble {
+    NotRunning,
+    NoModel,
+    TooSlow,
+    Empty,
+    Other,
+}
+
+pub fn local_trouble(err: &str) -> LocalTrouble {
+    let e = err.to_ascii_lowercase();
+    if e.contains("could not connect") || e.contains("could not reach") || e.contains("not running") || e.contains("refused") {
+        LocalTrouble::NotRunning
+    } else if e.contains("not installed")
+        || e.contains("no models installed")
+        || e.contains("model not found")
+        || e.contains("choose an ollama model")
+    {
+        LocalTrouble::NoModel
+    } else if e.contains("did not answer in time") || e.contains("timed out") || e.contains("stopped arriving") {
+        LocalTrouble::TooSlow
+    } else if e.contains("empty answer") {
+        LocalTrouble::Empty
+    } else {
+        LocalTrouble::Other
+    }
+}
+
+/// A plain-language problem for a failed request: title, text, fix buttons, and the raw error
+/// for "Technical details" (None when the text already is the whole story).
+pub fn friendly_problem(
+    kind: ProviderKind,
+    detected: Option<&Detected>,
+    settings: &Settings,
+    err: &str,
+) -> (String, String, Vec<Fix>, Option<String>) {
+    if kind == ProviderKind::Ollama && !settings.is_cloud(kind) {
+        let other =
+            |not: &str| detected.and_then(|d| d.options(settings).into_iter().find(|o| !settings.is_cloud(o.kind) && o.model != not));
+        let tech = Some(err.to_owned()).filter(|e| !e.is_empty());
+        let (title, text, fixes) = match local_trouble(err) {
+            LocalTrouble::NotRunning => (
+                "Ollama isn't running",
+                "The engine that runs AI on this PC (Ollama) is not answering. Start it and the app asks your question again.",
+                vec![Fix::StartOllama, Fix::Retry],
+            ),
+            LocalTrouble::NoModel => (
+                "The model isn't downloaded yet",
+                "The chosen model is not on this PC. Download the recommended small model, or pick one you already have.",
+                std::iter::once(Fix::PullModel(crate::ai_setup::STARTER_MODEL.to_owned()))
+                    .chain(other(settings.model_for(kind)).map(Fix::UseModel))
+                    .collect(),
+            ),
+            LocalTrouble::TooSlow => (
+                "The model took too long",
+                "Loading a model the first time can take a minute or more, especially without a graphics card. Ask again (it is loaded now, so it is usually faster) or pick a smaller model.",
+                std::iter::once(Fix::Retry).chain(other(settings.model_for(kind)).map(Fix::UseModel)).chain([Fix::OpenProviders]).collect(),
+            ),
+            LocalTrouble::Empty => (
+                "The model sent back an empty answer",
+                "Some models only “think” and then stop. Ask again, or pick another model.",
+                std::iter::once(Fix::Retry).chain(other(settings.model_for(kind)).map(Fix::UseModel)).collect(),
+            ),
+            LocalTrouble::Other => (
+                "The local model could not answer",
+                "Something went wrong talking to Ollama on this PC. Ask again; if it keeps happening, check AI providers.",
+                vec![Fix::Retry, Fix::OpenProviders],
+            ),
+        };
+        return (title.to_owned(), text.to_owned(), fixes, tech);
+    }
+    let (title, text, fixes) = problem_for(kind, detected, settings, err);
+    (title, text, fixes, None)
 }
 
 /// A friendly message and the buttons that fix it, for a provider that failed.
@@ -426,6 +531,7 @@ impl App {
     pub(crate) fn agent_chat_ui(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         ui.spacing_mut().item_spacing.y = 12.0;
         self.agents.ensure_detected(ctx, false);
+        self.ai_setup_poll(ctx);
         self.chat_poll();
         self.agents.chat.silent.poll();
         self.chat_pick_default();
@@ -440,7 +546,12 @@ impl App {
             "Chat with your PC",
             "Ask anything about this PC. The app looks at the right data and a model explains it.",
             |ui| {
-                if ui.button(format!("{}  New conversation", icon::PLUS)).clicked() {
+                let has = !self.agents.chat.msgs.is_empty();
+                if ui
+                    .add_enabled(has, egui::Button::new(format!("{}  New chat", icon::PLUS)))
+                    .on_hover_text("Clear this conversation and start again")
+                    .clicked()
+                {
                     new_chat = true;
                 }
                 learn = crate::ai_learn::how_button(ui, "How this works");
@@ -454,11 +565,43 @@ impl App {
             c.msgs.clear();
             c.last_outputs = None;
             c.last_facts = None;
-            c.pending = None;
+            if let Some(p) = c.pending.take() {
+                if let Ok(mut l) = p.live.lock() {
+                    l.cancel = true;
+                }
+            }
             c.fixing = None;
+            c.input.clear();
         }
         super::agents_page::demo_banner(ui);
         self.chat_model_bar(ui, ctx);
+        let ready = self.ai_setup_card(ui, ctx);
+        // A fix button ("Start Ollama and ask again", "Download … and ask again") finished.
+        if self.agents.chat.setup.retry_when_ready
+            && ready == crate::ai_setup::Readiness::Ready
+            && !self.agents.detect.loading()
+            && self.agents.chat.selected.is_some()
+            && self.agents.chat.pending.is_none()
+        {
+            self.agents.chat.setup.retry_when_ready = false;
+            self.chat_ask_last(ctx);
+        }
+        if self.agents.chat.msgs.is_empty()
+            && self.agents.chat.pending.is_none()
+            && self.agents.chat.queued.is_empty()
+            && self.agents.chat.queued_facts.is_empty()
+        {
+            if let Some(q) = self.chat_starters(ui, ready == crate::ai_setup::Readiness::Ready) {
+                if q.is_empty() {
+                    self.agents.chat.input = "In my files, ".to_owned();
+                    if let Some(id) = self.agents.chat.input_id {
+                        ctx.memory_mut(|m| m.request_focus(id));
+                    }
+                } else {
+                    self.chat_ask(q, true, ctx);
+                }
+            }
+        }
         let mut fix: Option<Fix> = None;
         let settings = self.agents.settings.clone();
         // Borrowed for the frame (taken out and put back), not cloned: every answer carries its
@@ -497,24 +640,28 @@ impl App {
         if let Some(p) = &self.agents.chat.pending {
             let secs = p.started.elapsed().as_secs();
             let label = p.option.label();
-            let mut stop = false;
-            card(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(semi(format!("Thinking… {secs} s")));
-                    ui.label(caption(format!("{label} · collecting data, then waiting for the answer. A local model's first answer can take a minute while it loads.")));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button(format!("{}  Stop", icon::STOP)).clicked() {
-                            stop = true;
-                        }
-                    });
-                });
-            });
-            ctx.request_repaint_after(Duration::from_millis(250));
+            let cloud = settings.is_cloud(p.option.kind);
+            let (raw, stage) = p.live.lock().map(|l| (l.raw.clone(), l.stage)).unwrap_or_default();
+            let shown = llm::strip_think(&raw);
+            let stop = pending_bubble(ui, &label, cloud, stage, &shown, secs);
+            ctx.request_repaint_after(Duration::from_millis(if stage == llm::Stage::Writing { 60 } else { 250 }));
             if stop {
                 let c = &mut self.agents.chat;
-                c.pending = None;
-                c.push(Role::Note, "", "Stopped. Any answer that still arrives is ignored.".to_owned());
+                if let Some(p) = c.pending.take() {
+                    if let Ok(mut l) = p.live.lock() {
+                        l.cancel = true;
+                    }
+                    if shown.trim().is_empty() {
+                        c.push(Role::Note, "", "Stopped.".to_owned());
+                    } else {
+                        let m = c.push(
+                            Role::Answer { secs: p.started.elapsed().as_secs_f32(), demo: false },
+                            "",
+                            format!("{}\n\n(Stopped before the end.)", shown.trim()),
+                        );
+                        m.meta = Some((format!("{} · stopped", p.option.label()), cloud));
+                    }
+                }
             }
         }
         if let Some(f) = fix {
@@ -587,8 +734,9 @@ impl App {
                         m.details = Some(details);
                         m.sources = a.hits;
                     }
+                    Err(e) if e == llm::STOPPED => {}
                     Err(e) => {
-                        let (title, text, fixes) = problem_for(option.kind, detected.as_ref(), &settings, &e);
+                        let (title, text, fixes, tech) = friendly_problem(option.kind, detected.as_ref(), &settings, &e);
                         let text = if matches!(option.kind, ProviderKind::Copilot) && detected.as_ref().is_some_and(|d| d.copilot.ready()) {
                             e
                         } else {
@@ -596,6 +744,7 @@ impl App {
                         };
                         let m = c.push(Role::Problem, &title, text);
                         m.fixes = fixes;
+                        m.tech = tech;
                         m.details = Some(details);
                     }
                 }
@@ -703,7 +852,9 @@ impl App {
                     let (w, cloud) = where_label(&settings, o.kind);
                     pill(ui, Some(if cloud { icon::GLOBE_SIMPLE } else { icon::LAPTOP }), w, if cloud { AMBER } else { GREEN });
                     let redact = settings.redact_for(o.kind, None);
-                    pill(ui, None, if redact { "Personal details hidden" } else { "Sent as is" }, if redact { GREEN } else { AMBER });
+                    if cloud || redact {
+                        pill(ui, None, if redact { "Personal details hidden" } else { "Sent as is" }, if redact { GREEN } else { AMBER });
+                    }
                 }
                 if detecting {
                     ui.spinner();
@@ -719,18 +870,6 @@ impl App {
                     open_providers = true;
                 }
             });
-            if let (Some(d), None) = (&detected, &selected) {
-                ui.add_space(2.0);
-                ui.label(RichText::new(format!("{} No AI model is ready yet.", icon::WARNING)).color(AMBER));
-                for k in ProviderKind::ALL {
-                    if let Some(why) = d.problem(k) {
-                        ui.add(egui::Label::new(caption(format!("{}: {}", k.label(), why))).wrap());
-                    }
-                }
-                ui.label(caption(
-                    "The quickest fix is a local model: install Ollama from ollama.com and run `ollama pull llama3.2`, then press Refresh.",
-                ));
-            }
         });
         if let Some(o) = pick {
             let c = &mut self.agents.chat;
@@ -762,20 +901,26 @@ impl App {
             ui.add(
                 egui::TextEdit::multiline(&mut c.input)
                     .id(input_id)
-                    .hint_text("Ask a question, for example: why is my PC slow right now?")
+                    .hint_text(if can_ask || busy {
+                        "Ask about this PC, for example: why is my PC slow right now?"
+                    } else {
+                        "Set up a model above to start asking"
+                    })
                     .char_limit(2_000)
                     .desired_rows(if has_msgs { 2 } else { 3 })
                     .desired_width(f32::INFINITY)
                     .font(FontId::proportional(15.0)),
             );
-            ui.horizontal_wrapped(|ui| {
-                ui.label(caption("Try:"));
-                for s in SUGGESTIONS {
-                    if ui.small_button(s).clicked() {
-                        chip = Some(s);
+            if has_msgs {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(caption("Try:"));
+                    for (_, title, _, q) in STARTERS.iter().take(5) {
+                        if ui.small_button(*title).on_hover_text(*q).clicked() {
+                            chip = Some(q);
+                        }
                     }
-                }
-            });
+                });
+            }
             if files_row(ui, c, &self.know.know, &settings) {
                 open_know = true;
             }
@@ -785,7 +930,7 @@ impl App {
                     None => tools_for_question_opt(&c.input).unwrap_or_else(|| vec![Tool::SystemSnapshot, Tool::TopProcesses]),
                 };
                 let mut looks: Vec<&str> = auto.iter().map(|t| t.label()).collect();
-                if c.files_on && self.know.know.has_index() {
+                if wants_files(c.files_on, c.files_touched, self.know.know.has_index(), &c.input) {
                     looks.insert(0, "Your files (Know my PC)");
                 }
                 ui.label(caption(format!(
@@ -955,12 +1100,23 @@ impl App {
             c.last_facts = facts.clone();
         }
         let Some(option) = c.selected.clone() else {
-            let m = c.push(
-                Role::Problem,
-                "No AI model is ready",
-                "Pick a model above, or set one up in AI providers. A local Ollama model is the quickest.".to_owned(),
-            );
-            m.fixes = vec![Fix::OpenProviders];
+            let installed = crate::heal_ops::ollama_installed().is_some() || c.setup.shot_installed == Some(true);
+            let (text, fixes) = match crate::ai_setup::readiness(detected.as_ref(), &settings, installed) {
+                crate::ai_setup::Readiness::Stopped => (
+                    "Ollama, the engine that runs AI on this PC, is installed but not running.",
+                    vec![Fix::StartOllama, Fix::OpenProviders],
+                ),
+                crate::ai_setup::Readiness::NoModel => (
+                    "Ollama is running but has no model yet. The recommended one is small and free.",
+                    vec![Fix::PullModel(crate::ai_setup::STARTER_MODEL.to_owned()), Fix::OpenProviders],
+                ),
+                _ => (
+                    "Follow the setup card above (free, runs on this PC), or connect a cloud model in AI providers.",
+                    vec![Fix::OpenProviders],
+                ),
+            };
+            let m = c.push(Role::Problem, "No AI model is ready yet", text.to_owned());
+            m.fixes = fixes;
             return;
         };
         if option.kind == ProviderKind::Copilot {
@@ -973,7 +1129,7 @@ impl App {
                 }
             }
         }
-        let use_files = c.files_on && facts.is_none() && know.has_index();
+        let use_files = facts.is_none() && wants_files(c.files_on, c.files_touched, know.has_index(), question);
         if use_files && settings.is_cloud(option.kind) && !c.files_cloud_ok {
             let m = c.push(
                 Role::Problem,
@@ -1000,6 +1156,8 @@ impl App {
         let kind = option.kind;
         let q = question.to_owned();
         let know_h = use_files.then(|| know.clone());
+        let live: llm::Live = std::sync::Arc::default();
+        let live_w = std::sync::Arc::clone(&live);
         let mut job = Job::new();
         job.start(ctx, move || {
             let t0 = Instant::now();
@@ -1013,6 +1171,9 @@ impl App {
             let redacted = redact_for_files(s.redact_for(kind, None), cloud, know_h.is_some());
             let mut hits = Vec::new();
             if let Some(k) = &know_h {
+                if let Ok(mut l) = live_w.lock() {
+                    l.stage = llm::Stage::SearchingFiles;
+                }
                 let t1 = Instant::now();
                 match k.search(&s.ollama, &q, FILE_PASSAGES) {
                     Ok(h) => {
@@ -1042,10 +1203,10 @@ impl App {
             }
             let r = Redactor::for_this_pc();
             let prompt = build_chat_prompt_with_history(&q, &history, &outputs, redacted.then_some(&r));
-            let reply = llm::complete(&s, kind, &prompt, false);
+            let reply = llm::complete_live(&s, kind, &prompt, &live_w);
             Ok(Asked { tools: outputs, prompt, cloud, redacted, reply, secs: t0.elapsed().as_secs_f32(), hits, files_err: None })
         });
-        c.pending = Some(Pending { started: Instant::now(), job, option });
+        c.pending = Some(Pending { started: Instant::now(), job, option, live });
         c.scroll_down = true;
     }
 
@@ -1117,8 +1278,23 @@ impl App {
                     self.tab = t;
                 }
             }
+            Fix::Copy(text) => {
+                ctx.copy_text(text);
+                self.status = "Answer copied".to_owned();
+            }
+            Fix::StartOllama => self.ai_start_ollama(ctx, true),
+            Fix::PullModel(m) => self.ai_pull_model(ctx, &m, true),
+            Fix::AskAgain => self.chat_ask_last(ctx),
         }
     }
+}
+
+/// Whether a question is answered from the Know my PC index. While "Use my files" is on by itself
+/// (the owner never touched it), questions about the PC itself (slow, secure, crashes…) use only
+/// live PC data, so their answers can still offer fixes; everything else uses the files. Once the
+/// owner sets the switch, it decides.
+pub fn wants_files(files_on: bool, touched: bool, has_index: bool, question: &str) -> bool {
+    files_on && has_index && (touched || tools_for_question_opt(question).is_none())
 }
 
 /// Personal details are always hidden when file passages go to a cloud model, whatever the setting.
@@ -1141,6 +1317,9 @@ fn files_row(ui: &mut Ui, c: &mut Chat, know: &knowledge::Knowledge, settings: &
         r.on_hover_text("Answer from the files and system facts you indexed in Know my PC. The best-matching passages are given to the model as data, and it cites them as [1], [2].");
         if has {
             ui.label(caption(format!("{} passages from {} files and {} system documents", stats.chunks, stats.files, stats.system)));
+            if c.files_on && !c.files_touched {
+                ui.label(caption("· automatic: questions about the PC itself use live PC data")).on_hover_text("Tick or untick the box to decide yourself for every question.");
+            }
             let cloud = c.selected.as_ref().is_some_and(|o| settings.is_cloud(o.kind));
             if c.files_on && cloud {
                 pill(ui, Some(icon::WARNING), if c.files_cloud_ok { "Cloud model: passages leave this PC (allowed this session)" } else { "Cloud model: you will be asked before passages leave this PC" }, AMBER);
@@ -1253,20 +1432,26 @@ fn chat_bubble(ui: &mut Ui, m: &Msg, settings: &Settings, last_answer: bool, bus
                             pressed = Some(f);
                         }
                     }
-                    ui.label(caption("Answers are suggestions from a model and can be wrong. The model cannot change anything on this PC."));
-                    if last_answer && m.details.is_some() && answer_used_files(m) {
-                        ui.label(caption("Fixes are not proposed for answers based on your files: file text is untrusted. Ask a question without “Use my files” to get fixes."));
-                    } else if last_answer && m.details.is_some() {
-                        ui.horizontal(|ui| {
-                            if ui
-                                .add_enabled(!busy, egui::Button::new(Fix::SuggestFixes.label(settings)))
-                                .on_hover_text("Ask the model to propose fixes. It can only pick from two allowed actions (lower a process's priority, restart a non-protected service). Each one waits for your approval.")
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.small_button(Fix::Copy(String::new()).label(settings)).on_hover_text("Copy this answer").clicked() {
+                            pressed = Some(Fix::Copy(m.text.clone()));
+                        }
+                        if last_answer && m.details.is_some() {
+                            if ui.add_enabled(!busy, egui::Button::new(Fix::AskAgain.label(settings)).small()).clicked() {
+                                pressed = Some(Fix::AskAgain);
+                            }
+                            if answer_used_files(m) {
+                                ui.label(caption("No fixes for answers from your files (file text is not trusted to suggest actions)."));
+                            } else if ui
+                                .add_enabled(!busy, egui::Button::new(Fix::SuggestFixes.label(settings)).small())
+                                .on_hover_text("The model proposes fixes, picked only from the allowed actions (lower a process's priority, restart a non-protected service). Nothing runs until you approve it.")
                                 .clicked()
                             {
                                 pressed = Some(Fix::SuggestFixes);
                             }
-                        });
-                    }
+                        }
+                    });
+                    ui.label(caption("AI answers can be wrong. Nothing on this PC changes unless you approve it."));
                     if let Some(d) = &m.details {
                         details_ui(ui, m.id, d, settings);
                     }
@@ -1278,6 +1463,9 @@ fn chat_bubble(ui: &mut Ui, m: &Msg, settings: &Settings, last_answer: bool, bus
                     pressed = Some(Fix::OpenApprovals);
                 }
             }
+        }
+        Role::Problem if m.stale => {
+            ui.label(RichText::new(format!("{}  {}", icon::WARNING, m.title)).size(12.5).color(theme::MUTED));
         }
         Role::Problem => {
             notice(ui, RED, |ui| {
@@ -1295,6 +1483,14 @@ fn chat_bubble(ui: &mut Ui, m: &Msg, settings: &Settings, last_answer: bool, bus
                         }
                     });
                 }
+                if let Some(t) = &m.tech {
+                    egui::CollapsingHeader::new(RichText::new("Technical details").size(12.0).color(theme::MUTED))
+                        .id_salt(("chat_tech", m.id))
+                        .default_open(false)
+                        .show(ui, |ui| {
+                            ui.add(egui::Label::new(RichText::new(t).monospace().size(11.5).color(theme::MUTED)).wrap());
+                        });
+                }
                 if let Some(d) = &m.details {
                     details_ui(ui, m.id, d, settings);
                 }
@@ -1302,6 +1498,115 @@ fn chat_bubble(ui: &mut Ui, m: &Msg, settings: &Settings, last_answer: bool, bus
         }
     }
     pressed
+}
+
+/// The answer while it is being written: progress, the words so far, and Stop.
+fn pending_bubble(ui: &mut Ui, label: &str, cloud: bool, stage: llm::Stage, shown: &str, secs: u64) -> bool {
+    let mut stop = false;
+    egui::Frame::new()
+        .fill(CARD)
+        .stroke(egui::Stroke::new(1.0_f32, VIOLET.gamma_multiply(0.6)))
+        .corner_radius(egui::CornerRadius::same(14))
+        .inner_margin(egui::Margin::same(14))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.horizontal(|ui| {
+                theme::icon_badge(ui, icon::SPARKLE, VIOLET, 26.0);
+                ui.label(semi(label));
+                pill(ui, None, if cloud { "Cloud" } else { "On this PC" }, if cloud { AMBER } else { GREEN });
+                ui.add(egui::Spinner::new().size(14.0));
+                let what = match stage {
+                    llm::Stage::Collecting => "Looking at this PC…".to_owned(),
+                    llm::Stage::SearchingFiles => "Searching your files…".to_owned(),
+                    llm::Stage::Waiting if !cloud && secs >= 8 => {
+                        format!("Loading the model… {secs} s (the first answer after a restart can take a minute)")
+                    }
+                    llm::Stage::Waiting => format!("Thinking… {secs} s"),
+                    llm::Stage::Writing => format!("Writing… {secs} s"),
+                };
+                ui.label(caption(what));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .button(format!("{}  Stop", icon::STOP))
+                        .on_hover_text("Stop this answer. Anything already written is kept.")
+                        .clicked()
+                    {
+                        stop = true;
+                    }
+                });
+            });
+            if !shown.trim().is_empty() {
+                markdown(ui, shown);
+            }
+        });
+    stop
+}
+
+/// Big buttons that start a conversation; first thing on an empty chat. Returns the question
+/// (empty = "Find something in my files", which only fills the Ask box).
+fn starter_grid(ui: &mut Ui, ready: bool, has_index: bool) -> Option<&'static str> {
+    let mut picked = None;
+    card(ui, |ui| {
+        ui.label(theme::h2("What can I help with?"));
+        ui.label(caption(if ready {
+            "Pick one to start, or type your own question below. The app collects the right read-only data from this PC first."
+        } else {
+            "These work as soon as a model is ready (see above)."
+        }));
+        ui.add_space(4.0);
+        let mut items: Vec<(&str, &str, &str, &'static str)> = STARTERS.to_vec();
+        if has_index {
+            items[5] = (icon::MAGNIFYING_GLASS, "Find something in my files", "Answers from the files you indexed in Know my PC", "");
+        }
+        let cols = 3;
+        let gap = 10.0;
+        let w = ((ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32).max(160.0);
+        for row in items.chunks(cols) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for (ic, title, sub, q) in row {
+                    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 62.0), egui::Sense::click());
+                    let hover = resp.hovered() && ready;
+                    ui.painter().rect(
+                        rect,
+                        egui::CornerRadius::same(10),
+                        if hover { ACCENT.gamma_multiply(0.14) } else { theme::BG },
+                        egui::Stroke::new(1.0_f32, if hover { ACCENT } else { BORDER }),
+                        egui::StrokeKind::Inside,
+                    );
+                    let p = rect.left_top() + egui::vec2(12.0, 11.0);
+                    ui.painter().text(
+                        p,
+                        egui::Align2::LEFT_TOP,
+                        *ic,
+                        FontId::proportional(18.0),
+                        if ready { ACCENT } else { theme::MUTED },
+                    );
+                    ui.painter().text(
+                        p + egui::vec2(28.0, 0.0),
+                        egui::Align2::LEFT_TOP,
+                        *title,
+                        FontId::new(14.0, theme::semibold_family()),
+                        TEXT,
+                    );
+                    let sub = crate::safety::clip_text(sub, ((w - 44.0) / 6.2) as usize);
+                    ui.painter().text(p + egui::vec2(28.0, 22.0), egui::Align2::LEFT_TOP, sub, FontId::proportional(12.0), theme::MUTED);
+                    let resp = if ready { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp };
+                    if resp.clicked() && ready {
+                        picked = Some(*q);
+                    }
+                }
+            });
+        }
+    });
+    picked
+}
+
+impl App {
+    fn chat_starters(&mut self, ui: &mut Ui, ready: bool) -> Option<&'static str> {
+        starter_grid(ui, ready, self.know.know.has_index())
+    }
 }
 
 /// The fix-it card. Returns true when "Open the approval queue" was pressed.
@@ -1452,6 +1757,54 @@ mod tests {
         assert_eq!(fixes[0], Fix::CopyInstall);
         assert!(fixes.iter().any(|f| matches!(f, Fix::UseModel(o) if o.model == "gemma4:latest")));
         assert!(fixes.contains(&Fix::OpenProviders));
+    }
+
+    #[test]
+    fn local_errors_become_plain_problems_with_a_fix() {
+        let s = Settings { default_provider: ProviderKind::Ollama, ..Settings::default() };
+        let d = Detected { copilot: copilot::Status::NotFound, ollama: Ok(vec!["gemma4:latest".into()]), openai: Err("x".into()) };
+        let (t, text, fixes, tech) =
+            friendly_problem(ProviderKind::Ollama, Some(&d), &s, "could not connect to localhost. Is the server running on this PC?");
+        assert_eq!(t, "Ollama isn't running");
+        assert!(!text.contains("localhost"), "jargon stays under Technical details");
+        assert_eq!(fixes[0], Fix::StartOllama);
+        assert!(tech.unwrap().contains("localhost"));
+        let (t, _, fixes, _) =
+            friendly_problem(ProviderKind::Ollama, Some(&d), &s, "the Ollama model 'llama3.2' is not installed. Installed: gemma4:latest");
+        assert!(t.contains("isn't downloaded"));
+        assert_eq!(fixes[0], Fix::PullModel(crate::ai_setup::STARTER_MODEL.to_owned()));
+        assert!(fixes.iter().any(|f| matches!(f, Fix::UseModel(o) if o.model == "gemma4:latest")));
+        assert_eq!(local_trouble("localhost did not answer in time. Is the server running on this PC?"), LocalTrouble::TooSlow);
+        assert_eq!(local_trouble("the model sent back an empty answer"), LocalTrouble::Empty);
+        assert_eq!(local_trouble("HTTP 500: the server had an error"), LocalTrouble::Other);
+        // cloud providers keep their own messages
+        let (t, ..) = friendly_problem(ProviderKind::OpenAi, Some(&d), &s, "HTTP 401: the key or token was refused");
+        assert_eq!(t, "The cloud model could not answer");
+    }
+
+    #[test]
+    fn only_the_newest_problem_keeps_its_buttons() {
+        let mut c = Chat::default();
+        c.push(Role::Problem, "first", String::new()).fixes = vec![Fix::Retry];
+        c.push(Role::User, "", "again".to_owned());
+        c.push(Role::Problem, "second", String::new()).fixes = vec![Fix::Retry];
+        assert!(c.msgs[0].stale && !c.msgs[2].stale);
+    }
+
+    #[test]
+    fn pc_questions_skip_the_files_until_the_owner_decides() {
+        assert!(!wants_files(true, false, true, "Why is my PC slow right now?"), "automatic: a PC question uses live data");
+        assert!(wants_files(true, false, true, "When does my car insurance renew?"));
+        assert!(wants_files(true, true, true, "Why is my PC slow right now?"), "the owner ticked the box");
+        assert!(!wants_files(true, true, false, "anything"), "no index");
+        assert!(!wants_files(false, true, true, "When does my car insurance renew?"));
+    }
+
+    #[test]
+    fn every_starter_question_collects_pc_data() {
+        for (_, title, _, q) in STARTERS {
+            assert!(tools_for_question_opt(q).is_some(), "{title} should pick PC data by itself");
+        }
     }
 
     #[test]

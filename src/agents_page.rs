@@ -1396,7 +1396,29 @@ impl App {
                     a.draft = Some(ag);
                 }
             }
+            "agent-chat-start" => {
+                a.chat.msgs.clear();
+            }
+            "agent-chat-setup" => {
+                a.chat.msgs.clear();
+                a.chat.selected = None;
+                a.chat.chosen = false;
+                a.chat.setup.shot_installed = Some(true);
+                a.detected = Some(llm::Detected {
+                    copilot: llm::copilot::Status::NotFound,
+                    ollama: Ok(vec!["nomic-embed-text:latest".to_owned()]),
+                    openai: Err("no API key saved".to_owned()),
+                });
+                a.detected_at = Some(Instant::now());
+            }
+            "agent-chat-stream" => {
+                a.chat.setup.shot_installed = None;
+                a.chat.msgs.clear();
+                a.redetect();
+                a.chat.queued.push_back("Why is my PC slow right now?".to_owned());
+            }
             "agent-chat" => {
+                a.chat.msgs.clear();
                 a.chat.queued.push_back("Why is my PC slow right now?".to_owned());
                 a.chat.queued.push_back("Is my PC secure?".to_owned());
             }
@@ -1437,6 +1459,12 @@ impl App {
     /// True when the page has finished loading for its picture.
     pub(crate) fn agents_shot_ready(&mut self, name: &str, _ctx: &egui::Context) -> bool {
         match name {
+            "agent-chat-start" => self.agents.detected.is_some(),
+            "agent-chat-setup" => true,
+            "agent-chat-stream" => {
+                let c = &self.agents.chat;
+                c.pending.as_ref().is_some_and(|p| p.live.lock().is_ok_and(|l| l.raw.len() > 160))
+            }
             "agent-chat" => {
                 let c = &self.agents.chat;
                 c.queued.is_empty() && c.pending.is_none() && c.msgs.len() >= 4

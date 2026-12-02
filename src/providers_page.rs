@@ -115,6 +115,8 @@ impl App {
             }
         });
         demo_banner(ui);
+        self.ai_setup_poll(ctx);
+        self.ai_setup_card(ui, ctx);
         self.status_card(ui, ctx);
         self.optional_section(ui, ctx);
         self.privacy_card(ui);
@@ -243,17 +245,8 @@ impl App {
                 }
             });
             if current.is_none() {
-                ui.separator();
-                ui.label(semi("1. Install Ollama").color(TEXT));
-                ui.hyperlink_to("Open ollama.com/download", "https://ollama.com/download");
-                ui.label(semi("2. Download a small model (works on 4 GB cards)").color(TEXT));
-                ui.horizontal(|ui| {
-                    ui.label(num("ollama pull llama3.2:3b"));
-                    if ui.small_button(format!("{}  Copy", icon::COPY)).clicked() {
-                        copy_cmd = true;
-                    }
-                });
-                ui.label(caption("Then press “Check again” above. This page updates by itself."));
+                ui.label(caption("Follow the setup card above: one button for the step that is missing. Or add a cloud provider below."));
+                let _ = &mut copy_cmd;
             }
             if !opts.is_empty() {
                 ui.separator();

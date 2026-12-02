@@ -31,6 +31,12 @@ pub struct Job<T> {
     pub loaded_at: Option<String>,
 }
 
+impl<T: Send + 'static> Default for Job<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T: Send + 'static> Job<T> {
     pub fn new() -> Self {
         Self { rx: None, data: None, loaded_at: None }

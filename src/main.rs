@@ -10,6 +10,7 @@ mod agent_tools;
 mod agents;
 mod agents_page;
 mod ai_learn;
+mod ai_setup;
 mod ai_visuals;
 #[cfg(test)]
 mod bench_tests;
@@ -368,8 +369,8 @@ impl App {
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.label(theme::semi("Windows Toolbox").size(15.0));
-                        ui.label(theme::caption("System toolkit"));
+                        ui.add(egui::Label::new(theme::semi("Local AI PC Manager").size(13.5)).extend());
+                        ui.label(theme::caption("Your PC, explained by AI"));
                     });
                 });
                 ui.add_space(16.0);
@@ -407,14 +408,14 @@ impl App {
                         vec![(Tab::Security, icon::SHIELD_CHECK, "Security", sec_badge), (Tab::Reports, icon::FILE_TEXT, "Reports", None)],
                     ),
                     (
-                        "AUTOMATE",
+                        "AI",
                         vec![
-                            (Tab::Agents, icon::ROBOT, "Agents", agents_badge),
                             (Tab::AgentChat, icon::CHAT_CIRCLE_DOTS, "Chat with your PC", None),
                             (Tab::Knowledge, icon::LAPTOP, "Know my PC", None),
+                            (Tab::Agents, icon::ROBOT, "Agents", agents_badge),
+                            (Tab::Heal, icon::HEARTBEAT, "Self-healing", heal_badge),
                             (Tab::AgentSettings, icon::PLUGS_CONNECTED, "AI providers", None),
                             (Tab::Trainer, icon::CIRCUITRY, "GPU Trainer", None),
-                            (Tab::Heal, icon::HEARTBEAT, "Self-healing", heal_badge),
                             (Tab::LocalAi, icon::GRADUATION_CAP, "How local AI works", None),
                         ],
                     ),
