@@ -1,0 +1,15 @@
+flowchart TD
+  Open([Open GPU Trainer]) --> Detect["Look at this PC: NVIDIA GPU, WSL2, Python, CUDA"]
+  Detect --> Click["Set up and start one click"]
+  Click --> Job["Write a small bundled QLoRA job<br/>and show the exact command"]
+  Job --> Confirm["You confirm. The fingerprint is saved.<br/>Nothing is installed or elevated."]
+  Confirm --> Arm["Run by itself when I am away"]
+  Arm --> Idle{"User idle, on AC power,<br/>GPU under the temperature limit?"}
+  Idle -->|No| Wait[Wait]
+  Wait --> Idle
+  Idle -->|Yes| Start["Start the training program as you,<br/>below-normal priority, in a Job object"]
+  Start --> Run[Train]
+  Run --> Pause{"You came back, temperature too high,<br/>or on battery?"}
+  Pause -->|Yes| Suspend["Pause or stop according to your setting"]
+  Pause -->|No| Run
+  Suspend --> Idle

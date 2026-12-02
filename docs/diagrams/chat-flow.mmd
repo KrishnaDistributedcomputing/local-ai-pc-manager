@@ -1,0 +1,20 @@
+flowchart TD
+  Start([Open Chat with your PC]) --> Ready{Is a model ready?}
+  Ready -->|No| Fix["One button for the missing step:<br/>Start Ollama, Download llama3.2:3b, or Get Ollama"]
+  Fix --> Ready
+  Ready -->|Yes| Ask["Starter card or a typed question"]
+  Ask --> Collect["Collect read-only data from this PC<br/>allow-listed tools only"]
+  Collect --> Files{"Use my files?"}
+  Files -->|PC question, switch still automatic| Skip["Skip the file index so Suggest fixes stays available"]
+  Files -->|On, and not a PC question| Local{"Cloud model?"}
+  Local -->|Yes, not yet allowed this session| Guard["Stop: use a local model, turn files off,<br/>or allow passages to leave this PC for this session"]
+  Guard --> Ask
+  Local -->|No, or allowed| Search["Search the Know my PC index and attach sources"]
+  Skip --> Send
+  Search --> Send["Send the prompt"]
+  Send --> Stream["Ollama streams words; Stop keeps what was written.<br/>Cloud answers arrive all at once"]
+  Stream --> Answer["Answer with Copy, Ask again, sources if any"]
+  Answer --> Fixes{"Suggest fixes?"}
+  Fixes -->|Answer came from your files| NoFix["No actions: file text is untrusted"]
+  Fixes -->|PC data only| Propose["Model may propose only allow-listed actions"]
+  Propose --> Queue["Items wait in the approval queue<br/>and are re-checked against the live PC"]

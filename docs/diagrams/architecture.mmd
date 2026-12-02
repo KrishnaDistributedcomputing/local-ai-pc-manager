@@ -1,0 +1,22 @@
+flowchart TB
+  subgraph window [Window thread]
+    UI["egui App::update<br/>sidebar and the current page"]
+  end
+  subgraph threads [Background threads]
+    S["Sampler ~2s<br/>CPU, RAM, processes, disks, network"]
+    J["Page jobs<br/>security, inventory, software, events…"]
+    G["GPU sampler<br/>nvidia-smi, only while needed"]
+    H["Self-healing ~5 min<br/>while the app is open"]
+    T["Trainer supervisor<br/>idle, temperature, Job object"]
+    A["Agent scheduler"]
+  end
+  W["Watchdog process<br/>same exe, --watchdog"]
+  O["Ollama on localhost<br/>optional, never required to start"]
+  UI --- S
+  UI --- J
+  UI --- G
+  UI --- H
+  UI --- T
+  UI --- A
+  UI -. optional chat and embed .-> O
+  W --- UI

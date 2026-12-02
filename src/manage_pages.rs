@@ -1399,6 +1399,52 @@ impl App {
     }
 
     /// Loads whatever the report still needs, then writes and opens it (see `poll_mgmt`).
+
+    /// Linux preview: open the uninstall confirmation for a screenshot.
+    #[cfg(not(windows))]
+    pub(crate) fn software_shot_ready(&mut self, name: &str, ctx: &egui::Context) -> bool {
+        if name != "software-uninstall" {
+            return true;
+        }
+        self.mgmt.software.ensure(ctx, crate::manage::imp::load_software);
+        self.mgmt.software.poll();
+        if self.mgmt.confirm.is_some() {
+            return true;
+        }
+        let Some(list) = self.mgmt.software.ok() else { return false };
+        let Some(p) = list.iter().find(|p| p.name.starts_with("Google Chrome")).cloned() else { return false };
+        match crate::manage::imp::plan_uninstall(&p) {
+            Ok(plan) => {
+                let mut lines = vec![
+                    (format!("Start the uninstaller for {} {}?", p.name, p.version), crate::theme::TEXT),
+                    ("The program's own uninstaller opens; nothing is removed until you confirm there.".to_owned(), crate::theme::MUTED),
+                    ("This exact command will run:".to_owned(), crate::theme::MUTED),
+                    (plan.command_line(), crate::theme::FAINT),
+                ];
+                if plan.signature != crate::safety::FileSig::NotChecked {
+                    lines.push((format!("Signature: {}", plan.signature.label()), crate::theme::MUTED));
+                }
+                for w in &plan.warnings {
+                    lines.push((format!("{} {w}", crate::icons::WARNING), crate::theme::AMBER));
+                }
+                self.mgmt.confirm = Some(Confirm {
+                    title: "Uninstall program?".to_owned(),
+                    lines,
+                    button: "Start uninstaller".to_owned(),
+                    danger: true,
+                    action: Pending::Uninstall(p.name.clone(), plan),
+                });
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn software_shot_ready(&mut self, _name: &str, _ctx: &egui::Context) -> bool {
+        true
+    }
+
     pub(crate) fn start_report_export(&mut self, ctx: &egui::Context) {
         let m = &mut self.mgmt;
         m.inventory.ensure(ctx, imp::load_inventory);

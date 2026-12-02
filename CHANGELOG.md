@@ -26,6 +26,7 @@ GitHub releases page.
   crashes…) use live PC data only, so they keep their Suggest fixes button; other questions use your files and show their sources. Ticking or
   unticking the box decides for every question. Search results say strong / good / weak match instead of a raw score.
 - **A fresh install defaults to the model on this PC** (Ollama) instead of GitHub Copilot. Saved settings are not changed.
+- **Docs.** A Beta badge and a warning that this is software in active development; a Why Rust section; new screenshots of Software, uninstall confirmation, Duplicate apps and the GPU Trainer; mermaid diagrams of the architecture, chat, self-healing, trainer and approval flow; and Disclaimer, Risks and Testing sections (including what CI actually runs).
 - Tests: 343 pass (new: streamed-answer parsing, Stop, readiness states, plain error mapping, the files rule, starter questions).
 - **How to compile.** [docs/BUILDING.md](docs/BUILDING.md) and a *How to build* section in the README: native Windows (`cargo build --release --locked`),
   cross-compile from Linux/macOS with `cargo xwin` targeting `x86_64-pc-windows-msvc`, tests, running, and optional signing with your own certificate.

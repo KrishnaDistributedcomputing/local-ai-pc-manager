@@ -18,6 +18,7 @@ const STEPS: &[(Tab, &str)] = &[
     (Tab::Browsers, "browsers"),
     (Tab::Inventory, "inventory"),
     (Tab::Software, "software"),
+    (Tab::Software, "software-uninstall"),
     (Tab::Duplicates, "duplicate-apps"),
     (Tab::Duplicates, "duplicate-apps-review"),
     (Tab::Duplicates, "duplicate-apps-run"),
@@ -99,6 +100,9 @@ impl App {
             let (tab, name) = STEPS[st.step];
             let at = *st.step_at.get_or_insert_with(|| {
                 self.tab = tab;
+                if name != "software-uninstall" {
+                    self.mgmt.confirm = None;
+                }
                 match tab {
                     Tab::Processes => self.select_process(14212),
                     Tab::Services => {
@@ -123,7 +127,10 @@ impl App {
             if tab == Tab::Events && self.mgmt.ev_selected.is_none() && self.mgmt.events.ok().is_some() {
                 self.mgmt.ev_selected = Some(2);
             }
-            let ready = self.agents_shot_ready(name, ctx) && self.trainer_shot_ready(name) && self.know_shot_ready(name, ctx);
+            let ready = self.agents_shot_ready(name, ctx)
+                && self.trainer_shot_ready(name)
+                && self.know_shot_ready(name, ctx)
+                && self.software_shot_ready(name, ctx);
             let shot = st.captured.lock().ok().and_then(|mut g| g.take());
             if let Some(img) = shot {
                 let rgba: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_array()).collect();

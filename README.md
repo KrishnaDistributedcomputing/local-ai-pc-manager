@@ -1,4 +1,4 @@
-# Local AI PC Manager
+# Local AI PC Manager [![Beta](https://img.shields.io/badge/status-beta-orange)](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager)
 
 *Formerly **Windows Toolbox**.* A single-file Windows desktop app (Rust, egui) that watches, checks and explains **your own PC**,
 and can use **local AI models** (Ollama) to do it privately: chat about your PC, ask questions of your own files, run scheduled
@@ -7,12 +7,14 @@ AI "agents", and supervise a GPU training job while you are away.
 It manages **this PC only**: no server, no installed service, no driver, no telemetry. Everything is read-only until you click an
 action and confirm it.
 
-> **Status: v0.9.5, early software.** Earlier releases ran on the author's Windows 11 PC. The Windows-only code added in v0.9.2 to v0.9.5
-> (duplicate-app removal, Office launcher, one-click trainer setup, folder picker, winget install, self-healing and its watchdog) is compiled and tested for logic but **has not yet been exercised on a real Windows PC**.
-> Back up before removing programs, and read [what it can't do](docs/FEATURES.md#notes-and-limitations).
+> [!WARNING]
+> **This is beta software in active development.** Features may change. Some Windows-only features have been compiled and unit-tested
+> but have **not yet been exercised on a real Windows PC** (see [Testing](#testing)). Expect bugs. Please
+> [report issues on GitHub](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/issues).
+> Do not rely on this app for critical systems. [Back up](#disclaimer) your data before uninstalling programs or cleaning files.
 
 <p align="center">
-  <img src="docs/screenshots/dashboard.png" alt="Dashboard with CPU, memory, disk and network gauges and a security score" width="820"><br>
+  <img src="docs/images/hero.png" alt="Local AI PC Manager: dashboard, Chat with your PC, and GPU Trainer" width="1000"><br>
   <sub>Demo build with simulated data. The names, files and numbers in all screenshots are made up.</sub>
 </p>
 
@@ -26,40 +28,314 @@ action and confirm it.
 | **Automate (AI)** | **Agents** (scheduled checks with a model's summary, actions wait for your approval), **Chat with your PC**, **Know my PC** (private index of folders you choose), **AI providers**, **GPU Trainer**, **How local AI works**, **Self-healing** |
 | **Tools** | Launch (browsers and Microsoft Office with safe mode and recent files), Guide |
 
+## Screenshots
+
+All of these are from the Linux design preview (`TOOLBOX_DEMO=1`) of v0.9.5. They are not captures from a real PC.
+
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshots/processes.png" alt="Processes page"><br><sub>Processes</sub></td>
-<td width="50%"><img src="docs/screenshots/security.png" alt="Security checks"><br><sub>Security checks (read-only)</sub></td>
+<td width="50%"><img src="docs/images/dashboard.png" alt="Dashboard with CPU, memory, disk, network and GPU gauges and a security score"><br><sub>Dashboard: live gauges, security score and usage averages</sub></td>
+<td width="50%"><img src="docs/images/software.png" alt="Software list with an Uninstall button"><br><sub>Software: installed programs, with Uninstall behind a confirm dialog</sub></td>
 </tr>
 <tr>
-<td><img src="docs/screenshots/duplicate-apps-review.png" alt="Duplicate apps review window listing exact commands"><br><sub>Duplicate apps: review the exact commands first</sub></td>
+<td><img src="docs/images/software-uninstall.png" alt="Uninstall program confirmation dialog showing the exact command"><br><sub>Uninstall confirmation: the exact command is shown before anything starts</sub></td>
+<td><img src="docs/images/duplicate-apps.png" alt="Duplicate apps list grouped by family"><br><sub>Duplicate apps: group leftover or overlapping installs</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/duplicate-apps-review.png" alt="Duplicate apps review window listing exact commands"><br><sub>Duplicate apps review: every command is listed before you confirm</sub></td>
+<td><img src="docs/images/trainer-setup.png" alt="GPU Trainer one-click setup checklist"><br><sub>GPU Trainer setup: one-click checklist (WSL2, Python, CUDA) and the exact command</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/trainer.png" alt="GPU Trainer running a job, with usage averages"><br><sub>GPU Trainer running: live GPU use, training log, Pause/Stop, and usage averages</sub></td>
+<td><img src="docs/images/agent-chat-start.png" alt="Chat with your PC starter cards"><br><sub>Chat with your PC: starter cards and a readiness check when a model is missing</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/know-my-pc.png" alt="Know my PC folder picker and index"><br><sub>Know my PC: folders you choose, indexed privately on this PC</sub></td>
+<td><img src="docs/images/self-healing.png" alt="Self-healing status, timeline and per-check modes"><br><sub>Self-healing: what it watches, what it fixed, and what needs your OK</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/processes.png" alt="Processes page"><br><sub>Processes</sub></td>
+<td><img src="docs/screenshots/security.png" alt="Security checks"><br><sub>Security checks (read-only)</sub></td>
+</tr>
+<tr>
 <td><img src="docs/screenshots/agent-run.png" alt="Agents page with an approval queue"><br><sub>Agents: proposals wait for your approval</sub></td>
-</tr>
-<tr>
-<td><img src="docs/screenshots/self-healing.png" alt="Self-healing page with a status card and a timeline"><br><sub>Self-healing: what it watches, what it fixed, what needs your OK</sub></td>
-<td><img src="docs/screenshots/local-ai-training.png" alt="GPU Trainer with usage averages for the last hour, today and 7 days"><br><sub>GPU Trainer: live gauges and usage averages</sub></td>
-</tr>
-<tr>
 <td><img src="docs/screenshots/chat-suggested-fixes.png" alt="Chat with suggested fixes and a warning before files leave the PC"><br><sub>Chat: suggestions, and a warning before anything goes to the cloud</sub></td>
-<td><img src="docs/screenshots/know-chat.png" alt="Answer from your own files with sources"><br><sub>Know my PC: answers cite the file they came from</sub></td>
 </tr>
 <tr>
+<td><img src="docs/screenshots/know-chat.png" alt="Answer from your own files with sources"><br><sub>Know my PC: answers cite the file they came from</sub></td>
 <td><img src="docs/screenshots/ai-settings.png" alt="AI providers page"><br><sub>AI providers: local (Ollama) or cloud, labelled</sub></td>
-<td><img src="docs/screenshots/local-ai-training.png" alt="How local AI works: training section"><br><sub>How local AI works: a beginner's guide</sub></td>
 </tr>
 </table>
+
+## Why Rust
+
+This is a long-running system tool: it samples the PC every couple of seconds, talks to Windows APIs, and may stream a local
+model reply on the same process. Rust was chosen for that job, not as a slogan.
+
+- **Memory safety without a garbage collector.** The UI thread stays short; background work (sampler, self-healing, trainer
+  supervisor, chat streaming) runs on ordinary threads. The type system prevents data races between them. There is no GC pause
+  in the middle of a sample or a streamed token.
+- **One native exe, no runtime to install.** A release build is a single `windows-toolbox.exe`. The signed v0.9.5 build is
+  **22,098,552 bytes (21.1 MB)**. There is no .NET, Python or Node runtime, no bundled Chromium, and no installer. Settings
+  live under `%AppData%\Windows Toolbox`.
+- **Direct Windows APIs.** Win32, WMI, services, event logs and Credential Manager are called through the typed `windows`
+  crate (unsafe is limited to those documented FFI calls). GPU figures come from **`nvidia-smi`**, not from NVML.
+- **A type-checked allow-list.** Chat and agents cannot hand the app a shell string. They can only propose a small, fixed set
+  of actions (today: lower a process priority, or restart a non-protected service). Those values are parsed into a Rust enum,
+  queued, and re-checked against the live PC after you approve them.
+- **Supply-chain and linting that match a system tool.** CI runs `cargo fmt`, `clippy` (warnings are errors), the test suite,
+  a PE hardening check (`DYNAMICBASE`, `HIGHENTROPYVA`, `NXCOMPAT`, `DEPENDENTLOADFLAG`), `cargo audit` and `cargo deny`.
+  Maintainers also run gitleaks before a push; that scan is not part of CI.
+
+Startup time and typical RAM were not measured in a controlled run for this write-up, so they are not quoted here.
+
+| | This app (Rust) | C# / .NET | Electron | Python |
+| --- | --- | --- | --- | --- |
+| What you install | One native exe, no extra runtime | A .NET runtime, or a larger self-contained publish | Chromium + Node, usually an installer | An interpreter and packages |
+| Talking to Windows | Typed FFI via the `windows` crate | Excellent (WinRT, P/Invoke) | Native add-ons | ctypes / pywin32 |
+| Concurrency | Threads with compile-time data-race checks | Tasks and threads, GC | Mostly one UI thread plus workers | Threads share a GIL; processes are common |
+| Memory | No GC; safety is checked at compile time | Memory-safe with GC | Memory-safe JS, plus a large Chromium surface | Memory-safe with GC; packaging varies |
+| Fit for this app | Matches a long-running, local, no-installer tool | A fine Windows choice; the runtime or publish size is the trade-off | Heavier than this project needs | Convenient for scripts; awkward as a single-file desktop tool |
+
+## How it works
+
+These diagrams match the current code. The `.mmd` sources are in [docs/diagrams](docs/diagrams). A longer write-up is in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+**Architecture**
+
+```mermaid
+flowchart TB
+  subgraph window [Window thread]
+    UI["egui App::update<br/>sidebar and the current page"]
+  end
+  subgraph threads [Background threads]
+    S["Sampler ~2s<br/>CPU, RAM, processes, disks, network"]
+    J["Page jobs<br/>security, inventory, software, events…"]
+    G["GPU sampler<br/>nvidia-smi, only while needed"]
+    H["Self-healing ~5 min<br/>while the app is open"]
+    T["Trainer supervisor<br/>idle, temperature, Job object"]
+    A["Agent scheduler"]
+  end
+  W["Watchdog process<br/>same exe, --watchdog"]
+  O["Ollama on localhost<br/>optional, never required to start"]
+  UI --- S
+  UI --- J
+  UI --- G
+  UI --- H
+  UI --- T
+  UI --- A
+  UI -. optional chat and embed .-> O
+  W --- UI
+```
+
+**Chat with your PC**
+
+```mermaid
+flowchart TD
+  Start([Open Chat with your PC]) --> Ready{Is a model ready?}
+  Ready -->|No| Fix["One button for the missing step:<br/>Start Ollama, Download llama3.2:3b, or Get Ollama"]
+  Fix --> Ready
+  Ready -->|Yes| Ask["Starter card or a typed question"]
+  Ask --> Collect["Collect read-only data from this PC<br/>allow-listed tools only"]
+  Collect --> Files{"Use my files?"}
+  Files -->|PC question, switch still automatic| Skip["Skip the file index so Suggest fixes stays available"]
+  Files -->|On, and not a PC question| Local{"Cloud model?"}
+  Local -->|Yes, not yet allowed this session| Guard["Stop: use a local model, turn files off,<br/>or allow passages to leave this PC for this session"]
+  Guard --> Ask
+  Local -->|No, or allowed| Search["Search the Know my PC index and attach sources"]
+  Skip --> Send
+  Search --> Send["Send the prompt"]
+  Send --> Stream["Ollama streams words; Stop keeps what was written.<br/>Cloud answers arrive all at once"]
+  Stream --> Answer["Answer with Copy, Ask again, sources if any"]
+  Answer --> Fixes{"Suggest fixes?"}
+  Fixes -->|Answer came from your files| NoFix["No actions: file text is untrusted"]
+  Fixes -->|PC data only| Propose["Model may propose only allow-listed actions"]
+  Propose --> Queue["Items wait in the approval queue<br/>and are re-checked against the live PC"]
+```
+
+**Self-healing**
+
+```mermaid
+flowchart TD
+  Open([App is open]) --> Tick["Every 5 minutes, collect a real observation"]
+  Tick --> Step["Engine.step: decide what to do"]
+  Step --> Mode{Check mode}
+  Mode -->|Off| Skip[Ignore]
+  Mode -->|Notify only| Note["Tell you: GPU temperature, app crash"]
+  Mode -->|Ask me| Ask["Show Needs your OK: services, temp cleanup, index restore"]
+  Mode -->|Fix automatically| Auto["Start Ollama, lower a process priority,<br/>restore a damaged settings file"]
+  Auto --> Gate{Cooldown and try limit}
+  Gate -->|Allowed| Run["Run the allow-listed fix as you, never elevated"]
+  Gate -->|Exhausted| GiveUp["Stop looping and ask you"]
+  Run --> Log["Timeline and self-healing.log"]
+  Ask --> You[You approve or dismiss]
+  You --> Run
+  Crash[App exits unexpectedly] --> WD["Watchdog process"]
+  WD -->|Once| Relaunch[Relaunch]
+  WD -->|Twice in 5 minutes| Safe["Safe mode: software renderer,<br/>automatic fixes become Ask me"]
+  WD -->|Crash in safe mode, or 3 in 30 minutes| Stop[Give up]
+```
+
+**GPU Trainer (idle-time)**
+
+```mermaid
+flowchart TD
+  Open([Open GPU Trainer]) --> Detect["Look at this PC: NVIDIA GPU, WSL2, Python, CUDA"]
+  Detect --> Click["Set up and start one click"]
+  Click --> Job["Write a small bundled QLoRA job<br/>and show the exact command"]
+  Job --> Confirm["You confirm. The fingerprint is saved.<br/>Nothing is installed or elevated."]
+  Confirm --> Arm["Run by itself when I am away"]
+  Arm --> Idle{"User idle, on AC power,<br/>GPU under the temperature limit?"}
+  Idle -->|No| Wait[Wait]
+  Wait --> Idle
+  Idle -->|Yes| StartJob["Start the training program as you,<br/>below-normal priority, in a Job object"]
+  StartJob --> Run[Train]
+  Run --> Pause{"You came back, temperature too high,<br/>or on battery?"}
+  Pause -->|Yes| Suspend["Pause or stop according to your setting"]
+  Pause -->|No| Run
+  Suspend --> Idle
+```
+
+**Security and approval**
+
+```mermaid
+flowchart TD
+  Src["Chat Suggest fixes, or a scheduled agent"] --> Model["The model returns a proposal"]
+  Model --> Parse["Parse into a typed action, not a shell string"]
+  Parse --> Allow{"Is it on the allow-list?<br/>Lower a process priority, or restart a non-protected service"}
+  Allow -->|No| Drop["Discard. The model cannot invent new actions."]
+  Allow -->|Yes| Live["Ground it against the live PC"]
+  Live --> Queue["Put it in the approval queue. Nothing runs yet."]
+  Queue --> You["You review and approve, or dismiss"]
+  You -->|Approve| Recheck["Re-check the target just before running"]
+  Recheck --> Exec["Start the program by an absolute path and an argument list.<br/>No cmd, no PowerShell string, no elevation."]
+  Files["Answers written from your files"] --> Block["Never reach this path: file text is untrusted"]
+```
 
 ## Privacy and safety in short
 
 - **Local first.** Ollama on `localhost` is the default. Cloud providers are labelled, and the app asks before sending passages of
   your files to one. API keys live in Windows Credential Manager, not in files.
 - **Nothing happens behind your back.** Actions (end a process, change a service, remove a duplicate program, run a trainer) show the
-  exact command, need your confirmation and are re-checked just before they run. The app deletes no files itself.
+  exact command, need your confirmation and are re-checked just before they run. The app deletes no files itself except temp cleanup
+  you have allowed (see [Risks](#risks)).
 - **Untrusted text stays text.** File contents, process names and model replies are never run as commands. Models can only *propose*
   a small fixed set of actions into an approval queue.
 - **Hardened and audited.** Memory-safe Rust, unsafe code limited to documented Win32 calls, `cargo audit` and `cargo deny` clean,
   ASLR/DEP/System32-only DLL loading. See [SECURITY.md](SECURITY.md) and [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) for the
   threat model and an honest list of remaining risks.
+
+## Disclaimer
+
+This software is **beta** and is provided **"AS IS", without warranty of any kind**, express or implied, including the warranties
+of merchantability, fitness for a particular purpose and non-infringement. In no event shall the authors or copyright holders be
+liable for any claim, damages or other liability arising from use of the software. That is the same terms as the [MIT licence](LICENSE).
+
+It is **not affiliated with, endorsed by, or associated with** Microsoft, NVIDIA, Ollama, or GitHub. Those names appear only
+because the app can talk to Windows, read NVIDIA GPU status with `nvidia-smi`, use a local Ollama server, or call an
+OpenAI-compatible / GitHub Copilot endpoint you choose.
+
+**Use it at your own risk.** In particular:
+
+- Release builds are signed with a **self-signed** certificate. Windows SmartScreen will warn, and the signature only proves the
+  file has not changed since it was signed if you trust that certificate. See [why SmartScreen warns](docs/BUILD_AND_DEPLOY.md#9-smartscreen).
+- **AI answers can be wrong.** Read them. Review every proposed action before you approve it. A local or cloud model can
+  hallucinate, omit context, or sound confident while being mistaken.
+- **Back up your data** before uninstalling programs, removing duplicate apps, or allowing temp cleanup. Some of those steps
+  cannot be undone.
+
+Do not rely on this app for critical systems while it is in beta.
+
+## Risks
+
+An honest list of things that can go wrong, and what the app already does about them. The longer review is
+[docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md).
+
+| Risk | What can happen | Mitigation |
+| --- | --- | --- |
+| Uninstalling apps or changing services | A program is removed, or a service starts, stops or restarts, and something you needed breaks. | The exact command is shown first. You confirm it. The target is re-checked just before it runs. The app starts an existing uninstaller or `msiexec` by path and argument list (never `cmd` or a PowerShell string) and does not elevate itself. Protected / system components are not offered for duplicate-app removal. |
+| Temp cleanup deletes files | Files in your user temp folder are removed and cannot be undeleted by this app. | Only files whose created **and** modified times are older than **7 days** are considered. The folder is the user's `AppData\Local\Temp` from the Windows known-folder API (not a writable `TEMP` variable). Symlinks and junctions are not followed. A **preview** is shown. The default mode is **Ask me**. Depth, file count and size are capped. |
+| GPU training: heat, power and wear | A long training job can heat the GPU, use a lot of power, and add wear. | The job starts only when you are **idle**, on **AC power**, and under a **temperature limit** you set. The app notifies if the temperature is high. The process runs as you, never elevated, at below-normal priority, inside a **Job object** that kills the whole tree when you stop it or the app closes. You can Pause or Stop. |
+| Large model downloads and disk use | `llama3.2:3b` is about 2 GB; other models and a Know my PC index can use more. A full disk can freeze the PC. | Downloads are opt-in (one-click pull or your own `ollama pull`). The size is shown before a llama3.2:3b download. The index lives under `%LocalAppData%\Windows Toolbox\index`. Self-healing can warn about free space on the system drive. |
+| Cloud providers send data off this PC | If you choose GitHub Copilot or an OpenAI-compatible endpoint, prompts and (if allowed) file passages leave the PC. | Ollama on localhost is the default for a fresh install. Cloud options are labelled. If **Use my files** is on and the model is not local, the app stops and asks before any passage leaves this PC (a per-session allow). API keys go in Credential Manager, not in files. |
+| Local LLM hallucinations | A local model can still invent facts, miss a problem, or suggest a poor fix. | Suggestions are labelled as such. They cannot change anything without your approval. Only allow-listed actions can be proposed. Answers that came from your files never propose actions. You are expected to read the answer before acting. |
+| Self-healing automatic fixes | A check set to **Fix automatically** runs without asking that time (start Ollama, lower a process priority, restore a damaged settings file). | The fix set is a short allow-list, run as you, never elevated. Cooldowns and a try limit stop loops. Services, disk cleanup and index restore default to **Ask me**. GPU temperature and crash only notify. After repeated crashes the watchdog switches automatic fixes to Ask me (safe mode). You can set every check to Off or Ask me. |
+| Self-signed certificate trust | Anyone could sign a different binary with a different self-signed cert. SmartScreen will warn. Installing the test certificate as trusted is a security decision. | The published hashes and the signature let you check that *this* file matches *this* release, if you trust the project's certificate. Prefer your own certificate for a binary you build. Do not run a build whose hash does not match the release notes. |
+| Features not yet verified on real hardware | A path that only has unit tests may fail, do nothing, or surprise you the first time it runs on a real PC. | Those features are listed under [Testing](#testing). They are compiled and tested for logic; treat the first run on your PC as a test, not a guarantee. |
+
+## Testing
+
+**Automated tests.** `cargo test --locked` currently reports **343 passed, 6 ignored** (the ignored tests are benches). The same
+count is expected with `TOOLBOX_DEMO=1 cargo test --locked` on Linux. The suite covers, among other areas:
+
+- Self-healing (decision engine, cooldowns, operations) and the watchdog
+- Duplicate-app grouping and the uninstall / review planner
+- Know my PC ingest, index format and search
+- GPU Trainer setup probes and the idle / temperature / Job-object supervisor
+- Chat and LLM: streamed-answer parsing, Stop, readiness, plain errors, the "Use my files" rule, starter questions
+- Agents (tool allow-list, runner, scheduling logic)
+- Safety: typed actions, approval, untrusted file text
+- Usage history, reports, `nvidia-smi` parsing, command helpers
+- Parser fuzz tests (event log / task / related text)
+- Office launcher and winget helpers (logic only)
+
+**Demo mode.** On Linux, `TOOLBOX_DEMO=1` is a design preview with simulated data and a mock model. CI also runs the test suite
+with that flag. `TOOLBOX_DEMO` is ignored by the Windows build at run time.
+
+**CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs three jobs:
+
+- **Windows:** `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, a
+  release build, and `tools/check_pe.py` (PE hardening flags).
+- **Linux:** the same fmt, clippy and test steps, plus `TOOLBOX_DEMO=1 cargo test --locked`.
+- **Supply chain:** `cargo audit` and `cargo deny check`.
+
+gitleaks is **not** a CI job. Maintainers run it from [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) before a push.
+
+**How to run the tests**
+
+```bash
+cargo test --locked
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+# Linux only, also run by CI:
+TOOLBOX_DEMO=1 cargo test --locked
+```
+
+On Windows, `cargo test --locked` after `cargo build --release --locked` is the native equivalent. See [How to build](#how-to-build).
+
+**Manual checklist on a real Windows 10/11 PC** (not a substitute for a full test plan):
+
+1. Start `windows-toolbox.exe` (and, for a downloaded build, note the SmartScreen warning and verify the SHA-256).
+2. Dashboard: gauges are in the same ballpark as Task Manager; usage cards start collecting.
+3. Processes: change priority on a process you own; end a disposable test process.
+4. Software: open Uninstall on a program you can afford to remove, read the exact command, cancel unless you mean it.
+5. Duplicate apps: review the command list; take a backup before removing anything.
+6. Services: list services; if you start one, pick a non-protected service you understand, or cancel.
+7. Chat: Start Ollama if needed, download or select a model, ask a question, confirm tokens stream, press Stop.
+8. Know my PC: pick a small test folder, wait for the index, ask a question that should cite a file.
+9. AI providers: with a cloud model selected and Use my files on, confirm the app asks before any passage would leave the PC.
+10. GPU Trainer (NVIDIA): check that the one-click checklist matches this PC; do not leave a first run unattended; confirm Pause/Stop and that the job does not start while you are using the PC.
+11. Self-healing: leave it on Ask me for destructive checks; confirm a preview for temp cleanup; do not turn on Fix automatically for services or disk until you have watched a cycle.
+12. After an intentional crash test, confirm the watchdog relaunches once and does not loop.
+
+**Not yet verified on real hardware.** Earlier releases of this app have run on the author's Windows 11 PC. The following were
+compiled and covered by unit tests, but have **not yet been fully exercised on a real Windows PC**:
+
+- Duplicate-app removal
+- Microsoft Office launcher
+- One-click GPU Trainer setup, the bundled training job, and WSL/Python/CUDA probes against a live machine
+- Folder picker (Know my PC)
+- In-app winget install
+- Self-healing fixes and the watchdog relaunch
+- Starting a Windows service from the app
+- Temp cleanup against a real `%TEMP%`
+- Real Ollama streaming and Stop, Start Ollama, and in-app model pull, including Windows connection-error wording
+- Browser icon extraction from installed executables
+- Agents on a real Windows schedule
+- Media Foundation camera capture (the Silent speak path is a trait with a test double; no visual-speech model is bundled)
+
+Treat those as untested on hardware until you, or a later release note, say otherwise.
 
 ## How to build
 
@@ -136,6 +412,7 @@ are written, and you can press Stop.
 | [docs/BUILD_AND_DEPLOY.md](docs/BUILD_AND_DEPLOY.md) | Longer guide: signing and packaging a release, install, GPU and no-GPU setup, enterprise deployment, troubleshooting |
 | [docs/FEATURES.md](docs/FEATURES.md) | Look and feel, every page, AI agent setup, limitations, the Linux preview |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Threads, data flow, Windows APIs, diagrams |
+| [docs/diagrams](docs/diagrams) | Mermaid sources for the diagrams in this README |
 | [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) | Threat model, findings, fixes and residual risks per version |
 | [docs/CODE_REVIEW.md](docs/CODE_REVIEW.md) | Code review notes and performance work |
 | [docs/LEARN.md](docs/LEARN.md) | Walkthroughs and exercises on the engineering behind each feature |
@@ -146,7 +423,8 @@ are written, and you can press Stop.
 
 ## Honest limits
 
-- Windows-only app; the Linux build is a design preview with simulated data.
+- This is **beta** software. The Windows-only app is real; some features are still untested on hardware ([Testing](#testing)).
+- The Linux build is a design preview with simulated data.
 - The GPU Trainer needs an NVIDIA GPU (`nvidia-smi`); it supervises *your* training program and contains no machine-learning code.
 - Know my PC does not read PDFs yet. Secret scrubbing and "suspicious" flags are pattern based.
 - Models can be wrong. Suggestions are labelled as such and cannot change anything without your approval.

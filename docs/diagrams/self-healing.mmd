@@ -1,0 +1,18 @@
+flowchart TD
+  Open([App is open]) --> Tick["Every 5 minutes, collect a real observation"]
+  Tick --> Step["Engine.step: decide what to do"]
+  Step --> Mode{Check mode}
+  Mode -->|Off| Skip[Ignore]
+  Mode -->|Notify only| Note["Tell you: GPU temperature, app crash"]
+  Mode -->|Ask me| Ask["Show Needs your OK: services, temp cleanup, index restore"]
+  Mode -->|Fix automatically| Auto["Start Ollama, lower a process priority,<br/>restore a damaged settings file"]
+  Auto --> Gate{Cooldown and try limit}
+  Gate -->|Allowed| Run["Run the allow-listed fix as you, never elevated"]
+  Gate -->|Exhausted| GiveUp["Stop looping and ask you"]
+  Run --> Log["Timeline and self-healing.log"]
+  Ask --> You[You approve or dismiss]
+  You --> Run
+  Crash[App exits unexpectedly] --> WD["Watchdog process"]
+  WD -->|Once| Relaunch[Relaunch]
+  WD -->|Twice in 5 minutes| Safe["Safe mode: software renderer,<br/>automatic fixes become Ask me"]
+  WD -->|Crash in safe mode, or 3 in 30 minutes| Stop[Give up]

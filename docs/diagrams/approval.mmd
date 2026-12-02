@@ -1,0 +1,11 @@
+flowchart TD
+  Src["Chat Suggest fixes, or a scheduled agent"] --> Model["The model returns a proposal"]
+  Model --> Parse["Parse into a typed action, not a shell string"]
+  Parse --> Allow{"Is it on the allow-list?<br/>Lower a process priority, or restart a non-protected service"}
+  Allow -->|No| Drop["Discard. The model cannot invent new actions."]
+  Allow -->|Yes| Live["Ground it against the live PC"]
+  Live --> Queue["Put it in the approval queue. Nothing runs yet."]
+  Queue --> You["You review and approve, or dismiss"]
+  You -->|Approve| Recheck["Re-check the target just before running"]
+  Recheck --> Exec["Start the program by an absolute path and an argument list.<br/>No cmd, no PowerShell string, no elevation."]
+  Files["Answers written from your files"] --> Block["Never reach this path: file text is untrusted"]
