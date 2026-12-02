@@ -1,7 +1,8 @@
 # Build, sign, install and run (with or without a GPU)
 
 This guide takes a Windows 10 or 11 PC, or a Linux/macOS machine you want to build on, from nothing to a running
-**Local AI PC Manager** (formerly Windows Toolbox). It covers PCs **with and without a GPU**.
+**Local AI PC Manager** (formerly Windows Toolbox). It covers PCs **with and without a GPU**. For a short "just compile it"
+walkthrough (native Windows and `cargo-xwin` on Linux/macOS), start with [BUILDING.md](BUILDING.md).
 
 > **Honesty note.** Earlier releases (up to v0.9.1) were run on the author's Windows 11 PC. The Windows-only code added in v0.9.2
 > (duplicate-app removal, the Office launcher) has been compiled and checked, but has **not yet been exercised on a real Windows PC**.

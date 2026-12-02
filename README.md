@@ -61,21 +61,61 @@ action and confirm it.
   ASLR/DEP/System32-only DLL loading. See [SECURITY.md](SECURITY.md) and [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) for the
   threat model and an honest list of remaining risks.
 
-## Quick start
+## How to build
 
-**Requirements:** Windows 10 or 11 (64-bit). A GPU is **not** required (see
-[running without a GPU](docs/BUILD_AND_DEPLOY.md#12-running-without-a-gpu)). For AI features install [Ollama](https://ollama.com).
+**To run the app:** Windows 10 or 11, 64-bit. A GPU is **not** required. [Ollama](https://ollama.com) is optional (needed only for
+Chat, agents and Know my PC). No installer and no administrator rights: one file, `windows-toolbox.exe`. Settings stay in
+`%AppData%\Windows Toolbox`. The full compile guide, with checks and signing using **your own** certificate, is in
+[docs/BUILDING.md](docs/BUILDING.md).
 
-**Build from source** (Rust from [rustup.rs](https://rustup.rs) and the Visual Studio C++ build tools):
+### On Windows (native)
+
+Install [Rust](https://rustup.rs) (accept the default `stable-x86_64-pc-windows-msvc`), or `winget install Rustlang.Rustup`, plus
+the Visual Studio *Desktop development with C++* workload (`winget install Microsoft.VisualStudio.2022.BuildTools`, then tick that
+workload in the installer) and Git.
 
 ```powershell
 git clone https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager.git
 cd local-ai-pc-manager
 cargo build --release --locked
+cargo test --locked
 .\target\release\windows-toolbox.exe
 ```
 
-The executable keeps the name `windows-toolbox.exe` and the data folder `%AppData%\Windows Toolbox` so existing installs keep their settings.
+The exe is `target\release\windows-toolbox.exe`. `--locked` uses the versions in `Cargo.lock`, which is what CI builds.
+
+### Cross-compile from Linux or macOS
+
+This is how releases are built. You need Rust, `clang`, `lld` and `llvm`, then:
+
+```bash
+rustup target add x86_64-pc-windows-msvc
+cargo install cargo-xwin --locked
+# Debian/Ubuntu: sudo apt install clang lld llvm
+# macOS:         brew install llvm lld
+
+cargo xwin build --release --locked --target x86_64-pc-windows-msvc
+# -> target/x86_64-pc-windows-msvc/release/windows-toolbox.exe
+```
+
+The first `cargo xwin` run downloads the Microsoft CRT and Windows SDK (you accept Microsoft's licence). Copy the exe to a
+Windows PC to run it. Hardening flags come from `.cargo/config.toml`; no extra environment variables are required.
+
+### Tests, Linux preview, optional signing
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+# Linux only, also run by CI:
+TOOLBOX_DEMO=1 cargo test --locked
+```
+
+On Linux, `cargo build --release` (no Windows target) plus `TOOLBOX_DEMO=1` opens a **design preview** with simulated data and a
+mock model. `TOOLBOX_DEMO` is ignored by the Windows build at run time.
+
+Signing is optional. If you want a signature, use **your own** certificate and keep the private key out of the repository
+([docs/BUILDING.md](docs/BUILDING.md#optional-sign-with-your-own-certificate)).
 
 **Or download a release** from the GitHub Releases page, verify the checksum and signature, and unzip it
 ([how to verify](docs/BUILD_AND_DEPLOY.md#74-verifying-a-download-for-users)). Releases are signed with a self-signed certificate, so
@@ -84,14 +124,16 @@ Windows SmartScreen will warn ([why](docs/BUILD_AND_DEPLOY.md#9-smartscreen)).
 **If the window does not open:** `windows-toolbox.exe --diag`, then `--renderer=glow` (old GPUs, VMs, Remote Desktop). Logs are in
 `%AppData%\Windows Toolbox\` (`startup.log`, `crash.log`).
 
-**AI on a PC without a GPU:** `ollama pull llama3.2:3b` (or `qwen2.5:1.5b`) and `ollama pull nomic-embed-text`, then pick the model on the
-*AI providers* page. Answers are slower on a CPU; the app waits for the whole answer.
+**AI on a PC without a GPU:** install Ollama, then `ollama pull llama3.2:3b` (or `qwen2.5:1.5b`) and `ollama pull nomic-embed-text`,
+or use the one-click download on the *AI providers* or *Chat with your PC* page. Answers are slower on a CPU; they appear as they
+are written, and you can press Stop.
 
 ## Documentation
 
 | | |
 | --- | --- |
-| [docs/BUILD_AND_DEPLOY.md](docs/BUILD_AND_DEPLOY.md) | Build (native or cross), sign, package, install, GPU and no-GPU setup, enterprise deployment, troubleshooting |
+| [docs/BUILDING.md](docs/BUILDING.md) | How to compile: native Windows, cross-build with cargo-xwin, tests, running, optional self-signing with your own certificate |
+| [docs/BUILD_AND_DEPLOY.md](docs/BUILD_AND_DEPLOY.md) | Longer guide: signing and packaging a release, install, GPU and no-GPU setup, enterprise deployment, troubleshooting |
 | [docs/FEATURES.md](docs/FEATURES.md) | Look and feel, every page, AI agent setup, limitations, the Linux preview |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Threads, data flow, Windows APIs, diagrams |
 | [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) | Threat model, findings, fixes and residual risks per version |

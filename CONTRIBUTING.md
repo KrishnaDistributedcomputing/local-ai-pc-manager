@@ -10,7 +10,7 @@ Thanks for looking. This is a small project; clear, small pull requests are easi
 
 ## Set up
 
-Build and test instructions for Windows, Linux and macOS are in [docs/BUILD_AND_DEPLOY.md](docs/BUILD_AND_DEPLOY.md). In short:
+The short compile guide is [docs/BUILDING.md](docs/BUILDING.md) (also summarised in the README). The longer release guide is [docs/BUILD_AND_DEPLOY.md](docs/BUILD_AND_DEPLOY.md). In short:
 
 ```bash
 git clone https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager.git

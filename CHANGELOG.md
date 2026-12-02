@@ -27,6 +27,9 @@ GitHub releases page.
   unticking the box decides for every question. Search results say strong / good / weak match instead of a raw score.
 - **A fresh install defaults to the model on this PC** (Ollama) instead of GitHub Copilot. Saved settings are not changed.
 - Tests: 343 pass (new: streamed-answer parsing, Stop, readiness states, plain error mapping, the files rule, starter questions).
+- **How to compile.** [docs/BUILDING.md](docs/BUILDING.md) and a *How to build* section in the README: native Windows (`cargo build --release --locked`),
+  cross-compile from Linux/macOS with `cargo xwin` targeting `x86_64-pc-windows-msvc`, tests, running, and optional signing with your own certificate.
+
 
 ## v0.9.4 — Self-healing, and usage history
 
