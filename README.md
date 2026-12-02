@@ -7,8 +7,8 @@ AI "agents", and supervise a GPU training job while you are away.
 It manages **this PC only**: no server, no installed service, no driver, no telemetry. Everything is read-only until you click an
 action and confirm it.
 
-> **Status: v0.9.2, early software.** Earlier releases ran on the author's Windows 11 PC. The Windows-only code added in v0.9.2
-> (duplicate-app removal, Office launcher) is compiled and tested for logic but **has not yet been exercised on a real Windows PC**.
+> **Status: v0.9.3, early software.** Earlier releases ran on the author's Windows 11 PC. The Windows-only code added in v0.9.2 and v0.9.3
+> (duplicate-app removal, Office launcher, one-click trainer setup, folder picker, winget install) is compiled and tested for logic but **has not yet been exercised on a real Windows PC**.
 > Back up before removing programs, and read [what it can't do](docs/FEATURES.md#notes-and-limitations).
 
 <p align="center">

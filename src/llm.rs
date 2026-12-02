@@ -46,6 +46,15 @@ impl ProviderKind {
             ProviderKind::OpenAi => "OpenAI-compatible",
         }
     }
+
+    /// Short name for sentences.
+    pub fn label_short(self) -> &'static str {
+        match self {
+            ProviderKind::Copilot => "GitHub Copilot",
+            ProviderKind::Ollama => "Ollama",
+            ProviderKind::OpenAi => "OpenAI-compatible",
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -536,7 +545,7 @@ fn ollama_chat(cfg: &OllamaCfg, prompt: &Prompt, want_json: bool, timeout: Durat
         ],
         // The default context (4k tokens) would silently cut the start of a long prompt, which
         // is where the rules are.
-        "options": {"temperature": 0.2, "num_ctx": 12288},
+        "options": {"temperature": 0.2, "num_ctx": NUM_CTX},
     });
     if want_json {
         body["format"] = serde_json::Value::String("json".to_owned());
@@ -619,9 +628,53 @@ pub fn ollama_embed(cfg: &OllamaCfg, model: &str, inputs: &[String]) -> Result<V
     parse_embed_reply(&text, inputs.len())
 }
 
-/// Downloads a model through Ollama's own API (`POST /api/pull`), after a click. This PC only.
-/// Blocking, can take minutes: worker thread only.
-pub fn ollama_pull(cfg: &OllamaCfg, model: &str) -> Result<String, String> {
+/// How far a model download is (from Ollama's streamed `/api/pull` events).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PullProgress {
+    pub status: String,
+    pub completed: u64,
+    pub total: u64,
+    pub done: bool,
+}
+
+impl PullProgress {
+    /// 0..=1 of the biggest file being fetched, or None before the size is known.
+    pub fn fraction(&self) -> Option<f32> {
+        (self.total > 0).then(|| (self.completed as f64 / self.total as f64).clamp(0.0, 1.0) as f32)
+    }
+}
+
+/// Folds one line of Ollama's streamed pull answer into `p`. The model is several files; the
+/// biggest one is shown, because that is what the wait is made of.
+pub fn apply_pull_line(line: &str, p: &mut PullProgress) -> Result<(), String> {
+    let v: serde_json::Value = serde_json::from_str(line.trim()).map_err(|_| "Ollama sent an answer this app cannot read".to_owned())?;
+    if let Some(e) = v.get("error").and_then(|e| e.as_str()) {
+        return Err(clip_text(e, 300));
+    }
+    if let Some(s) = v.get("status").and_then(|s| s.as_str()) {
+        p.status = clip_text(s, 80);
+        if s == "success" {
+            p.done = true;
+        }
+    }
+    if let Some(total) = v.get("total").and_then(serde_json::Value::as_u64) {
+        let completed = v.get("completed").and_then(serde_json::Value::as_u64).unwrap_or(0);
+        if total >= p.total || total * 2 > p.total {
+            p.total = total;
+            p.completed = completed.min(total);
+        }
+    }
+    Ok(())
+}
+
+/// Like [`ollama_pull`], but streams the answer and reports progress into `prog`. Blocking.
+pub fn ollama_pull_stream(cfg: &OllamaCfg, model: &str, prog: &std::sync::Arc<std::sync::Mutex<PullProgress>>) -> Result<String, String> {
+    use std::io::{BufRead, BufReader, Read};
+    let set = |f: &dyn Fn(&mut PullProgress)| {
+        if let Ok(mut g) = prog.lock() {
+            f(&mut g);
+        }
+    };
     let base = validate_base_url(&cfg.base_url)?;
     if !base.local {
         return Err("models are only downloaded to an Ollama server on this PC".to_owned());
@@ -629,22 +682,65 @@ pub fn ollama_pull(cfg: &OllamaCfg, model: &str) -> Result<String, String> {
     if !valid_model(model) {
         return Err("that is not a valid model name".to_owned());
     }
+    set(&|p| *p = PullProgress { status: "starting".to_owned(), ..PullProgress::default() });
     if demo_mode() {
-        std::thread::sleep(Duration::from_millis(1500));
-        return Ok(format!("Demo mode: {model} would be downloaded"));
+        for i in 0..=10u64 {
+            std::thread::sleep(Duration::from_millis(250));
+            set(&|p| {
+                p.status = "pulling model".to_owned();
+                p.total = 274_000_000;
+                p.completed = i * 27_400_000;
+            });
+        }
+        set(&|p| {
+            p.status = "success".to_owned();
+            p.done = true;
+        });
+        return Ok(format!("{model} downloaded"));
     }
-    let body = serde_json::json!({"model": model, "stream": false});
+    let body = serde_json::json!({"model": model, "stream": true});
     let mut resp = agent(&base, Duration::from_secs(3_600))
         .post(&format!("{}/api/pull", base.url))
         .header("Content-Type", "application/json")
         .send(body.to_string())
         .map_err(|e| net_error(&e, &base))?;
     let code = resp.status().as_u16();
-    let text = read_body(&mut resp)?;
     if code != 200 {
+        let text = read_body(&mut resp)?;
         return Err(status_error(code, &text, None));
     }
-    Ok(format!("{model} downloaded"))
+    let mut reader = BufReader::new(resp.body_mut().as_reader());
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        // One event per line; a line longer than 64 KB is not an event.
+        let n = (&mut reader)
+            .take(65_536)
+            .read_until(b'\n', &mut line)
+            .map_err(|e| format!("the download stream broke: {}", short_err(&e.to_string())))?;
+        if n == 0 {
+            break;
+        }
+        let text = String::from_utf8_lossy(&line);
+        if text.trim().is_empty() {
+            continue;
+        }
+        let mut err = None;
+        if let Ok(mut g) = prog.lock() {
+            if let Err(e) = apply_pull_line(&text, &mut g) {
+                err = Some(e);
+            }
+        }
+        if let Some(e) = err {
+            return Err(e);
+        }
+    }
+    let done = prog.lock().map(|p| p.done).unwrap_or(false);
+    if done {
+        Ok(format!("{model} downloaded"))
+    } else {
+        Err("the download ended before Ollama said it was finished".to_owned())
+    }
 }
 
 /// The installed Ollama models (`GET /api/tags`), sorted.
@@ -661,6 +757,9 @@ pub fn ollama_models(cfg: &OllamaCfg) -> Result<Vec<String>, String> {
     }
     parse_ollama_tags(&text)
 }
+
+/// The context window Chat asks Ollama for, in tokens.
+pub const NUM_CTX: u32 = 12_288;
 
 pub fn parse_ollama_tags(text: &str) -> Result<Vec<String>, String> {
     let v: serde_json::Value = serde_json::from_str(text).map_err(|_| "Ollama sent an answer that is not JSON".to_owned())?;
@@ -679,6 +778,91 @@ pub fn parse_ollama_tags(text: &str) -> Result<Vec<String>, String> {
     names.sort();
     names.dedup();
     Ok(names)
+}
+
+/// Installed Ollama models with their size on disk in bytes (`name`, `size` of `/api/tags`).
+pub fn parse_ollama_tags_sized(text: &str) -> Result<Vec<(String, u64)>, String> {
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|_| "Ollama sent an answer that is not JSON".to_owned())?;
+    let mut out: Vec<(String, u64)> = v
+        .get("models")
+        .and_then(|m| m.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|m| {
+                    let n = m.get("name").and_then(|n| n.as_str())?;
+                    valid_model(n).then(|| (n.to_owned(), m.get("size").and_then(serde_json::Value::as_u64).unwrap_or(0)))
+                })
+                .take(500)
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort();
+    out.dedup_by(|a, b| a.0 == b.0);
+    Ok(out)
+}
+
+/// Like [`ollama_models`], with sizes (so the page can say what fits this PC). Blocking.
+pub fn ollama_models_sized(cfg: &OllamaCfg) -> Result<Vec<(String, u64)>, String> {
+    if demo_mode() {
+        return Ok(vec![
+            ("gemma4:latest".into(), 3_300_000_000),
+            ("llama3.2:3b".into(), 2_020_000_000),
+            ("nomic-embed-text:latest".into(), 274_000_000),
+        ]);
+    }
+    let base = validate_base_url(&cfg.base_url)?;
+    let mut resp = agent(&base, Duration::from_secs(15)).get(&format!("{}/api/tags", base.url)).call().map_err(|e| net_error(&e, &base))?;
+    let code = resp.status().as_u16();
+    let text = read_body(&mut resp)?;
+    if code != 200 {
+        return Err(status_error(code, &text, None));
+    }
+    parse_ollama_tags_sized(&text)
+}
+
+/// Settings that never leave a provider that cannot answer as the default: when the saved default
+/// is not ready and another provider is (a local Ollama model first), the default moves there.
+/// Also fixes a default Ollama model that is not installed. None when nothing needs to change.
+pub fn choose_default(s: &Settings, d: &Detected) -> Option<(Settings, String)> {
+    let installed_choice = |s: &Settings| -> Option<String> {
+        let models = d.ollama.as_ref().ok()?;
+        pick_installed(&s.ollama.model, models).or_else(|| models.iter().find(|n| !is_embedding_model(n)).cloned())
+    };
+    if d.ready(s.default_provider) {
+        if s.default_provider == ProviderKind::Ollama {
+            let models = d.ollama.as_ref().ok()?;
+            if pick_installed(&s.ollama.model, models).is_none() {
+                let m = installed_choice(s)?;
+                let msg = format!("The model “{}” is not installed, so Chat and agents now use {m}.", s.ollama.model);
+                return Some((s.with_model(ProviderKind::Ollama, &m), msg));
+            }
+        }
+        return None;
+    }
+    for k in [ProviderKind::Ollama, ProviderKind::OpenAi, ProviderKind::Copilot] {
+        if k == s.default_provider || !d.ready(k) {
+            continue;
+        }
+        let mut n = s.clone();
+        n.default_provider = k;
+        if k == ProviderKind::Ollama {
+            if let Some(m) = installed_choice(s) {
+                n.ollama.model = m;
+            }
+        }
+        let was = match s.default_provider {
+            ProviderKind::Copilot => "GitHub Copilot",
+            ProviderKind::Ollama => "Ollama",
+            ProviderKind::OpenAi => "The OpenAI-compatible provider",
+        };
+        let now = match k {
+            ProviderKind::Ollama => format!("Ollama · {}", n.ollama.model),
+            ProviderKind::OpenAi => format!("OpenAI-compatible · {}", n.openai.model),
+            ProviderKind::Copilot => format!("GitHub Copilot · {}", n.copilot.model),
+        };
+        return Some((n, format!("{was} is not ready, so Chat and agents now use {now}.")));
+    }
+    None
 }
 
 fn openai_chat(cfg: &OpenAiCfg, prompt: &Prompt, timeout: Duration) -> Result<String, String> {
@@ -1172,6 +1356,82 @@ Install the CLI with: winget install GitHub.Copilot , restart Windows Toolbox, t
 mod tests {
     use super::*;
 
+    fn detected(copilot: copilot::Status, ollama: Result<Vec<String>, String>) -> Detected {
+        Detected { copilot, ollama, openai: Err("no API key saved".to_owned()) }
+    }
+
+    #[test]
+    fn a_default_that_cannot_answer_moves_to_the_first_ready_provider() {
+        // the screenshot case: Copilot is the default but only the VS Code shim exists; Ollama is ready
+        let d = detected(
+            copilot::Status::Shim("C:\\x\\copilot".to_owned()),
+            Ok(vec!["gemma4:latest".into(), "llama3.2:3b".into(), "nomic-embed-text:latest".into()]),
+        );
+        let s = Settings::default();
+        assert_eq!(s.default_provider, ProviderKind::Copilot);
+        let (n, msg) = choose_default(&s, &d).expect("must migrate");
+        assert_eq!(n.default_provider, ProviderKind::Ollama);
+        assert_eq!(n.ollama.model, "llama3.2:3b", "the configured llama3.2 resolves to the installed 3b");
+        assert!(msg.contains("GitHub Copilot is not ready") && msg.contains("Ollama"), "{msg}");
+        // applying it is stable: nothing more to change
+        assert!(choose_default(&n, &d).is_none());
+    }
+
+    #[test]
+    fn a_working_default_is_left_alone_and_nothing_ready_changes_nothing() {
+        let ready = copilot::Status::Ready { path: "p".to_owned(), version: "1".to_owned() };
+        let d = detected(ready, Ok(vec!["gemma4:latest".into()]));
+        assert!(choose_default(&Settings::default(), &d).is_none());
+        let none = detected(copilot::Status::NotFound, Err("connection refused".to_owned()));
+        assert!(choose_default(&Settings::default(), &none).is_none());
+        // an Ollama default whose model vanished switches to an installed chat model, never an embedding model
+        let mut s = Settings { default_provider: ProviderKind::Ollama, ..Settings::default() };
+        s.ollama.model = "qwen2:7b".to_owned();
+        let d = detected(copilot::Status::NotFound, Ok(vec!["nomic-embed-text:latest".into(), "phi3:mini".into()]));
+        let (n, _) = choose_default(&s, &d).unwrap();
+        assert_eq!(n.ollama.model, "phi3:mini");
+    }
+
+    #[test]
+    fn model_sizes_are_read_from_the_tags_list() {
+        let t = r#"{"models":[{"name":"b:1","size":2000},{"name":"a:latest","size":5},{"name":"bad name","size":1},{"name":"c"}]}"#;
+        let v = parse_ollama_tags_sized(t).unwrap();
+        assert_eq!(v, vec![("a:latest".to_owned(), 5), ("b:1".to_owned(), 2000), ("c".to_owned(), 0)]);
+        assert!(parse_ollama_tags_sized("nope").is_err());
+    }
+
+    #[test]
+    fn pull_progress_follows_the_biggest_file() {
+        let mut p = PullProgress::default();
+        for l in [
+            r#"{"status":"pulling manifest"}"#,
+            r#"{"status":"pulling 970aa74c0a90","digest":"sha256:970a","total":274302450,"completed":8388608}"#,
+            r#"{"status":"pulling c71d239df917","digest":"sha256:c71d","total":11416,"completed":11416}"#,
+            r#"{"status":"pulling 970aa74c0a90","digest":"sha256:970a","total":274302450,"completed":137151225}"#,
+        ] {
+            apply_pull_line(l, &mut p).unwrap();
+        }
+        assert_eq!(p.total, 274_302_450);
+        assert!((p.fraction().unwrap() - 0.5).abs() < 1e-3);
+        assert!(!p.done);
+        apply_pull_line(r#"{"status":"success"}"#, &mut p).unwrap();
+        assert!(p.done);
+    }
+
+    #[test]
+    fn pull_errors_and_junk_are_reported_not_trusted() {
+        let mut p = PullProgress::default();
+        let e = apply_pull_line(r#"{"error":"pull model manifest: file does not exist"}"#, &mut p).unwrap_err();
+        assert!(e.contains("does not exist"));
+        assert!(apply_pull_line("not json", &mut p).is_err());
+        assert!(apply_pull_line(r#"{"completed": 5, "total": 4}"#, &mut p).is_ok());
+        assert!(p.completed <= p.total);
+        assert_eq!(PullProgress::default().fraction(), None);
+        let long = format!(r#"{{"status":"{}"}}"#, "x".repeat(5000));
+        apply_pull_line(&long, &mut p).unwrap();
+        assert!(p.status.chars().count() <= 82);
+    }
+
     #[test]
     fn think_blocks_and_model_names() {
         assert_eq!(strip_think("<think>hmm\nlet me see</think>\nThe CPU is busy."), "The CPU is busy.");
@@ -1318,10 +1578,11 @@ mod tests {
         let remote = OllamaCfg { base_url: "https://example.com".into(), model: "x".into() };
         let e = ollama_embed(&remote, "nomic-embed-text", &["hello".to_owned()]).unwrap_err();
         assert!(e.contains("on this PC"), "{e}");
-        assert!(ollama_pull(&remote, "nomic-embed-text").unwrap_err().contains("this PC"));
+        let prog = std::sync::Arc::default();
+        assert!(ollama_pull_stream(&remote, "nomic-embed-text", &prog).unwrap_err().contains("this PC"));
         let local = OllamaCfg::default();
         assert!(ollama_embed(&local, "--bad", &["x".to_owned()]).is_err());
-        assert!(ollama_pull(&local, "bad name").is_err());
+        assert!(ollama_pull_stream(&local, "bad name", &prog).is_err());
         assert_eq!(ollama_embed(&local, "m", &[]).unwrap(), Vec::<Vec<f32>>::new());
     }
 

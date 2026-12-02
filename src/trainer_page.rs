@@ -10,11 +10,13 @@ use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
 
 use crate::gpu::{Gpu, GpuStatus};
 use crate::icons as icon;
+use crate::manage::Job;
 use crate::theme::{
-    self, caption, card, muted, notice, num, page_header, pill, primary_button, semi, ACCENT, AMBER, BORDER, GREEN, MUTED, RED, TEXT,
+    self, caption, card, ink, muted, notice, num, page_header, pill, primary_button, semi, ACCENT, AMBER, BORDER, GREEN, MUTED, RED, TEXT,
     VIOLET,
 };
 use crate::trainer::{self, Cmd, Mode, OnActivity, Phase, Trainer, TrainerConfig, View};
+use crate::trainer_setup::{self, Detection, GpuFacts, Progress, Route};
 use crate::{App, Tab};
 
 pub struct TrainerUi {
@@ -23,15 +25,23 @@ pub struct TrainerUi {
     draft: TrainerConfig,
     args_text: String,
     loaded: bool,
-    pub settings_open: Option<bool>,
+    /// "Advanced" (the manual fields) is shut until asked for.
+    advanced_open: bool,
+    /// What this PC has (GPU route, WSL, Python); looked up on a worker thread.
+    detect: Job<Detection>,
+    /// The one-click job: detect, write the job, build the command.
+    setup: Job<(TrainerConfig, Route)>,
+    /// The last run, read from the log file once so it shows after a restart.
+    file_progress: Option<Progress>,
     confirm_open: bool,
     ack: bool,
+    setup_pending: bool,
     msg: Option<(bool, String)>,
 }
 
 impl TrainerUi {
     pub fn new(ctx: &egui::Context) -> Self {
-        if crate::llm::demo_mode() {
+        if crate::llm::demo_mode() && std::env::var_os("TOOLBOX_TRAINER_FRESH").is_none() {
             seed_demo();
         }
         let gpu = Gpu::spawn(ctx.clone());
@@ -42,9 +52,13 @@ impl TrainerUi {
             draft: TrainerConfig::default(),
             args_text: String::new(),
             loaded: false,
-            settings_open: None,
+            advanced_open: false,
+            detect: Job::new(),
+            setup: Job::new(),
+            file_progress: None,
             confirm_open: false,
             ack: false,
+            setup_pending: false,
             msg: None,
         }
     }
@@ -53,6 +67,68 @@ impl TrainerUi {
         self.draft = v.config.clone();
         self.args_text = v.config.args.join("\n");
         self.loaded = true;
+    }
+
+    /// Progress of the current or last run: from this session's log, else from the log file.
+    fn progress(&mut self, v: &View) -> Progress {
+        let live = trainer_setup::parse_progress(v.log.iter().map(String::as_str));
+        if live.seen_any() {
+            return live;
+        }
+        self.file_progress
+            .get_or_insert_with(|| {
+                let lines = trainer_setup::log_tail(&trainer::log_path(), 256 * 1024);
+                trainer_setup::parse_progress(lines.iter().map(String::as_str))
+            })
+            .clone()
+    }
+
+    /// Detect, write the bundled job and build its command, on a worker thread.
+    fn start_one_click(&mut self, ctx: &egui::Context, v: &View, gpu: Option<GpuFacts>) {
+        let base = v.config.clone();
+        let cached = self.detect.ok().cloned();
+        self.msg = None;
+        self.setup_pending = true;
+        self.setup.start(ctx, move || {
+            let det = cached.unwrap_or_else(trainer_setup::probe);
+            let report = trainer_setup::decide(gpu.as_ref(), &det);
+            match report.route {
+                Some(route) => trainer_setup::prepare(&route, &base).map(|c| (c, route)),
+                None => Err(match report.fixes.first() {
+                    Some(f) => format!("Not ready yet: {}. See the checklist above.", f.title),
+                    None => "Not ready yet. See the checklist above.".to_owned(),
+                }),
+            }
+        });
+    }
+
+    /// Applies a finished one-click setup: confirm exactly this command, save it, arm it, start.
+    fn finish_one_click(&mut self) {
+        self.setup.poll();
+        if !self.setup_pending || self.setup.loading() {
+            return;
+        }
+        let Some(r) = self.setup.data.take() else { return };
+        self.setup_pending = false;
+        match r {
+            Err(e) => {
+                self.msg = Some((false, e));
+                self.detect.data = None; // look again, so the checklist shows what is true now
+            }
+            Ok((cfg, route)) => match trainer::confirm(&cfg).and_then(|()| trainer::save_config(&cfg)) {
+                Ok(()) => {
+                    self.msg = Some((
+                        true,
+                        format!("Set up with {}. Training starts now if conditions allow, otherwise when you are away.", route.label()),
+                    ));
+                    self.trainer.send(Cmd::SetConfig(Box::new(cfg)));
+                    self.trainer.send(Cmd::Start);
+                    self.loaded = false;
+                    self.file_progress = None;
+                }
+                Err(e) => self.msg = Some((false, e)),
+            },
+        }
     }
 
     /// The draft with the arguments text turned back into a list (one per line, blank lines dropped).
@@ -89,6 +165,46 @@ fn seed_demo() {
     let _ = trainer::save_config(&c);
 }
 
+/// The GPU as the Windows driver reports it (name, total and free video memory).
+pub(crate) fn gpu_facts(info: &crate::gpu::GpuInfo) -> Option<GpuFacts> {
+    let s = info.samples.first().filter(|_| info.status == GpuStatus::Ok)?;
+    let total = s.mem_total_mb?;
+    Some(GpuFacts {
+        name: s.name.clone(),
+        total_mb: total.round() as u32,
+        free_mb: s.mem_used_mb.map(|u| (total - u).max(0.0).round() as u32),
+    })
+}
+
+/// Loss and time lines under the progress bar: only numbers that came from the log.
+fn progress_detail(p: &Progress, running: bool) -> String {
+    let mut parts = Vec::new();
+    if let (Some(a), Some(b)) = (p.first_loss, p.loss) {
+        parts.push(if p.step > 1 { format!("loss {a:.2} → {b:.2}") } else { format!("loss {b:.2}") });
+    }
+    if let Some(s) = p.sec_per_step {
+        parts.push(format!("{s:.1} s per step"));
+        if running {
+            if let Some(e) = p.eta_secs() {
+                parts.push(format!("about {} left", trainer::fmt_dur(e)));
+            }
+        } else if p.total > 0 {
+            parts.push(format!(
+                "a full run of {} steps takes about {}",
+                p.total,
+                trainer::fmt_dur((f64::from(s) * f64::from(p.total)).round() as u64)
+            ));
+        }
+    }
+    if let Some(v) = p.peak_vram_gb {
+        parts.push(format!("peak video memory {v:.1} GB"));
+    }
+    if p.done {
+        parts.push("finished".to_owned());
+    }
+    parts.join(" · ")
+}
+
 fn temp_color(t: f32, limit: f32) -> Color32 {
     if t >= limit {
         RED
@@ -107,6 +223,11 @@ impl App {
             self.trainer.load_draft(&v);
         }
         let info = self.trainer.gpu.snapshot();
+        self.trainer.detect.poll();
+        self.trainer.finish_one_click();
+        if v.phase == Phase::Idle && !self.trainer.setup.loading() {
+            self.trainer.detect.ensure(ctx, trainer_setup::probe_job);
+        }
         let mut learn = false;
         page_header(ui, icon::CIRCUITRY, "GPU Trainer", "Watch your GPU, and train only while you are away", |ui| {
             learn = crate::ai_learn::how_button(ui, "How this works");
@@ -137,11 +258,11 @@ impl App {
         }
         self.gpu_card(ui, &info, v.config.max_temp_c as f32);
         ui.add_space(6.0);
-        self.trainer_card(ui, &v, &info);
+        self.trainer_card(ui, ctx, &v, &info);
         ui.add_space(6.0);
         self.trainer_settings(ui, &v);
         self.trainer_confirm_dialog(ctx);
-        ui.add_space(10.0);
+        ui.add_space(28.0);
     }
 
     fn gpu_card(&mut self, ui: &mut Ui, info: &crate::gpu::GpuInfo, limit: f32) {
@@ -233,10 +354,34 @@ impl App {
         });
     }
 
-    fn trainer_card(&mut self, ui: &mut Ui, v: &View, info: &crate::gpu::GpuInfo) {
+    fn trainer_card(&mut self, ui: &mut Ui, ctx: &egui::Context, v: &View, info: &crate::gpu::GpuInfo) {
         let mut cmd: Option<Cmd> = None;
         let mut toggle_auto: Option<bool> = None;
+        let mut one_click = false;
+        let mut redetect = false;
+        let mut copy: Option<String> = None;
+        let prog = self.trainer.progress(v);
+        let gpu = gpu_facts(info);
+        let report = self.trainer.detect.ok().map(|d| trainer_setup::decide(gpu.as_ref(), d));
+        let busy = self.trainer.setup.loading();
+        let probing = self.trainer.detect.loading();
+        let need = u64::from(v.config.idle_minutes) * 60;
+        let st = trainer_setup::status_line(&trainer_setup::StatusInput {
+            running: v.phase != Phase::Idle,
+            paused: v.phase == Phase::Paused,
+            manual: v.mode == Mode::Manual,
+            elevated: v.elevated,
+            ready: v.confirmed && !v.config.program.is_empty(),
+            enabled: v.config.enabled,
+            idle_secs: v.idle_secs,
+            idle_need_secs: need,
+            on_ac: v.on_ac,
+            ac_only: v.config.ac_only,
+            last_error: v.last_result.as_ref().filter(|r| !r.0).map(|r| r.1.as_str()),
+            progress: &prog,
+        });
         card(ui, |ui| {
+            // ---- title row
             ui.horizontal(|ui| {
                 let (ic, col) = match v.phase {
                     Phase::Running => (icon::PLAY, GREEN),
@@ -247,7 +392,7 @@ impl App {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.horizontal(|ui| {
-                        ui.label(theme::h2("Idle trainer"));
+                        ui.label(theme::h2("Idle trainer").color(TEXT));
                         match v.phase {
                             Phase::Running => pill(
                                 ui,
@@ -264,62 +409,160 @@ impl App {
                             ),
                         }
                     });
-                    ui.add(egui::Label::new(muted(&v.status)).wrap());
+                    ui.label(caption("Trains a small model on your GPU only while you are away, and stops the moment you are back."));
                 });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let can_start = v.phase == Phase::Idle && v.confirmed && !v.elevated;
-                    match v.phase {
-                        Phase::Idle => {
-                            if primary_button(ui, can_start, format!("{}  Start now", icon::PLAY))
-                                .on_disabled_hover_text(if v.confirmed {
-                                    "Not available right now"
-                                } else {
-                                    "Confirm the command under Settings first"
-                                })
-                                .clicked()
-                            {
-                                cmd = Some(Cmd::Start);
-                            }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| match v.phase {
+                    Phase::Idle => {
+                        let can_start = v.confirmed && !v.elevated;
+                        if primary_button(ui, can_start, format!("{}  Start now", icon::PLAY)).clicked() {
+                            cmd = Some(Cmd::Start);
                         }
-                        Phase::Running => {
-                            if ui.button(format!("{}  Stop", icon::STOP)).clicked() {
-                                cmd = Some(Cmd::Stop);
-                            }
-                            if ui.button(format!("{}  Pause", icon::PAUSE)).clicked() {
-                                cmd = Some(Cmd::Pause);
-                            }
+                    }
+                    Phase::Running => {
+                        if ui.button(format!("{}  Stop", icon::STOP)).clicked() {
+                            cmd = Some(Cmd::Stop);
                         }
-                        Phase::Paused => {
-                            if ui.button(format!("{}  Stop", icon::STOP)).clicked() {
-                                cmd = Some(Cmd::Stop);
-                            }
-                            if primary_button(ui, true, format!("{}  Resume", icon::PLAY)).clicked() {
-                                cmd = Some(Cmd::Resume);
-                            }
+                        if ui.button(format!("{}  Pause", icon::PAUSE)).clicked() {
+                            cmd = Some(Cmd::Pause);
+                        }
+                    }
+                    Phase::Paused => {
+                        if ui.button(format!("{}  Stop", icon::STOP)).clicked() {
+                            cmd = Some(Cmd::Stop);
+                        }
+                        if primary_button(ui, true, format!("{}  Resume", icon::PLAY)).clicked() {
+                            cmd = Some(Cmd::Resume);
                         }
                     }
                 });
             });
-            if let Some((ok, t)) = &v.last_result {
-                ui.label(RichText::new(t).color(if *ok { GREEN } else { RED }));
+            if v.phase == Phase::Idle && !v.confirmed {
+                ui.label(caption("“Start now” is off until you have set up a job: press “Set up and start (one click)” below."));
             }
+
+            // ---- status line with one next action
+            let tone = match st.tone {
+                trainer_setup::Tone::Good => GREEN,
+                trainer_setup::Tone::Info => ACCENT,
+                trainer_setup::Tone::Warn => AMBER,
+                trainer_setup::Tone::Bad => RED,
+            };
+            notice(ui, tone, |ui| {
+                ui.add(egui::Label::new(RichText::new(&st.headline).size(15.0).family(theme::semibold_family()).color(TEXT)).wrap());
+                ui.add(egui::Label::new(RichText::new(format!("Next: {}", st.next)).size(13.5).color(tone)).wrap());
+            });
+
+            // ---- one click
+            if v.phase == Phase::Idle {
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    let label = if v.confirmed { "Set up again and start" } else { "Set up and start (one click)" };
+                    let b = egui::Button::new(
+                        RichText::new(format!("{}  {label}", icon::PLAY_CIRCLE))
+                            .size(16.0)
+                            .color(Color32::WHITE)
+                            .family(theme::semibold_family()),
+                    )
+                    .fill(ACCENT.gamma_multiply(0.95))
+                    .min_size(egui::vec2(300.0, 44.0));
+                    if ui.add_enabled(!busy && !v.elevated, b).clicked() {
+                        one_click = true;
+                    }
+                    if busy {
+                        ui.spinner();
+                        ui.label(muted("Setting up…"));
+                    } else if probing {
+                        ui.spinner();
+                        ui.label(muted("Checking this PC…"));
+                    } else if ui.button(format!("{}  Check again", icon::ARROW_CLOCKWISE)).clicked() {
+                        redetect = true;
+                    }
+                });
+                if v.elevated {
+                    ui.label(caption("Disabled: close this app and open it normally first."));
+                }
+                ui.add(egui::Label::new(caption("It checks this PC, writes a small QLoRA job (Qwen2.5-0.5B, 4 GB-friendly, resumes from checkpoints), saves exactly that command as confirmed, turns on “Run by itself when I am away” and starts. The first run downloads about 3 to 5 GB of Python packages and the 1 GB model, once. Runs as you, never as administrator, below normal priority; stops when you come back, on heat or on battery.")).wrap());
+                if let Some((ok, m)) = &self.trainer.msg {
+                    ui.add(egui::Label::new(RichText::new(m).color(if *ok { GREEN } else { RED })).wrap());
+                }
+
+                // ---- what was found
+                ui.add_space(4.0);
+                ui.label(semi("What I found on this PC").color(TEXT));
+                match &report {
+                    None => {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(muted("Looking for your GPU, WSL2 and Python…"));
+                        });
+                    }
+                    Some(r) => {
+                        for it in &r.items {
+                            let (mark, col) = match it.state {
+                                trainer_setup::ItemState::Ok => (icon::CHECK_CIRCLE, GREEN),
+                                trainer_setup::ItemState::Warn => (icon::WARNING, AMBER),
+                                trainer_setup::ItemState::Missing => (icon::X_CIRCLE, RED),
+                                trainer_setup::ItemState::Info => (icon::INFO, MUTED),
+                            };
+                            theme::check_row(ui, mark, col, &it.label, &it.detail);
+                        }
+                        match &r.route {
+                            Some(route) => {
+                                ui.label(
+                                    RichText::new(format!("{}  Will use: {}", icon::CHECK, route.label()))
+                                        .color(GREEN)
+                                        .family(theme::semibold_family()),
+                                );
+                            }
+                            None => {
+                                for (n, f) in r.fixes.iter().enumerate() {
+                                    notice(ui, AMBER, |ui| {
+                                        ui.label(
+                                            RichText::new(format!("{}  {}", if n == 0 { "Fix" } else { "Or" }, f.title))
+                                                .color(AMBER)
+                                                .family(theme::semibold_family()),
+                                        );
+                                        for (i, step) in f.steps.iter().enumerate() {
+                                            ui.add(
+                                                egui::Label::new(RichText::new(format!("{}. {step}", i + 1)).color(TEXT).size(13.0)).wrap(),
+                                            );
+                                        }
+                                        if let Some(c) = &f.command {
+                                            ui.horizontal(|ui| {
+                                                ui.label(num(c));
+                                                if ui.small_button(format!("{}  Copy command", icon::COPY)).clicked() {
+                                                    copy = Some(c.clone());
+                                                }
+                                            });
+                                        }
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             ui.separator();
-            // The conditions, so "why is it not running?" is never a mystery.
+            // ---- the conditions, in plain words
             ui.horizontal_wrapped(|ui| {
-                let need = u64::from(v.config.idle_minutes) * 60;
                 let idle_ok = v.idle_secs >= need;
-                pill(
-                    ui,
-                    Some(icon::CLOCK_COUNTER_CLOCKWISE),
-                    &format!("Away {} of {} min", trainer::fmt_dur(v.idle_secs), v.config.idle_minutes),
-                    if idle_ok { GREEN } else { MUTED },
-                );
+                let (text, col) = if !v.config.enabled {
+                    (format!("Away from PC {}", trainer::fmt_dur(v.idle_secs)), MUTED)
+                } else if idle_ok {
+                    (format!("Away {} · training can run", trainer::fmt_dur(v.idle_secs)), GREEN)
+                } else if v.idle_secs < 5 {
+                    (format!("Active now · trains after {} min away", v.config.idle_minutes), AMBER)
+                } else {
+                    (format!("Away {} · trains after {} min", trainer::fmt_dur(v.idle_secs), v.config.idle_minutes), AMBER)
+                };
+                pill(ui, Some(icon::CLOCK_COUNTER_CLOCKWISE), &text, col);
                 match v.on_ac {
                     Some(true) => pill(ui, Some(icon::POWER), "On AC power", GREEN),
                     Some(false) => pill(
                         ui,
                         Some(icon::POWER),
-                        if v.config.ac_only { "On battery (blocks)" } else { "On battery" },
+                        if v.config.ac_only { "On battery · training waits" } else { "On battery" },
                         if v.config.ac_only { AMBER } else { MUTED },
                     ),
                     None => pill(ui, Some(icon::POWER), "Power source unknown", MUTED),
@@ -328,7 +571,7 @@ impl App {
                     pill(
                         ui,
                         Some(icon::CIRCUITRY),
-                        &format!("GPU {t:.0}°C (limit {})", v.config.max_temp_c),
+                        &format!("GPU {t:.0}°C (stops at {})", v.config.max_temp_c),
                         temp_color(t, v.config.max_temp_c as f32),
                     );
                 }
@@ -342,23 +585,32 @@ impl App {
                     );
                 }
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let mut auto = v.config.enabled;
                 let enabled = v.confirmed && !v.config.program.is_empty();
-                if ui
-                    .add_enabled(enabled, egui::Checkbox::new(&mut auto, "Run by itself when I am away"))
-                    .on_disabled_hover_text("Confirm the command under Settings first")
-                    .changed()
-                {
+                if ui.add_enabled(enabled, egui::Checkbox::new(&mut auto, ink("Run by itself when I am away"))).changed() {
                     toggle_auto = Some(auto);
                 }
-                ui.label(caption("The app must be open (it can be minimised)."));
+                if !enabled {
+                    ui.label(RichText::new("Needs a job first: press “Set up and start (one click)”.").size(12.5).color(AMBER));
+                } else {
+                    ui.label(caption("The app must be open (it can be minimised)."));
+                }
             });
+
+            // ---- real numbers from the training log
             ui.separator();
-            let s = &v.stats;
             ui.horizontal_wrapped(|ui| {
-                ui.label(semi(format!("{:.1} GPU hours", s.hours())));
-                ui.label(muted(format!("trained in {} run(s)", s.runs)));
+                let s = &v.stats;
+                ui.label(semi(format!("{:.1} GPU hours", s.hours())).color(TEXT));
+                ui.label(
+                    RichText::new(if s.runs == 0 {
+                        "so far: no run has started yet".to_owned()
+                    } else {
+                        format!("trained in {} run(s)", s.runs)
+                    })
+                    .color(MUTED),
+                );
                 if v.phase != Phase::Idle {
                     ui.label(muted(format!("· this run {}", trainer::fmt_dur(v.run_secs))));
                     if let Some(pid) = v.pid {
@@ -372,9 +624,19 @@ impl App {
                     )));
                 }
             });
+            if prog.total > 0 {
+                let frac = (prog.step as f32 / prog.total as f32).clamp(0.0, 1.0);
+                ui.add(
+                    egui::ProgressBar::new(frac).text(RichText::new(format!("step {} of {}", prog.step, prog.total)).color(Color32::WHITE)),
+                );
+                ui.add(egui::Label::new(RichText::new(progress_detail(&prog, v.phase != Phase::Idle)).size(13.0).color(TEXT)).wrap());
+            } else if v.phase == Phase::Idle {
+                ui.label(caption("Time per run is measured from the first real training steps; there is nothing to show before then."));
+            }
+
             ui.add_space(2.0);
             ui.horizontal(|ui| {
-                ui.label(semi("Log"));
+                ui.label(semi("Log").color(TEXT));
                 ui.label(caption(format!(
                     "last {} lines · full log: {}",
                     v.log.len().min(trainer::MAX_LOG_LINES),
@@ -403,6 +665,16 @@ impl App {
                         });
                 });
         });
+        if let Some(c) = copy {
+            ctx.copy_text(c.clone());
+            self.status = format!("Copied: {c}");
+        }
+        if redetect {
+            self.trainer.detect.data = None;
+        }
+        if one_click {
+            self.trainer.start_one_click(ctx, v, gpu);
+        }
         if let Some(a) = toggle_auto {
             let mut c = v.config.clone();
             c.enabled = a;
@@ -419,98 +691,105 @@ impl App {
         }
     }
 
+    /// The manual fields, for people who bring their own program. Collapsed by default.
     fn trainer_settings(&mut self, ui: &mut Ui, v: &View) {
-        let open = self.trainer.settings_open.unwrap_or(v.config.program.is_empty() || !v.confirmed);
         let t = &mut self.trainer;
         let mut save = false;
         card(ui, |ui| {
-            let header = egui::CollapsingHeader::new(RichText::new(format!("{}  Settings", icon::GEAR_SIX)).family(theme::semibold_family()).size(15.0))
-                .id_salt("trainer_settings")
-                .open(Some(open))
-                .show(ui, |ui| {
-                    if !v.confirmed && !v.config.program.is_empty() {
-                        notice(ui, AMBER, |ui| {
-                            ui.label(RichText::new("This command has not been confirmed yet (or it changed). Press Save and review it.").color(AMBER));
-                        });
-                    }
-                    if let Some(e) = &v.config_error {
-                        ui.label(RichText::new(e).color(AMBER));
-                    }
-                    ui.label(caption("What to run. It is started directly, with these arguments, as you (never as administrator)."));
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(muted("Start from:"));
-                        for (name, prog, args, _) in trainer::PRESETS {
-                            if ui.small_button(*name).clicked() {
-                                t.draft.program = (*prog).to_owned();
-                                t.args_text = args.join("\n");
-                            }
-                        }
-                    });
-                    if let Some((_, _, _, note)) = trainer::PRESETS.iter().find(|(_, p, a, _)| *p == t.draft.program && a.join("\n") == t.args_text) {
-                        ui.label(caption(*note));
-                    }
-                    egui::Grid::new("trainer_form").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
-                        ui.label(muted("Program"));
-                        ui.add(egui::TextEdit::singleline(&mut t.draft.program).hint_text("wsl.exe  or  C:\\Python312\\python.exe").desired_width(460.0));
-                        ui.end_row();
-                        ui.label(muted("Arguments"));
-                        ui.add(egui::TextEdit::multiline(&mut t.args_text).hint_text("one argument per line").font(egui::TextStyle::Monospace).desired_rows(4).desired_width(460.0));
-                        ui.end_row();
-                        ui.label(muted("Working folder"));
-                        ui.add(egui::TextEdit::singleline(&mut t.draft.work_dir).hint_text("optional, e.g. D:\\train").desired_width(460.0));
-                        ui.end_row();
-                        ui.label(muted("Start after"));
-                        ui.horizontal(|ui| {
-                            ui.add(egui::DragValue::new(&mut t.draft.idle_minutes).range(1..=240).suffix(" min"));
-                            ui.label(caption("without keyboard or mouse use"));
-                        });
-                        ui.end_row();
-                        ui.label(muted("Power"));
-                        ui.checkbox(&mut t.draft.ac_only, "Only on AC power (stop if unplugged)");
-                        ui.end_row();
-                        ui.label(muted("GPU temperature"));
-                        ui.horizontal(|ui| {
-                            ui.add(egui::DragValue::new(&mut t.draft.max_temp_c).range(50..=95).suffix(" °C"));
-                            ui.label(caption("stop above this; start again only 5 °C below"));
-                        });
-                        ui.end_row();
-                        ui.label(muted("Allowed hours"));
-                        ui.vertical(|ui| {
-                            ui.checkbox(&mut t.draft.window_enabled, "Only between these times");
-                            if t.draft.window_enabled {
-                                ui.horizontal(|ui| {
-                                    time_edit(ui, &mut t.draft.window_start_min);
-                                    ui.label(muted("to"));
-                                    time_edit(ui, &mut t.draft.window_end_min);
-                                    ui.label(caption("(may cross midnight)"));
-                                });
-                            }
-                        });
-                        ui.end_row();
-                        ui.label(muted("When I come back"));
-                        ui.vertical(|ui| {
-                            ui.horizontal(|ui| {
-                                ui.radio_value(&mut t.draft.on_activity, OnActivity::Stop, "Stop it");
-                                ui.radio_value(&mut t.draft.on_activity, OnActivity::Pause, "Pause it, resume when I leave");
-                            });
-                            if t.draft.on_activity == OnActivity::Pause && t.draft.program.trim().eq_ignore_ascii_case("wsl.exe") {
-                                ui.add(egui::Label::new(RichText::new("Pause freezes the Windows side only. A Linux program inside WSL keeps running, so use Stop with checkpoints for WSL.").color(AMBER).size(12.0)).wrap());
-                            }
-                        });
-                        ui.end_row();
-                    });
-                    ui.horizontal(|ui| {
-                        if primary_button(ui, true, format!("{}  Save…", icon::CHECK)).clicked() {
-                            save = true;
-                        }
-                        if let Some((ok, m)) = &t.msg {
-                            ui.label(RichText::new(m).color(if *ok { GREEN } else { RED }));
-                        }
-                    });
-                });
-            if header.header_response.clicked() {
-                t.settings_open = Some(!open);
+            theme::disclosure(ui, &mut t.advanced_open, &format!("{}  Advanced: run your own program", icon::GEAR_SIX));
+            if !t.advanced_open {
+                ui.label(caption(
+                    "Program, arguments, working folder, idle time, temperature limit and allowed hours. Not needed for the one-click job.",
+                ));
+                return;
             }
+            if !v.confirmed && !v.config.program.is_empty() {
+                notice(ui, AMBER, |ui| {
+                    ui.label(
+                        RichText::new("This command has not been confirmed yet (or it changed). Press Save and review it.").color(AMBER),
+                    );
+                });
+            }
+            if let Some(e) = &v.config_error {
+                ui.label(RichText::new(e).color(AMBER));
+            }
+            ui.add(
+                egui::Label::new(caption("What to run. It is started directly, with these arguments, as you (never as administrator)."))
+                    .wrap(),
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.label(muted("Start from:"));
+                for (name, prog, args, _) in trainer::PRESETS {
+                    if ui.small_button(*name).clicked() {
+                        t.draft.program = (*prog).to_owned();
+                        t.args_text = args.join("\n");
+                    }
+                }
+            });
+            if let Some((_, _, _, note)) = trainer::PRESETS.iter().find(|(_, p, a, _)| *p == t.draft.program && a.join("\n") == t.args_text)
+            {
+                ui.add(egui::Label::new(caption(*note)).wrap());
+            }
+            egui::Grid::new("trainer_form").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
+                ui.label(muted("Program"));
+                ui.add(egui::TextEdit::singleline(&mut t.draft.program).hint_text("wsl.exe  or  C:\\Python312\\python.exe").desired_width(460.0));
+                ui.end_row();
+                ui.label(muted("Arguments"));
+                ui.add(egui::TextEdit::multiline(&mut t.args_text).hint_text("one argument per line").font(egui::TextStyle::Monospace).desired_rows(4).desired_width(460.0));
+                ui.end_row();
+                ui.label(muted("Working folder"));
+                ui.add(egui::TextEdit::singleline(&mut t.draft.work_dir).hint_text("optional, e.g. D:\\train").desired_width(460.0));
+                ui.end_row();
+                ui.label(muted("Start after"));
+                ui.horizontal(|ui| {
+                    ui.add(egui::DragValue::new(&mut t.draft.idle_minutes).range(1..=240).suffix(" min"));
+                    ui.label(caption("without keyboard or mouse use"));
+                });
+                ui.end_row();
+                ui.label(muted("Power"));
+                ui.checkbox(&mut t.draft.ac_only, ink("Only on AC power (stop if unplugged)"));
+                ui.end_row();
+                ui.label(muted("GPU temperature"));
+                ui.horizontal(|ui| {
+                    ui.add(egui::DragValue::new(&mut t.draft.max_temp_c).range(50..=95).suffix(" °C"));
+                    ui.label(caption("stop above this; start again only 5 °C below"));
+                });
+                ui.end_row();
+                ui.label(muted("Allowed hours"));
+                ui.vertical(|ui| {
+                    ui.checkbox(&mut t.draft.window_enabled, ink("Only between these times"));
+                    if t.draft.window_enabled {
+                        ui.horizontal(|ui| {
+                            time_edit(ui, &mut t.draft.window_start_min);
+                            ui.label(muted("to"));
+                            time_edit(ui, &mut t.draft.window_end_min);
+                            ui.label(caption("(may cross midnight)"));
+                        });
+                    }
+                });
+                ui.end_row();
+                ui.label(muted("When I come back"));
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.radio_value(&mut t.draft.on_activity, OnActivity::Stop, ink("Stop it"));
+                        ui.radio_value(&mut t.draft.on_activity, OnActivity::Pause, ink("Pause it, resume when I leave"));
+                    });
+                    if t.draft.on_activity == OnActivity::Pause && t.draft.program.trim().eq_ignore_ascii_case("wsl.exe") {
+                        ui.add(egui::Label::new(RichText::new("Pause freezes the Windows side only. A Linux program inside WSL keeps running, so use Stop with checkpoints for WSL.").color(AMBER).size(12.0)).wrap());
+                    }
+                });
+                ui.end_row();
+            });
+            ui.horizontal(|ui| {
+                if primary_button(ui, true, format!("{}  Save…", icon::CHECK)).clicked() {
+                    save = true;
+                }
+                if let Some((ok, m)) = &t.msg {
+                    ui.label(RichText::new(m).color(if *ok { GREEN } else { RED }));
+                }
+            });
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(caption(format!("Your own training data for the one-click job: put my-data.jsonl in {} (one JSON object per line). Settings such as max_steps go in my-settings.json there.", trainer_setup::default_job_dir().display()))).wrap());
         });
         if save {
             let c = t.draft_config();
@@ -590,9 +869,9 @@ impl App {
     pub(crate) fn trainer_shot_setup(&mut self, name: &str) {
         match name {
             "trainer" => self.trainer.trainer.send(Cmd::Start),
-            "trainer-settings" => self.trainer.settings_open = Some(true),
+            "trainer-settings" => self.trainer.advanced_open = true,
             "trainer-confirm" => {
-                self.trainer.settings_open = Some(true);
+                self.trainer.advanced_open = true;
                 self.trainer.args_text =
                     "-e\nbash\n-lc\ncd ~/train && exec python train.py --resume_from_checkpoint auto --num_train_epochs 3".to_owned();
                 self.trainer.confirm_open = true;
@@ -609,7 +888,9 @@ impl App {
                 let v = self.trainer.trainer.view();
                 v.phase == Phase::Running && v.log.len() >= 7 && self.trainer.gpu.snapshot().history.len() >= 6
             }
-            "trainer-settings" | "trainer-confirm" => self.trainer.gpu.snapshot().history.len() >= 3,
+            "trainer-setup" | "trainer-settings" | "trainer-confirm" => {
+                self.trainer.gpu.snapshot().history.len() >= 3 && self.trainer.detect.ok().is_some()
+            }
             _ => true,
         }
     }

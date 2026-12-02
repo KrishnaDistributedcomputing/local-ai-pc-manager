@@ -834,10 +834,11 @@ fn worker(ctx: &eframe::egui::Context, shared: &Arc<Mutex<View>>, rx: &Receiver<
                 if !(confirmed && is_confirmed(&cfg)) {
                     next_status = "Waiting: confirm the command under Settings first".to_owned();
                     mode = Mode::Auto;
-                } else if let Err(e) = cfg.validate() {
+                } else if let Err(e) = cfg.validate().and_then(|()| crate::trainer_setup::verify_if_bundled(&cfg)) {
                     next_status = format!("Waiting: {e}");
                     mode = Mode::Auto;
                     last_result = Some((false, e));
+                    hold = true;
                 } else {
                     let prog = cfg.resolved_program();
                     let wd = if cfg.work_dir.trim().is_empty() { None } else { Some(cfg.work_dir.trim().to_owned()) };

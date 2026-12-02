@@ -86,3 +86,10 @@ pub const EYE: &str = "\u{E220}";
 pub const WRENCH: &str = "\u{E5D4}";
 pub const CAMERA: &str = "\u{E10E}";
 pub const CAMERA_SLASH: &str = "\u{E110}";
+
+// v0.9.3
+pub const CARET_RIGHT: &str = "\u{E13A}";
+pub const COPY: &str = "\u{E1CA}";
+pub const DOWNLOAD_SIMPLE: &str = "\u{E20C}";
+pub const STAR: &str = "\u{E46A}";
+pub const CLOCK: &str = "\u{E19A}";

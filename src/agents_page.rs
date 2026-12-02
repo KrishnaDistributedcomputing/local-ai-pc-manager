@@ -11,11 +11,11 @@ use eframe::egui::{self, Align, Align2, Color32, Layout, RichText, Sense, Ui, Ve
 
 use crate::agent_runner::{self, Done, Preview, Scheduler};
 use crate::agents::{
-    self, next_run, ActionKind, Agent, Approval, ApprovalState, ProviderChoice, Redactor, RunRecord, RunStatus, Schedule, Severity, Store,
-    Tool, WEEKDAYS,
+    self, next_run, ActionKind, Agent, Approval, ApprovalState, ProviderChoice, RunRecord, RunStatus, Schedule, Severity, Store, Tool,
+    WEEKDAYS,
 };
 use crate::icons as icon;
-use crate::llm::{self, AuthStyle, Preset, ProviderKind, Settings};
+use crate::llm::{self, ProviderKind, Settings};
 use crate::manage::Job;
 use crate::secrets;
 use crate::theme::{
@@ -65,11 +65,19 @@ pub struct AgentsState {
     pub settings_msg: Option<(bool, String)>,
     pub tests: [Option<Job<String>>; 3],
     pub models: Job<Vec<String>>,
+    /// Installed Ollama models with their size on disk (for the model picker).
+    pub sizes: Job<Vec<(String, u64)>>,
+    pub copilot_install: Job<String>,
+    pub copilot_install_at: Option<Instant>,
+    pub install_prog: std::sync::Arc<std::sync::Mutex<String>>,
+    /// When settings were last saved, for the “Saved” tick.
+    pub saved_at: Option<Instant>,
+    /// Open/closed state of the AI providers page sections.
+    pub open: [bool; 6],
     pub key_input: String,
     pub token_input: String,
     pub key_saved: bool,
     pub token_saved: bool,
-    pub secret_msg: Option<(bool, String)>,
     pub chat: crate::chat_page::Chat,
     pub detect: Job<llm::Detected>,
     pub detected: Option<llm::Detected>,
@@ -79,7 +87,7 @@ pub struct AgentsState {
     refreshed: Instant,
 }
 
-fn kind_index(k: ProviderKind) -> usize {
+pub(crate) fn kind_index(k: ProviderKind) -> usize {
     match k {
         ProviderKind::Copilot => 0,
         ProviderKind::Ollama => 1,
@@ -139,11 +147,16 @@ impl AgentsState {
             settings_msg: None,
             tests: [None, None, None],
             models: Job::new(),
+            sizes: Job::new(),
+            copilot_install: Job::new(),
+            copilot_install_at: None,
+            install_prog: std::sync::Arc::default(),
+            saved_at: None,
+            open: [false; 6],
             key_input: String::new(),
             token_input: String::new(),
             key_saved: secrets::exists(secrets::OPENAI_KEY),
             token_saved: secrets::exists(secrets::COPILOT_TOKEN),
-            secret_msg: None,
             chat: Default::default(),
             detect: Job::new(),
             detected: None,
@@ -243,8 +256,23 @@ impl AgentsState {
             t.poll();
         }
         self.models.poll();
+        self.sizes.poll();
+        self.copilot_install.poll();
         self.detect.poll();
         if let Some(Ok(d)) = self.detect.data.take() {
+            // Never leave a provider that cannot answer as the default (for example Copilot when only
+            // the VS Code helper exists) while another one is ready.
+            if let Some((n, msg)) = llm::choose_default(&self.settings, &d) {
+                if llm::save_settings(&n).is_ok() {
+                    self.settings = n.clone();
+                    self.settings_draft = n;
+                    self.settings_msg = Some((true, msg.clone()));
+                    self.saved_at = Some(Instant::now());
+                    self.chat.selected = None;
+                    self.chat.chosen = false;
+                    status = Some(msg);
+                }
+            }
             self.detected = Some(d);
         }
         if self.refreshed.elapsed() > Duration::from_secs(30) {
@@ -1333,447 +1361,6 @@ fn schedule_editor(ui: &mut Ui, s: &mut Schedule) {
     });
 }
 
-// ---------------------------------------------------------------------------------------------
-// Chat with your PC
-// ---------------------------------------------------------------------------------------------
-
-impl App {
-    // -----------------------------------------------------------------------------------------
-    // AI providers
-    // -----------------------------------------------------------------------------------------
-
-    pub(crate) fn agent_settings_ui(&mut self, ui: &mut Ui, ctx: &egui::Context) {
-        ui.spacing_mut().item_spacing.y = 14.0;
-        let mut save = false;
-        page_header(ui, icon::PLUGS_CONNECTED, "AI providers", "Which model agents and Chat use, and how keys are kept", |ui| {
-            if primary_button(ui, true, "Save settings").clicked() {
-                save = true;
-            }
-        });
-        demo_banner(ui);
-        if let Some((ok, m)) = &self.agents.settings_msg {
-            notice(ui, if *ok { GREEN } else { RED }, |ui| {
-                ui.label(RichText::new(m).color(if *ok { GREEN } else { RED }));
-            });
-        }
-        self.ready_card(ui, ctx);
-        let s = &mut self.agents.settings_draft;
-        card(ui, |ui| {
-            ui.label(theme::h2("Default provider"));
-            ui.horizontal(|ui| {
-                for k in ProviderKind::ALL {
-                    ui.radio_value(&mut s.default_provider, k, k.label());
-                }
-            });
-            ui.label(caption("Each agent can pick its own provider in its editor."));
-        });
-        self.copilot_card(ui, ctx);
-        self.ollama_card(ui, ctx);
-        self.openai_card(ui, ctx);
-        let s = &mut self.agents.settings_draft;
-        card(ui, |ui| {
-            ui.label(theme::h2("Privacy"));
-            ui.checkbox(&mut s.redact_cloud, "Redact before sending to cloud providers (GitHub Copilot, OpenAI, Azure, Groq)");
-            ui.checkbox(&mut s.redact_local, "Redact before sending to local providers (Ollama, LM Studio on this PC)");
-            ui.label(caption("Redaction replaces your Windows user name, the PC name, profile folders in paths, e-mail, IP and MAC addresses with <user>, <pc>, <email>, <ip>, <mac>. Program and process names are kept so the answer stays useful."));
-            let sample = r"C:\Users\dana\AppData\Local\Temp\setup.exe on DANA-PC, dana@example.com, 192.168.1.20";
-            ui.label(caption(format!("Example: {sample}")));
-            ui.label(caption(format!("Sent as: {}", Redactor::new("dana", "DANA-PC").apply(sample))).color(GREEN));
-            ui.horizontal(|ui| {
-                ui.label(muted("Time limit per request"));
-                ui.add(egui::DragValue::new(&mut s.timeout_secs).range(10..=600).suffix(" s"));
-            });
-        });
-        let s = &self.agents.settings_draft;
-        if save {
-            match s.validate().and_then(|_| llm::save_settings(s)) {
-                Ok(()) => {
-                    self.agents.settings = s.clone();
-                    self.agents.redetect();
-                    self.agents.settings_msg =
-                        Some((true, "Saved. API keys are not in this file; they are in Windows Credential Manager.".to_owned()));
-                    self.status = "AI provider settings saved".to_owned();
-                }
-                Err(e) => self.agents.settings_msg = Some((false, e)),
-            }
-        }
-    }
-
-    /// "What is ready on this PC": green badges, and one click to use a model.
-    fn ready_card(&mut self, ui: &mut Ui, ctx: &egui::Context) {
-        self.agents.ensure_detected(ctx, false);
-        let s = self.agents.settings.clone();
-        let detected = self.agents.detected.clone();
-        let detecting = self.agents.detect.loading();
-        let mut refresh = false;
-        let mut use_it: Option<llm::ModelOption> = None;
-        let mut copy_install = false;
-        card(ui, |ui| {
-            ui.horizontal(|ui| {
-                theme::icon_badge(ui, icon::CHECK_CIRCLE, GREEN, 36.0);
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.label(theme::h2("What is ready on this PC"));
-                    ui.label(caption("Found automatically. Pick one with a single click; Chat and agents use it."));
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if detecting {
-                        ui.spinner();
-                    } else if ui.button(format!("{}  Check again", icon::ARROW_CLOCKWISE)).clicked() {
-                        refresh = true;
-                    }
-                });
-            });
-            let Some(d) = &detected else {
-                ui.label(muted("Looking for Copilot, Ollama and other models…"));
-                return;
-            };
-            ui.separator();
-            for k in ProviderKind::ALL {
-                let opts: Vec<llm::ModelOption> = d.options(&s).into_iter().filter(|o| o.kind == k).collect();
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(semi(k.label()));
-                    if d.ready(k) {
-                        pill(ui, Some(icon::CHECK_CIRCLE), "Ready", GREEN);
-                        let (w, cloud) = crate::chat_page::where_label(&s, k);
-                        pill(ui, None, w, if cloud { AMBER } else { GREEN });
-                    } else {
-                        pill(ui, Some(icon::WARNING), "Not ready", AMBER);
-                    }
-                });
-                if let Some(why) = d.problem(k) {
-                    ui.add(egui::Label::new(caption(why)).wrap());
-                    if k == ProviderKind::Copilot && matches!(d.copilot, llm::copilot::Status::Shim(_) | llm::copilot::Status::NotFound) {
-                        ui.horizontal(|ui| {
-                            ui.label(num("winget install GitHub.Copilot"));
-                            if ui.small_button("Copy").clicked() {
-                                copy_install = true;
-                            }
-                        });
-                    }
-                }
-                for o in &opts {
-                    let is_default = s.default_provider == o.kind
-                        && (s.model_for(o.kind) == o.model
-                            || (o.kind == ProviderKind::Ollama
-                                && llm::pick_installed(&s.ollama.model, std::slice::from_ref(&o.model)).is_some()));
-                    ui.horizontal(|ui| {
-                        ui.add_space(14.0);
-                        ui.label(num(&o.model));
-                        if is_default {
-                            pill(ui, Some(icon::CHECK), "Default", ACCENT);
-                        } else if ui.small_button("Use this model").clicked() {
-                            use_it = Some(o.clone());
-                        }
-                    });
-                }
-                ui.add_space(2.0);
-            }
-        });
-        if refresh {
-            self.agents.ensure_detected(ctx, true);
-        }
-        if copy_install {
-            ctx.copy_text("winget install GitHub.Copilot".to_owned());
-            self.status = "Copied: winget install GitHub.Copilot".to_owned();
-        }
-        if let Some(o) = use_it {
-            self.use_model(o, ctx);
-        }
-    }
-
-    fn test_row(&mut self, ui: &mut Ui, ctx: &egui::Context, kind: ProviderKind) {
-        let i = kind_index(kind);
-        ui.horizontal(|ui| {
-            let busy = self.agents.tests[i].as_ref().is_some_and(Job::loading);
-            if ui.add_enabled(!busy, egui::Button::new(format!("{}  Test connection", icon::LIGHTNING))).clicked() {
-                let s = self.agents.settings_draft.clone();
-                let mut job = Job::new();
-                job.start(ctx, move || {
-                    s.validate()?;
-                    llm::test_connection(&s, kind)
-                });
-                self.agents.tests[i] = Some(job);
-            }
-            if let Some(j) = &self.agents.tests[i] {
-                if j.loading() {
-                    ui.spinner();
-                    ui.label(caption("Testing…"));
-                } else if let Some(m) = j.ok() {
-                    ui.add(egui::Label::new(RichText::new(format!("{} {m}", icon::CHECK_CIRCLE)).color(GREEN)).wrap());
-                } else if let Some(e) = j.err() {
-                    ui.add(egui::Label::new(RichText::new(format!("{} {e}", icon::WARNING)).color(RED)).wrap());
-                }
-            }
-        });
-    }
-
-    fn provider_head(ui: &mut Ui, title: &str, sub: &str, color: Color32, default: bool, ic: &str) {
-        ui.horizontal(|ui| {
-            theme::icon_badge(ui, ic, color, 36.0);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.horizontal(|ui| {
-                    ui.label(theme::h2(title));
-                    if default {
-                        pill(ui, None, "Default", ACCENT);
-                    }
-                });
-                ui.add(egui::Label::new(caption(sub)).wrap());
-            });
-        });
-    }
-
-    fn copilot_card(&mut self, ui: &mut Ui, ctx: &egui::Context) {
-        let default = self.agents.settings_draft.default_provider == ProviderKind::Copilot;
-        let mut sign_in = false;
-        let mut save_token = false;
-        let mut remove_token = false;
-        card(ui, |ui| {
-            Self::provider_head(
-                ui,
-                "GitHub Copilot",
-                "Uses the official GitHub Copilot CLI with your Copilot subscription. The app starts it with every Copilot tool switched off (no shell, files, web or MCP) and the prompt on standard input.",
-                ACCENT,
-                default,
-                icon::SPARKLE,
-            );
-            let c = &mut self.agents.settings_draft.copilot;
-            egui::Grid::new("copilot_form").num_columns(2).spacing([18.0, 10.0]).min_col_width(130.0).show(ui, |ui| {
-                ui.label(muted("Install"));
-                ui.horizontal(|ui| {
-                    ui.label(num("winget install GitHub.Copilot"));
-                    ui.label(caption("(or npm install -g @github/copilot)"));
-                });
-                ui.end_row();
-                ui.label(muted("Copilot CLI"));
-                ui.add(egui::TextEdit::singleline(&mut c.cli_path).hint_text("Found automatically (WinGet)").desired_width(420.0));
-                ui.end_row();
-                ui.label(muted("Model"));
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut c.model).desired_width(200.0));
-                    ui.menu_button("Suggestions", |ui| {
-                        for m in llm::COPILOT_MODELS {
-                            if ui.button(m).clicked() {
-                                c.model = m.to_owned();
-                                ui.close();
-                            }
-                        }
-                    });
-                    ui.label(caption("auto lets Copilot choose; your plan decides which models are available"));
-                });
-                ui.end_row();
-                ui.label(muted("Sign-in"));
-                ui.horizontal(|ui| {
-                    if ui.button(format!("{}  Sign in with GitHub", icon::ARROW_SQUARE_OUT)).clicked() {
-                        sign_in = true;
-                    }
-                    ui.label(caption("Opens Copilot's own sign-in (copilot login) in a console window"));
-                });
-                ui.end_row();
-                ui.label(muted("Or a token"));
-                ui.horizontal(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.agents.token_input)
-                            .password(true)
-                            .hint_text("github_pat_…")
-                            .desired_width(260.0),
-                    );
-                    if ui
-                        .add_enabled(!self.agents.token_input.trim().is_empty(), egui::Button::new(format!("{}  Save", icon::KEY)))
-                        .clicked()
-                    {
-                        save_token = true;
-                    }
-                    if ui.add_enabled(self.agents.token_saved, egui::Button::new("Remove")).clicked() {
-                        remove_token = true;
-                    }
-                });
-                ui.end_row();
-                ui.label("");
-                ui.label(caption(if self.agents.token_saved {
-                    "A token is saved in Windows Credential Manager; it is given to the CLI as COPILOT_GITHUB_TOKEN"
-                } else {
-                    "Fine-grained personal access token with the \"Copilot Requests\" permission. Classic ghp_ tokens do not work."
-                }));
-                ui.end_row();
-                ui.label(muted("Safety"));
-                ui.checkbox(&mut c.allow_unsigned, "Allow an unsigned copilot.exe (off: only digitally signed builds are started)");
-                ui.end_row();
-            });
-            self.test_row(ui, ctx, ProviderKind::Copilot);
-        });
-        if sign_in {
-            let c = self.agents.settings_draft.copilot.clone();
-            self.agents.secret_msg = None;
-            self.status = match llm::copilot::sign_in(&c) {
-                Ok(m) | Err(m) => m,
-            };
-        }
-        if save_token {
-            let t = std::mem::take(&mut self.agents.token_input);
-            self.status = match secrets::check_github_token(&t).and_then(|_| secrets::store(secrets::COPILOT_TOKEN, &t)) {
-                Ok(()) => {
-                    self.agents.token_saved = true;
-                    "GitHub token saved in Windows Credential Manager".to_owned()
-                }
-                Err(e) => e,
-            };
-            drop(secrets::Secret::new(t));
-        }
-        if remove_token {
-            self.status = match secrets::delete(secrets::COPILOT_TOKEN) {
-                Ok(()) => {
-                    self.agents.token_saved = false;
-                    "GitHub token removed".to_owned()
-                }
-                Err(e) => e,
-            };
-        }
-    }
-
-    fn ollama_card(&mut self, ui: &mut Ui, ctx: &egui::Context) {
-        let default = self.agents.settings_draft.default_provider == ProviderKind::Ollama;
-        let mut refresh = false;
-        card(ui, |ui| {
-            Self::provider_head(
-                ui,
-                "Ollama (local)",
-                "Runs a model on this PC; nothing leaves it. Install from ollama.com, then for example: ollama pull llama3.2",
-                GREEN,
-                default,
-                icon::CPU,
-            );
-            let o = &mut self.agents.settings_draft.ollama;
-            egui::Grid::new("ollama_form").num_columns(2).spacing([18.0, 10.0]).min_col_width(130.0).show(ui, |ui| {
-                ui.label(muted("Base URL"));
-                ui.add(egui::TextEdit::singleline(&mut o.base_url).desired_width(320.0));
-                ui.end_row();
-                ui.label(muted("Model"));
-                ui.horizontal(|ui| {
-                    let models = self.agents.models.ok().cloned().unwrap_or_default();
-                    egui::ComboBox::from_id_salt("ollama_model").selected_text(o.model.clone()).width(220.0).show_ui(ui, |ui| {
-                        if models.is_empty() {
-                            ui.label(caption("Press Refresh to list installed models"));
-                        }
-                        for m in &models {
-                            ui.selectable_value(&mut o.model, m.clone(), m);
-                        }
-                    });
-                    if ui.button(format!("{}  Refresh", icon::ARROWS_CLOCKWISE)).clicked() {
-                        refresh = true;
-                    }
-                    if self.agents.models.loading() {
-                        ui.spinner();
-                    } else if let Some(e) = self.agents.models.err() {
-                        ui.label(RichText::new(crate::safety::clip_text(e, 80)).color(RED).size(12.0));
-                    } else if let Some(m) = self.agents.models.ok() {
-                        ui.label(caption(format!("{} installed", m.len())));
-                    }
-                });
-                ui.end_row();
-            });
-            self.test_row(ui, ctx, ProviderKind::Ollama);
-        });
-        if refresh {
-            let o = self.agents.settings_draft.ollama.clone();
-            self.agents.models.start(ctx, move || llm::ollama_models(&o));
-        }
-    }
-
-    fn openai_card(&mut self, ui: &mut Ui, ctx: &egui::Context) {
-        let default = self.agents.settings_draft.default_provider == ProviderKind::OpenAi;
-        let mut save_key = false;
-        let mut remove_key = false;
-        card(ui, |ui| {
-            Self::provider_head(ui, "OpenAI-compatible", "OpenAI, Azure OpenAI, Groq, LM Studio or any server with a /chat/completions endpoint. HTTPS is required except on this PC.", TEAL, default, icon::GLOBE_SIMPLE);
-            let o = &mut self.agents.settings_draft.openai;
-            egui::Grid::new("openai_form").num_columns(2).spacing([18.0, 10.0]).min_col_width(130.0).show(ui, |ui| {
-                ui.label(muted("Service"));
-                let before = o.preset;
-                egui::ComboBox::from_id_salt("openai_preset").selected_text(o.preset.label()).width(220.0).show_ui(ui, |ui| {
-                    for p in Preset::ALL {
-                        ui.selectable_value(&mut o.preset, p, p.label());
-                    }
-                });
-                if o.preset != before && o.preset != Preset::Custom {
-                    let (u, m, a) = o.preset.defaults();
-                    o.base_url = u.to_owned();
-                    o.model = m.to_owned();
-                    o.auth = a;
-                }
-                ui.end_row();
-                ui.label(muted("Base URL"));
-                ui.add(egui::TextEdit::singleline(&mut o.base_url).desired_width(420.0));
-                ui.end_row();
-                ui.label(muted(if o.preset == Preset::Azure { "Deployment" } else { "Model" }));
-                ui.add(egui::TextEdit::singleline(&mut o.model).desired_width(260.0));
-                ui.end_row();
-                ui.label(muted("Key sent as"));
-                let al = |a: AuthStyle| match a {
-                    AuthStyle::Bearer => "Authorization: Bearer",
-                    AuthStyle::ApiKeyHeader => "api-key header (Azure keys)",
-                    AuthStyle::None => "No key (local servers)",
-                };
-                egui::ComboBox::from_id_salt("openai_auth").selected_text(al(o.auth)).width(260.0).show_ui(ui, |ui| {
-                    for a in [AuthStyle::Bearer, AuthStyle::ApiKeyHeader, AuthStyle::None] {
-                        ui.selectable_value(&mut o.auth, a, al(a));
-                    }
-                });
-                ui.end_row();
-                ui.label(muted("API key"));
-                ui.horizontal(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.agents.key_input)
-                            .password(true)
-                            .hint_text(if self.agents.key_saved { "saved — type to replace" } else { "paste the key" })
-                            .desired_width(260.0),
-                    );
-                    if ui.add_enabled(!self.agents.key_input.trim().is_empty(), egui::Button::new(format!("{}  Save", icon::KEY))).clicked()
-                    {
-                        save_key = true;
-                    }
-                    if ui.add_enabled(self.agents.key_saved, egui::Button::new("Remove")).clicked() {
-                        remove_key = true;
-                    }
-                });
-                ui.end_row();
-                ui.label("");
-                ui.label(caption(if self.agents.key_saved {
-                    "Saved in Windows Credential Manager (never in a file or log)"
-                } else {
-                    "Kept in Windows Credential Manager, never in a file or log"
-                }));
-                ui.end_row();
-            });
-            if let Err(e) = llm::validate_base_url(&o.base_url) {
-                ui.label(RichText::new(format!("{} {e}", icon::WARNING)).color(AMBER).size(12.5));
-            }
-            self.test_row(ui, ctx, ProviderKind::OpenAi);
-        });
-        if save_key {
-            let k = std::mem::take(&mut self.agents.key_input);
-            self.status = match secrets::store(secrets::OPENAI_KEY, &k) {
-                Ok(()) => {
-                    self.agents.key_saved = true;
-                    "API key saved in Windows Credential Manager".to_owned()
-                }
-                Err(e) => e,
-            };
-            drop(secrets::Secret::new(k));
-        }
-        if remove_key {
-            self.status = match secrets::delete(secrets::OPENAI_KEY) {
-                Ok(()) => {
-                    self.agents.key_saved = false;
-                    "API key removed".to_owned()
-                }
-                Err(e) => e,
-            };
-        }
-    }
-}
-
 #[cfg(not(windows))]
 impl App {
     /// Screenshot driver: puts the Agents pages into the state each picture shows.
@@ -1786,6 +1373,7 @@ impl App {
         a.preview = None;
         a.shown_run = None;
         self.status.clear();
+        a.open = [name == "ai-settings-optional"; 6];
         match name {
             "agents" => {
                 a.selected = Some("high-cpu-investigator".to_owned());

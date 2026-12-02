@@ -3,16 +3,19 @@
 //! shows state and turns clicks into commands.
 
 #![forbid(unsafe_code)]
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use eframe::egui::{self, Align, Layout, RichText, Ui};
+use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
 
 use crate::icons as icon;
 use crate::know_ingest::{self, KnowConfig};
 use crate::knowledge::{Cmd, DocKind, Hit, Knowledge, RunState};
 use crate::llm;
 use crate::manage::Job;
-use crate::theme::{self, caption, card, muted, notice, page_header, pill, primary_button, semi, AMBER, GREEN, MUTED, RED, TEXT, VIOLET};
+use crate::theme::{
+    self, caption, card, ink, muted, notice, page_header, pill, primary_button, semi, ACCENT, AMBER, GREEN, MUTED, RED, TEXT, VIOLET,
+};
 use crate::{App, Tab};
 
 pub struct KnowUi {
@@ -28,6 +31,10 @@ pub struct KnowUi {
     models: Job<Vec<String>>,
     pull: Job<String>,
     pull_started: Option<Instant>,
+    pull_prog: Arc<Mutex<llm::PullProgress>>,
+    adv_open: bool,
+    picker: Job<String>,
+    models_at: Option<Instant>,
     confirm_delete: bool,
     q: String,
     search: Job<Vec<Hit>>,
@@ -50,6 +57,10 @@ impl KnowUi {
             models: Job::new(),
             pull: Job::new(),
             pull_started: None,
+            pull_prog: Arc::default(),
+            adv_open: false,
+            picker: Job::new(),
+            models_at: None,
             confirm_delete: false,
             q: String::new(),
             search: Job::new(),
@@ -121,17 +132,113 @@ fn demo_config() -> KnowConfig {
     KnowConfig { folders: vec![dir.to_string_lossy().into_owned()], ..KnowConfig::default() }
 }
 
-fn state_text(s: &RunState) -> (String, egui::Color32) {
-    match s {
-        RunState::Idle => ("Idle".to_owned(), MUTED),
-        RunState::WaitingIdle => ("Waiting until you are away".to_owned(), AMBER),
-        RunState::Scanning => ("Looking for files".to_owned(), VIOLET),
-        RunState::Indexing => ("Indexing".to_owned(), VIOLET),
-        RunState::Paused => ("Paused".to_owned(), AMBER),
-        RunState::Done => ("Up to date".to_owned(), GREEN),
-        RunState::NeedModel(_) => ("Needs the embedding model".to_owned(), AMBER),
-        RunState::Failed(_) => ("Stopped with a problem".to_owned(), RED),
+use crate::trainer_setup::Tone;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum StepState {
+    Done,
+    Active,
+    Todo,
+}
+
+/// A numbered step card: a coloured number (a check mark when done), a title and the body.
+fn step_card(ui: &mut Ui, n: u32, title: &str, state: StepState, body: impl FnOnce(&mut Ui)) {
+    card(ui, |ui| {
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::hover());
+            let (color, glyph) = match state {
+                StepState::Done => (GREEN, icon::CHECK.to_owned()),
+                StepState::Active => (ACCENT, n.to_string()),
+                StepState::Todo => (MUTED, n.to_string()),
+            };
+            ui.painter().circle_filled(rect.center(), 14.0, color.gamma_multiply(0.22));
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::new(14.0, theme::semibold_family()), color);
+            ui.label(theme::h2(title).color(TEXT));
+            if state == StepState::Done {
+                pill(ui, None, "Done", GREEN);
+            }
+        });
+        body(ui);
+    });
+}
+
+/// 1234567 → "1,234,567".
+fn thousands(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
     }
+    out
+}
+
+struct FlowInput<'a> {
+    loaded: bool,
+    ollama_missing: bool,
+    checking: bool,
+    model_ok: Option<bool>,
+    pulling: bool,
+    folders: usize,
+    include_system: bool,
+    running: bool,
+    state: &'a RunState,
+    files: usize,
+    system: usize,
+    chunks: usize,
+    done: usize,
+    total: usize,
+}
+
+struct Flow {
+    tone: Tone,
+    headline: String,
+    next: String,
+}
+
+/// The one sentence at the top: where the 1-2-3 flow stands and what to do next.
+fn flow_status(i: &FlowInput) -> Flow {
+    let f = |tone, h: String, n: &str| Flow { tone, headline: h, next: n.to_owned() };
+    if let RunState::Failed(e) = i.state {
+        return f(Tone::Bad, format!("Indexing stopped: {e}"), "Fix that, then press “Build the index” again.");
+    }
+    if i.running {
+        let h = match i.state {
+            RunState::Paused => "Indexing is paused.".to_owned(),
+            RunState::WaitingIdle => "Waiting until you are away from the PC, then it starts.".to_owned(),
+            _ if i.total > 0 => format!("Reading your files: {} of {}.", thousands(i.done), thousands(i.total)),
+            _ => "Looking for your files…".to_owned(),
+        };
+        return f(Tone::Info, h, "");
+    }
+    if !i.loaded {
+        return f(Tone::Info, "Loading the saved index…".to_owned(), "");
+    }
+    if i.ollama_missing {
+        return f(Tone::Warn, "Know my PC needs Ollama, and it is not running.".to_owned(), "Step 1: install or start Ollama.");
+    }
+    if i.pulling {
+        return f(Tone::Info, "Downloading the search model…".to_owned(), "");
+    }
+    if i.checking && i.model_ok.is_none() {
+        return f(Tone::Info, "Checking Ollama…".to_owned(), "");
+    }
+    if i.model_ok == Some(false) {
+        return f(Tone::Warn, "The search model is not installed yet.".to_owned(), "Step 1: press “Get the search model”.");
+    }
+    if i.folders == 0 && !i.include_system && i.files == 0 {
+        return f(Tone::Info, "Choose what to search.".to_owned(), "Step 2: pick a folder, or turn on the PC facts.");
+    }
+    if i.files + i.system == 0 {
+        return f(Tone::Info, "Ready to build your index.".to_owned(), "Step 3: press “Build the index”.");
+    }
+    f(
+        Tone::Good,
+        format!("Searched {} files and {} facts about this PC. Chat can now answer from them.", thousands(i.files), thousands(i.system)),
+        if i.chunks > 0 { "Ask Chat a question, or try a search below." } else { "" },
+    )
 }
 
 impl App {
@@ -152,6 +259,19 @@ impl App {
                     None => (false, "the download ended without a result".to_owned()),
                 });
                 k.models.data = None;
+            }
+            // Ollama not reachable: look again every few seconds, so installing or starting it is noticed.
+            if k.models.err().is_some()
+                && !k.models.loading()
+                && k.models_at.is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(4))
+            {
+                k.models.data = None;
+            }
+            if k.models.data.is_none() && !k.models.loading() {
+                k.models_at = Some(Instant::now());
+            }
+            if k.models.err().is_some() {
+                ctx.request_repaint_after(std::time::Duration::from_secs(2));
             }
             let o = ollama.clone();
             k.models.ensure(ctx, move || llm::ollama_models(&o));
@@ -174,33 +294,198 @@ impl App {
         let prog = self.know.know.progress();
         let stats = self.know.know.stats();
         let running = matches!(prog.state, RunState::Scanning | RunState::Indexing | RunState::Paused | RunState::WaitingIdle);
+        let ollama_err = self.know.models.err().map(str::to_owned);
         let model_ok = self.know.models.ok().map(|m| llm::pick_installed(&self.know.draft.model, m).is_some());
+        let pulling = self.know.pull.loading();
+        let step1 = model_ok == Some(true);
+        let step2 = !self.know.draft.folders.is_empty();
+        let model_name = self.know.draft.model.clone();
         let mut index_now = false;
         let mut cmd: Option<Cmd> = None;
         let mut pull = false;
         let mut delete = false;
+        let mut recheck = false;
+        let mut pick = false;
+        let mut remove: Option<usize> = None;
+        let mut add: Option<String> = None;
+        let mut save_now = false;
 
-        // ---- status -----------------------------------------------------------------------
-        card(ui, |ui| {
-            ui.horizontal(|ui| {
-                theme::icon_badge(ui, icon::STACK, VIOLET, 40.0);
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    if self.know.know.loaded() {
-                        ui.label(semi(format!(
-                            "{} passages from {} files and {} system documents",
-                            stats.chunks, stats.files, stats.system
-                        )));
-                    } else {
-                        ui.label(semi("Loading the saved index…"));
+        // ---- one plain sentence about where things stand ------------------------------------
+        let flow = flow_status(&FlowInput {
+            loaded: self.know.know.loaded(),
+            ollama_missing: ollama_err.is_some(),
+            checking: self.know.models.data.is_none(),
+            model_ok,
+            pulling,
+            folders: self.know.draft.folders.len(),
+            include_system: self.know.draft.include_system,
+            running,
+            state: &prog.state,
+            files: stats.files,
+            system: stats.system,
+            chunks: stats.chunks,
+            done: prog.done,
+            total: prog.total,
+        });
+        let tone = match flow.tone {
+            Tone::Good => GREEN,
+            Tone::Info => ACCENT,
+            Tone::Warn => AMBER,
+            Tone::Bad => RED,
+        };
+        notice(ui, tone, |ui| {
+            ui.add(egui::Label::new(RichText::new(&flow.headline).size(15.5).family(theme::semibold_family()).color(TEXT)).wrap());
+            if !flow.next.is_empty() {
+                ui.add(egui::Label::new(RichText::new(format!("Next: {}", flow.next)).size(13.5).color(tone)).wrap());
+            }
+        });
+        if let Some((ok, m)) = &self.know.msg {
+            ui.add(egui::Label::new(RichText::new(m).color(if *ok { GREEN } else { RED })).wrap());
+        }
+
+        // ---- step 1: the search model ----------------------------------------------------------
+        let st1 = if step1 { StepState::Done } else { StepState::Active };
+        step_card(ui, 1, "Get the search model", st1, |ui| {
+            ui.add(egui::Label::new(muted("A small model (about 270 MB) that turns text into numbers so Know my PC can search by meaning. It runs on this PC, through Ollama, and is separate from your chat model.")).wrap());
+            if step1 {
+                ui.label(
+                    RichText::new(format!("{}  Ready: {model_name} is installed in Ollama", icon::CHECK_CIRCLE))
+                        .color(GREEN)
+                        .family(theme::semibold_family()),
+                );
+            } else if let Some(e) = &ollama_err {
+                ui.label(
+                    RichText::new(format!("{}  Ollama is not running on this PC", icon::WARNING))
+                        .color(AMBER)
+                        .family(theme::semibold_family()),
+                );
+                ui.add(egui::Label::new(muted("Ollama is the free program that runs AI models locally. Install it, open it once, and this page notices by itself.")).wrap());
+                ui.horizontal_wrapped(|ui| {
+                    if primary_button(ui, true, format!("{}  Get Ollama (ollama.com)", icon::ARROW_SQUARE_OUT)).clicked() {
+                        self.status = match crate::cmd::open_uri("https://ollama.com/download") {
+                            Ok(()) => "Opened the Ollama download page".to_owned(),
+                            Err(e) => e,
+                        };
                     }
-                    let (t, c) = state_text(&prog.state);
-                    ui.horizontal(|ui| {
-                        pill(ui, None, &t, c);
-                        if let Some(ts) = prog.last_finished {
-                            ui.label(caption(format!("last finished {}", crate::cmd::local_stamp(ts))));
+                    if ui.button(format!("{}  Copy: winget install Ollama.Ollama", icon::COPY)).clicked() {
+                        ctx.copy_text("winget install Ollama.Ollama".to_owned());
+                        self.status = "Copied: winget install Ollama.Ollama — paste it into Terminal".to_owned();
+                    }
+                    if ui.button(format!("{}  Check again", icon::ARROW_CLOCKWISE)).clicked() {
+                        recheck = true;
+                    }
+                });
+                ui.add(egui::Label::new(caption(format!("Checking every few seconds. ({})", crate::safety::clip_text(e, 90)))).wrap());
+            } else if self.know.models.data.is_none() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(muted("Checking Ollama…"));
+                });
+            } else if pulling {
+                let p = self.know.pull_prog.lock().map(|g| g.clone()).unwrap_or_default();
+                let secs = self.know.pull_started.map_or(0, |t| t.elapsed().as_secs());
+                let frac = p.fraction().unwrap_or(0.0);
+                let text = match p.fraction() {
+                    Some(f) => {
+                        format!("Downloading {model_name}: {:.0}% ({} of {} MB)", f * 100.0, p.completed / 1_000_000, p.total / 1_000_000)
+                    }
+                    None => format!("Starting the download… {secs} s"),
+                };
+                ui.add(egui::ProgressBar::new(frac).text(RichText::new(text).color(Color32::WHITE)));
+                ui.label(caption(format!(
+                    "{} · this can take a few minutes; you can leave this page.",
+                    if p.status.is_empty() { "connecting" } else { &p.status }
+                )));
+                ctx.request_repaint_after(std::time::Duration::from_millis(300));
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    if primary_button(ui, true, format!("{}  Get the search model", icon::DOWNLOAD_SIMPLE))
+                        .on_hover_text(
+                            "Asks your local Ollama to download this model (the same as: ollama pull). Nothing else is installed.",
+                        )
+                        .clicked()
+                    {
+                        pull = true;
+                    }
+                    if self.know.msg.as_ref().is_some_and(|m| !m.0) {
+                        ui.label(RichText::new("The last attempt failed; press the button to try again.").color(AMBER));
+                    }
+                });
+            }
+        });
+
+        // ---- step 2: folders ---------------------------------------------------------------------
+        let st2 = if step2 {
+            StepState::Done
+        } else if step1 {
+            StepState::Active
+        } else {
+            StepState::Todo
+        };
+        step_card(ui, 2, "Choose folders", st2, |ui| {
+            ui.add(egui::Label::new(muted("Pick the folders whose documents you want to ask about. Files stay where they are; the index keeps a searchable copy of their text on this PC only.")).wrap());
+            ui.horizontal_wrapped(|ui| {
+                let busy = self.know.picker.loading();
+                if primary_button(ui, !busy, format!("{}  Choose a folder…", icon::FOLDER_OPEN)).clicked() {
+                    pick = true;
+                }
+                if busy {
+                    ui.spinner();
+                }
+                let sug = know_ingest::suggested_folders();
+                for s in sug.iter().filter(|s| !self.know.draft.folders.iter().any(|f| f.eq_ignore_ascii_case(s))) {
+                    let name = s.rsplit(['\\', '/']).next().unwrap_or(s);
+                    if ui.button(format!("{}  {name}", icon::PLUS)).on_hover_text(s).clicked() {
+                        add = Some(s.clone());
+                    }
+                }
+            });
+            if self.know.draft.folders.is_empty() {
+                ui.label(caption("No folders yet. Click “Choose a folder…”, or add Documents or Desktop with one click."));
+            }
+            for (i, f) in self.know.draft.folders.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(icon::FOLDER).color(ACCENT));
+                    let name = f.rsplit(['\\', '/']).next().filter(|n| !n.is_empty()).unwrap_or(f);
+                    ui.label(semi(name).color(TEXT));
+                    ui.add(egui::Label::new(caption(f)).truncate());
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.small_button(format!("{}  Remove", icon::X)).clicked() {
+                            remove = Some(i);
                         }
                     });
+                });
+            }
+        });
+
+        // ---- step 3: build ----------------------------------------------------------------------------
+        let st3 = if matches!(prog.state, RunState::Done) && self.know.know.has_index() {
+            StepState::Done
+        } else if step1 && step2 {
+            StepState::Active
+        } else {
+            StepState::Todo
+        };
+        step_card(ui, 3, "Build the index", st3, |ui| {
+            ui.horizontal(|ui| {
+                theme::icon_badge(ui, icon::STACK, VIOLET, 36.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    if self.know.know.loaded() && (stats.files + stats.system) > 0 {
+                        ui.label(
+                            semi(format!("Searched {} files and {} facts about this PC", thousands(stats.files), thousands(stats.system)))
+                                .color(TEXT),
+                        );
+                        ui.label(caption(format!(
+                            "{} passages in the index. Chat can now answer from them and name the file.",
+                            thousands(stats.chunks)
+                        )));
+                    } else {
+                        ui.label(semi("Nothing indexed yet").color(TEXT));
+                    }
+                    if let Some(ts) = prog.last_finished {
+                        ui.label(caption(format!("last updated {}", crate::cmd::local_stamp(ts))));
+                    }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if running {
@@ -215,8 +500,9 @@ impl App {
                             cmd = Some(Cmd::Pause);
                         }
                     } else {
-                        let ready = !self.know.draft.folders.is_empty() || self.know.draft.include_system;
-                        if primary_button(ui, ready, format!("{}  Index now", icon::ARROW_CLOCKWISE))
+                        let ready = step1 && (step2 || self.know.draft.include_system);
+                        let label = if self.know.know.has_index() { "Update the index" } else { "Build the index" };
+                        if primary_button(ui, ready, format!("{}  {label}", icon::ARROW_CLOCKWISE))
                             .on_hover_text("Reads the chosen folders, then adds new and changed files. Unchanged files are skipped.")
                             .clicked()
                         {
@@ -225,15 +511,35 @@ impl App {
                     }
                 });
             });
+            if !running && !(step1 && (step2 || self.know.draft.include_system)) {
+                ui.label(
+                    RichText::new(if !step1 {
+                        "Finish step 1 first: the search model is needed to build the index."
+                    } else {
+                        "Choose a folder in step 2, or turn on the PC facts below."
+                    })
+                    .size(12.5)
+                    .color(AMBER),
+                );
+            }
             if running {
                 let frac = if prog.total > 0 { prog.done as f32 / prog.total as f32 } else { 0.0 };
-                ui.add(egui::ProgressBar::new(frac).text(format!(
-                    "{} of {} changed files{}",
-                    prog.done,
-                    prog.total,
-                    if prog.current.is_empty() { String::new() } else { format!(" · {}", prog.current) }
-                )));
-                ui.label(caption("The indexer runs at below-normal priority. Pausing keeps what is done so far."));
+                ui.add(
+                    egui::ProgressBar::new(frac).text(
+                        RichText::new(format!(
+                            "{} of {} files{}",
+                            prog.done,
+                            prog.total,
+                            if prog.current.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" · {}", crate::safety::clip_text(&prog.current, 60))
+                            }
+                        ))
+                        .color(Color32::WHITE),
+                    ),
+                );
+                ui.label(caption("Runs at low priority. Pausing keeps what is done so far."));
                 ctx.request_repaint_after(std::time::Duration::from_millis(300));
             }
             if !prog.message.is_empty() {
@@ -242,9 +548,26 @@ impl App {
             if let RunState::Failed(e) = &prog.state {
                 ui.add(egui::Label::new(RichText::new(format!("{}  {e}", icon::WARNING)).color(RED)).wrap());
             }
+            let d = &mut self.know.draft;
+            let mut changed = false;
+            changed |= ui
+                .checkbox(
+                    &mut d.include_system,
+                    ink("Also include facts about this PC (hardware and GPU, installed apps, services, startup items)"),
+                )
+                .changed();
+            changed |= ui
+                .checkbox(
+                    &mut d.auto_rescan,
+                    ink(format!("Keep it up to date automatically (checks for changed files every {} min)", d.rescan_minutes)),
+                )
+                .changed();
+            if changed {
+                save_now = true;
+            }
             if prog.state == RunState::Done || prog.unchanged + prog.chunks_added + prog.removed > 0 {
                 ui.label(caption(format!(
-                    "This run: {} passages added, {} files unchanged, {} removed{}",
+                    "Last run: {} passages added, {} files unchanged, {} removed{}",
                     prog.chunks_added,
                     prog.unchanged,
                     prog.removed,
@@ -257,7 +580,7 @@ impl App {
             }
             if !prog.skipped.is_empty() {
                 let total: usize = prog.skipped.iter().map(|s| s.1).sum();
-                egui::CollapsingHeader::new(RichText::new(format!("{total} items left out, and why")).size(12.5).color(MUTED))
+                egui::CollapsingHeader::new(RichText::new(format!("{total} items left out, and why")).size(13.0).color(TEXT))
                     .id_salt("know_skipped")
                     .show(ui, |ui| {
                         for (why, n) in &prog.skipped {
@@ -267,95 +590,103 @@ impl App {
             }
         });
 
-        // ---- embedding model --------------------------------------------------------------
-        let need_model = matches!(prog.state, RunState::NeedModel(_)) || model_ok == Some(false);
-        if need_model {
-            let model = self.know.draft.model.clone();
-            let pulling = self.know.pull.loading();
-            notice(ui, AMBER, |ui| {
-                ui.label(
-                    RichText::new(format!("{}  The embedding model “{model}” is not installed in Ollama", icon::WARNING))
-                        .color(AMBER)
-                        .family(theme::semibold_family()),
-                );
-                ui.add(egui::Label::new(muted("An embedding model turns text into numbers so the index can search by meaning. It is small (about 270 MB for nomic-embed-text), runs on this PC, and is separate from the chat model. Nothing is indexed until it is installed.")).wrap());
-                ui.horizontal_wrapped(|ui| {
-                    if pulling {
-                        ui.spinner();
-                        let secs = self.know.pull_started.map_or(0, |t| t.elapsed().as_secs());
-                        ui.label(semi(format!("Downloading… {secs} s")));
-                        ui.label(caption("Ollama is downloading it; this can take a few minutes."));
-                    } else {
-                        if primary_button(ui, true, format!("{}  Download {model}", icon::ARROW_SQUARE_OUT))
-                            .on_hover_text(
-                                "Asks your local Ollama to download this model (its own pull request). Nothing else is installed.",
-                            )
-                            .clicked()
-                        {
-                            pull = true;
-                        }
-                        if ui.button(format!("{}  Copy: ollama pull {model}", icon::FILE_TEXT)).clicked() {
-                            ctx.copy_text(format!("ollama pull {model}"));
-                            self.status = format!("Copied: ollama pull {model} — paste it into Terminal");
-                        }
-                    }
-                });
-            });
-            if pulling {
-                ctx.request_repaint_after(std::time::Duration::from_millis(500));
-            }
-        }
-        if let Some((ok, m)) = &self.know.msg {
-            ui.label(RichText::new(m).color(if *ok { GREEN } else { RED }));
-        }
-
-        // ---- folders ----------------------------------------------------------------------
-        let mut remove: Option<usize> = None;
-        let mut add: Option<String> = None;
+        // ---- advanced -----------------------------------------------------------------------------------
+        let mut save = false;
         card(ui, |ui| {
-            ui.label(theme::h2("Folders to index"));
-            ui.add(egui::Label::new(caption("Nothing is read until you add a folder. Files stay where they are; the index keeps a searchable copy of their text on this PC only.")).wrap());
-            if self.know.draft.folders.is_empty() {
-                ui.label(muted("No folders chosen yet."));
+            theme::disclosure(ui, &mut self.know.adv_open, &format!("{}  Advanced", icon::FUNNEL));
+            if !self.know.adv_open {
+                ui.label(caption(
+                    "File types, include and exclude patterns, biggest file, the embedding model name, and typing a folder path.",
+                ));
+                return;
             }
-            for (i, f) in self.know.draft.folders.iter().enumerate() {
+            let d = &mut self.know.draft;
+            egui::Grid::new("know_rules_grid").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
+                ui.label(muted("File types"));
+                ui.add(egui::TextEdit::multiline(&mut self.know.ext_t).desired_rows(2).desired_width(520.0).hint_text("txt, md, docx ..."));
+                ui.end_row();
+                ui.label(muted("Only these"));
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.know.include_t)
+                        .desired_rows(2)
+                        .desired_width(520.0)
+                        .hint_text("optional, one per line: *.md   or   projects/**"),
+                );
+                ui.end_row();
+                ui.label(muted("Also leave out"));
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.know.exclude_t)
+                        .desired_rows(2)
+                        .desired_width(520.0)
+                        .hint_text("optional, one per line: *.log   or   archive/**"),
+                );
+                ui.end_row();
+                ui.label(muted("Biggest file"));
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(icon::FOLDER).color(MUTED));
-                    ui.label(RichText::new(f).monospace());
-                    if ui.small_button(format!("{}  Remove", icon::X)).clicked() {
-                        remove = Some(i);
+                    ui.add(egui::DragValue::new(&mut d.max_mb).range(1..=50).suffix(" MB"));
+                    ui.label(caption("bigger files are skipped"));
+                });
+                ui.end_row();
+                ui.label(muted("When"));
+                ui.vertical(|ui| {
+                    ui.checkbox(&mut d.only_idle, ink("Only while I am away (no keyboard or mouse for 2 minutes)"));
+                    ui.horizontal(|ui| {
+                        ui.label(muted("Look for changed files every"));
+                        ui.add(egui::DragValue::new(&mut d.rescan_minutes).range(5..=1440).suffix(" min"));
+                    });
+                });
+                ui.end_row();
+                ui.label(muted("Embedding model"));
+                ui.add(egui::TextEdit::singleline(&mut d.model).desired_width(240.0));
+                ui.end_row();
+                ui.label(muted("Add a folder by path"));
+                ui.horizontal(|ui| {
+                    let r =
+                        ui.add(egui::TextEdit::singleline(&mut self.know.folder_in).hint_text("a full folder path").desired_width(380.0));
+                    let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if (ui.button(format!("{}  Add", icon::PLUS)).clicked() || enter) && !self.know.folder_in.trim().is_empty() {
+                        add = Some(self.know.folder_in.trim().to_owned());
                     }
                 });
-            }
-            ui.horizontal(|ui| {
-                let r = ui
-                    .add(egui::TextEdit::singleline(&mut self.know.folder_in).hint_text("C:\\Users\\you\\Documents").desired_width(380.0));
-                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if (ui.button(format!("{}  Add folder", icon::PLUS)).clicked() || enter) && !self.know.folder_in.trim().is_empty() {
-                    add = Some(self.know.folder_in.trim().to_owned());
-                }
+                ui.end_row();
             });
-            let sug = know_ingest::suggested_folders();
-            if !sug.is_empty() {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(caption("Suggested:"));
-                    for s in sug.iter().filter(|s| !self.know.draft.folders.iter().any(|f| f.eq_ignore_ascii_case(s))) {
-                        if ui.small_button(s.rsplit(['\\', '/']).next().unwrap_or(s)).on_hover_text(s).clicked() {
-                            add = Some(s.clone());
-                        }
-                    }
-                });
+            ui.add(
+                egui::Label::new(caption(
+                    "Always left out, whatever you choose: .env, *.pem, *.key, *.pfx, id_rsa*, anything named like a password, secret or credential, .ssh, browser profiles, AppData, password databases, node_modules, .git and build folders. Files that contain a private key are skipped, and values after password / token / key / secret are blanked before indexing. This is best effort: do not point it at folders with secrets you cannot afford to leak.",
+                ))
+                .wrap(),
+            );
+            if ui.button("Save advanced settings").clicked() {
+                save = true;
             }
         });
+
+        // ---- apply what was clicked ---------------------------------------------------------------------------
+        if recheck {
+            self.know.models.data = None;
+        }
+        if pick {
+            self.know.picker.start(ctx, || crate::pick::pick_folder("Choose a folder to search").and_then(|p| p.ok_or_else(String::new)));
+        }
+        self.know.picker.poll();
+        if let Some(r) = self.know.picker.data.take() {
+            match r {
+                Ok(p) => add = Some(p),
+                Err(e) if e.is_empty() => {} // cancelled
+                Err(e) => self.know.msg = Some((false, e)),
+            }
+        }
         if let Some(i) = remove {
             self.know.draft.folders.remove(i);
             self.know.msg = None;
+            save_now = true;
         }
         if let Some(f) = add {
             match know_ingest::valid_folder(&f) {
                 Ok(p) => {
                     if !self.know.draft.folders.iter().any(|x| x.eq_ignore_ascii_case(&p)) {
                         self.know.draft.folders.push(p);
+                        save_now = true;
                     }
                     self.know.folder_in.clear();
                     self.know.msg = None;
@@ -363,62 +694,13 @@ impl App {
                 Err(e) => self.know.msg = Some((false, e)),
             }
         }
-
-        // ---- rules ------------------------------------------------------------------------
-        let mut save = false;
-        card(ui, |ui| {
-            egui::CollapsingHeader::new(RichText::new(format!("{}  Rules", icon::FUNNEL)).family(theme::semibold_family()).size(15.0)).id_salt("know_rules").default_open(true).show(ui, |ui| {
-                let d = &mut self.know.draft;
-                egui::Grid::new("know_rules_grid").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
-                    ui.label(muted("File types"));
-                    ui.add(egui::TextEdit::multiline(&mut self.know.ext_t).desired_rows(2).desired_width(520.0).hint_text("txt, md, docx ..."));
-                    ui.end_row();
-                    ui.label(muted("Only these"));
-                    ui.add(egui::TextEdit::multiline(&mut self.know.include_t).desired_rows(2).desired_width(520.0).hint_text("optional, one per line: *.md   or   projects/**"));
-                    ui.end_row();
-                    ui.label(muted("Also leave out"));
-                    ui.add(egui::TextEdit::multiline(&mut self.know.exclude_t).desired_rows(2).desired_width(520.0).hint_text("optional, one per line: *.log   or   archive/**"));
-                    ui.end_row();
-                    ui.label(muted("Biggest file"));
-                    ui.horizontal(|ui| {
-                        ui.add(egui::DragValue::new(&mut d.max_mb).range(1..=50).suffix(" MB"));
-                        ui.label(caption("bigger files are skipped"));
-                    });
-                    ui.end_row();
-                    ui.label(muted("System facts"));
-                    ui.checkbox(&mut d.include_system, "Also index this PC's hardware (incl. GPU), installed software, services and startup items");
-                    ui.end_row();
-                    ui.label(muted("When"));
-                    ui.vertical(|ui| {
-                        ui.checkbox(&mut d.only_idle, "Only while I am away (no keyboard or mouse for 2 minutes)");
-                        ui.horizontal(|ui| {
-                            ui.checkbox(&mut d.auto_rescan, "Look for changed files every");
-                            ui.add_enabled(d.auto_rescan, egui::DragValue::new(&mut d.rescan_minutes).range(5..=1440).suffix(" min"));
-                        });
-                    });
-                    ui.end_row();
-                    ui.label(muted("Embedding model"));
-                    ui.add(egui::TextEdit::singleline(&mut d.model).desired_width(240.0));
-                    ui.end_row();
-                });
-                ui.add(
-                    egui::Label::new(caption(
-                        "Always left out, whatever you choose: .env, *.pem, *.key, *.pfx, id_rsa*, anything named like a password, secret or credential, .ssh, browser profiles, AppData, password databases, node_modules, .git and build folders. Files that contain a private key are skipped, and values after password / token / key / secret are blanked before indexing. This is best effort: do not point it at folders with secrets you cannot afford to leak.",
-                    ))
-                    .wrap(),
-                );
-                if ui.button("Save settings").clicked() {
-                    save = true;
-                }
-            });
-        });
-        if save || index_now {
+        if save || index_now || save_now {
             match self.know.save() {
                 Ok(c) => {
                     if index_now {
                         self.know.know.send(Cmd::Run(c, ollama.clone(), true));
                         self.know.msg = None;
-                    } else {
+                    } else if save {
                         self.know.msg = Some((true, "Saved.".to_owned()));
                     }
                 }
@@ -431,8 +713,10 @@ impl App {
         if pull {
             let m = self.know.draft.model.clone();
             let o = ollama.clone();
+            let prog_shared = Arc::clone(&self.know.pull_prog);
             self.know.pull_started = Some(Instant::now());
-            self.know.pull.start(ctx, move || llm::ollama_pull(&o, &m));
+            self.know.msg = None;
+            self.know.pull.start(ctx, move || llm::ollama_pull_stream(&o, &m, &prog_shared));
         }
 
         // ---- try a search -----------------------------------------------------------------
@@ -616,5 +900,77 @@ impl App {
             }
             _ => true,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input(state: &RunState) -> FlowInput<'_> {
+        FlowInput {
+            loaded: true,
+            ollama_missing: false,
+            checking: false,
+            model_ok: Some(true),
+            pulling: false,
+            folders: 0,
+            include_system: true,
+            running: false,
+            state,
+            files: 0,
+            system: 0,
+            chunks: 0,
+            done: 0,
+            total: 0,
+        }
+    }
+
+    #[test]
+    fn numbers_get_thousands_separators() {
+        assert_eq!(thousands(0), "0");
+        assert_eq!(thousands(999), "999");
+        assert_eq!(thousands(1_234), "1,234");
+        assert_eq!(thousands(1_234_567), "1,234,567");
+    }
+
+    #[test]
+    fn the_status_sentence_walks_through_the_three_steps() {
+        let idle = RunState::Idle;
+        let mut i = input(&idle);
+        i.ollama_missing = true;
+        i.model_ok = None;
+        let f = flow_status(&i);
+        assert_eq!(f.tone, Tone::Warn);
+        assert!(f.headline.contains("Ollama") && f.next.starts_with("Step 1"));
+        let mut i = input(&idle);
+        i.model_ok = Some(false);
+        assert!(flow_status(&i).next.contains("Get the search model"));
+        let mut i = input(&idle);
+        i.include_system = false;
+        assert!(flow_status(&i).next.starts_with("Step 2"));
+        let i = input(&idle);
+        assert!(flow_status(&i).next.starts_with("Step 3"));
+        let mut i = input(&idle);
+        i.files = 1234;
+        i.system = 12;
+        i.chunks = 9000;
+        let f = flow_status(&i);
+        assert_eq!(f.tone, Tone::Good);
+        assert!(f.headline.contains("Searched 1,234 files") && f.headline.contains("Chat can now answer"), "{}", f.headline);
+    }
+
+    #[test]
+    fn running_and_failed_runs_are_plain() {
+        let scanning = RunState::Indexing;
+        let mut i = input(&scanning);
+        i.running = true;
+        i.done = 120;
+        i.total = 560;
+        assert!(flow_status(&i).headline.contains("120 of 560"));
+        let failed = RunState::Failed("the folder was not found".to_owned());
+        let f = flow_status(&input(&failed));
+        assert_eq!(f.tone, Tone::Bad);
+        assert!(f.headline.contains("not found"));
     }
 }

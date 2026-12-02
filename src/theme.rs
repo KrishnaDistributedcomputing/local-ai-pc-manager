@@ -24,8 +24,8 @@ pub const CARD_HOVER: Color32 = Color32::from_rgb(30, 34, 43);
 pub const BORDER: Color32 = Color32::from_rgb(36, 41, 52);
 pub const TRACK: Color32 = Color32::from_rgb(38, 43, 54);
 pub const TEXT: Color32 = Color32::from_rgb(232, 234, 240);
-pub const MUTED: Color32 = Color32::from_rgb(142, 150, 167);
-pub const FAINT: Color32 = Color32::from_rgb(98, 106, 124);
+pub const MUTED: Color32 = Color32::from_rgb(172, 180, 196);
+pub const FAINT: Color32 = Color32::from_rgb(138, 147, 165);
 pub const ACCENT: Color32 = Color32::from_rgb(88, 142, 255);
 pub const TEAL: Color32 = Color32::from_rgb(45, 212, 191);
 pub const GREEN: Color32 = Color32::from_rgb(52, 211, 153);
@@ -105,6 +105,8 @@ pub fn apply_theme(ctx: &egui::Context) {
     v.selection.stroke = Stroke::new(1.0_f32, ACCENT);
     v.hyperlink_color = ACCENT;
     v.override_text_color = Some(TEXT);
+    // Disabled controls stay legible (egui's default 0.5 made labels near-invisible on the dark cards).
+    v.disabled_alpha = 0.8;
     // egui_extras 0.38 tables ignore item_spacing and pad cells with `table.cell_margin` instead;
     // 8 px top/bottom reproduces the 0.31 row pitch (row height + 16).
     v.table.cell_margin = Margin::symmetric(4, 8);
@@ -125,6 +127,14 @@ pub fn apply_theme(ctx: &egui::Context) {
     }
     v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT.gamma_multiply(0.55));
     v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
+    // Widget text (checkbox and radio labels, collapsing headers, buttons) takes its colour from
+    // these strokes, not from override_text_color. egui's defaults are mid-grey, which read as
+    // "disabled" on the dark cards.
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(214, 219, 230));
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(232, 234, 240));
+    v.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, Color32::WHITE);
+    v.widgets.active.fg_stroke = Stroke::new(2.0_f32, Color32::WHITE);
+    v.widgets.open.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(232, 234, 240));
     v.widgets.hovered.expansion = 0.0;
     v.widgets.active.expansion = 0.0;
     ctx.set_visuals(v);
@@ -138,6 +148,8 @@ pub fn apply_theme(ctx: &egui::Context) {
         s.spacing.scroll.bar_width = 8.0;
         s.spacing.scroll.bar_inner_margin = 2.0;
         s.spacing.scroll.bar_outer_margin = 2.0;
+        // No fade-out gradient at the bottom/top edge of scrolling pages: it made the last rows look cut off.
+        s.spacing.scroll.fade = egui::style::ScrollFadeStyle { strength: 0.0, size: 0.0 };
         s.interaction.selectable_labels = false;
         let f = |size: f32| FontId::new(size, FontFamily::Proportional);
         s.text_styles.insert(TextStyle::Heading, FontId::new(24.0, semibold_family()));
@@ -170,6 +182,11 @@ pub fn muted(text: impl Into<String>) -> RichText {
 /// Caption: 12 px muted.
 pub fn caption(text: impl Into<String>) -> RichText {
     RichText::new(text.into()).size(12.0).color(MUTED)
+}
+
+/// Normal body text in the full text colour (for labels that must always be easy to read).
+pub fn ink(text: impl Into<String>) -> RichText {
+    RichText::new(text.into()).color(TEXT)
 }
 
 /// Tabular numbers (PIDs, sizes, rates).
@@ -557,6 +574,32 @@ pub fn loading(ui: &mut Ui, text: &str) {
         ui.horizontal(|ui| {
             ui.spinner();
             ui.label(muted(text));
+        });
+    });
+}
+
+/// A section header that opens and closes its body. Unlike `egui::CollapsingHeader` there is no
+/// animation, so the body is never drawn half-open or clipped, and the label is always full-colour.
+/// Returns true when it was clicked this frame.
+pub fn disclosure(ui: &mut Ui, open: &mut bool, label: &str) -> bool {
+    let arrow = if *open { crate::icons::CARET_DOWN } else { crate::icons::CARET_RIGHT };
+    let r =
+        ui.add(egui::Button::new(RichText::new(format!("{arrow}  {label}")).color(TEXT).family(semibold_family()).size(15.0)).frame(false));
+    let clicked = r.clicked();
+    if clicked {
+        *open = !*open;
+    }
+    clicked
+}
+
+/// One checklist line: a coloured mark, a label and what was found. Wraps instead of clipping.
+pub fn check_row(ui: &mut Ui, mark: &str, color: Color32, label: &str, detail: &str) {
+    ui.horizontal_top(|ui| {
+        ui.add_sized([20.0, 18.0], egui::Label::new(RichText::new(mark).color(color).size(16.0)));
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.label(semi(label).color(TEXT));
+            ui.add(egui::Label::new(RichText::new(detail).size(12.5).color(MUTED)).wrap());
         });
     });
 }

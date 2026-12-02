@@ -1,4 +1,4 @@
-# Security review: Local AI PC Manager (formerly Windows Toolbox) v0.9.2 (pre-publication audit), v0.9.2 (duplicate-app removal, Office launcher), v0.9.1 (adversarial review of Know my PC), v0.9.0 (Know my PC), v0.8.3 (explain, fixes, crash analyzer, camera preview), v0.8.2 (chat, GPU trainer), v0.8.1 (start-up), v0.8.0 (agents) and v0.7.0
+# Security review: Local AI PC Manager (formerly Windows Toolbox) v0.9.3 (one-click trainer, winget, folder picker), v0.9.2 (pre-publication audit), v0.9.2 (duplicate-app removal, Office launcher), v0.9.1 (adversarial review of Know my PC), v0.9.0 (Know my PC), v0.8.3 (explain, fixes, crash analyzer, camera preview), v0.8.2 (chat, GPU trainer), v0.8.1 (start-up), v0.8.0 (agents) and v0.7.0
 
 This review covers the whole code base (22 source files, about 10,400 lines of Rust, plus `build.rs`,
 the manifest, the linker settings and the dependency tree). v0.6.1 was the first full audit; it ended
@@ -57,6 +57,22 @@ third-party code. `cargo clippy -- -D warnings` passes on Linux and on the MSVC 
 is read-only, but enabling Dependabot, secret scanning with push protection and branch protection on the repository is the owner's step
 (see the checklist in the release notes). (3) Self-signed releases do not satisfy SmartScreen and do not prove the publisher. (4) Everything
 under "Residual risks" below.
+
+## v0.9.3: one-click trainer, winget install, folder picker, model pull
+
+New code: `trainer_setup.rs`, `assets/trainer-job/*` (embedded with `include_str!`), `winget.rs`, `pick.rs` (`rfd`, Windows only), `providers_page.rs`.
+
+| Risk | What was done |
+|---|---|
+| The one click becomes a way to run arbitrary code | The command it builds is fixed: `wsl.exe -d <validated distro name> -- python3 <job>/bootstrap.py ...` or `<full path to python.exe> <job>/bootstrap.py ...`. Distro names are validated, no shell is involved, and the existing BLOCKED program list and fingerprint confirmation still apply. The user can read the exact command under **Advanced**. |
+| The job files on disk are swapped for something else | The bundled job is written by the app and its SHA-256 (`--job-id=`) is checked before **every** start; a mismatch holds the trainer instead of running. A user who points Advanced at their own files is outside this check (as before, the fingerprint still binds the command). |
+| An installer runs with elevated rights | It never does. Missing pieces are shown as plain steps and a command to copy. The only thing the app installs by itself is the Copilot CLI, only when the button is pressed, only the fixed id `GitHub.Copilot` (tested), as the current user, non-interactive, hidden window, 20-minute limit. |
+| The training job reaches out or runs model code | `trust_remote_code=False`; the model comes from the Hugging Face cache and the packages from PyPI / the PyTorch index, installed into a virtual environment under the user's profile. This is network access to those hosts on the first run; it is stated in the checklist. The Python job itself has not been run on a real GPU yet. |
+| Model pull | Streams from the local Ollama only (`/api/pull`, loopback, line size capped, no proxy); the model name is fixed. |
+| A saved default provider that cannot answer | `choose_default` moves it to a ready provider (tested); nothing is sent anywhere for that decision. |
+| Folder picker | The Windows common file dialog (`IFileOpenDialog` through `rfd`, folders only). It returns a path the user chose; the existing path rules for Know my PC still apply to it. New dependency footprint: `rfd`, `pollster`, `raw-window-handle`, `windows-sys` 0.60 (`cargo deny` and `cargo audit` are clean apart from the already allowed yanked `pin-project-lite`). |
+
+Not verified on a real Windows PC yet: the WSL and Windows-Python probes, the folder dialog, the winget install, and the Python job on a GPU.
 
 ## v0.9.2: removing duplicate apps, and the Office launcher
 

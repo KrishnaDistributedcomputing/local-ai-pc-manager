@@ -256,21 +256,21 @@ fn demo_sample(tick: u32, busy: bool) -> Vec<GpuSample> {
     let t = tick as f32;
     let wave = (t * 0.7).sin() * 0.5 + 0.5;
     let (util, temp, mem, power) = if busy {
-        (86.0 + wave * 11.0, (62.0 + t.min(14.0) * 0.8 + wave * 2.0).min(78.0), 6350.0 + wave * 120.0, 78.0 + wave * 14.0)
+        (86.0 + wave * 11.0, (62.0 + t.min(14.0) * 0.8 + wave * 2.0).min(78.0), 2350.0 + wave * 60.0, 44.0 + wave * 10.0)
     } else {
         (2.0 + wave * 5.0, 41.0 + wave * 1.5, 920.0, 11.0 + wave * 2.0)
     };
     vec![GpuSample {
         index: 0,
-        name: "NVIDIA GeForce RTX 4060 Laptop GPU".to_owned(),
+        name: "NVIDIA RTX A2000 Laptop GPU".to_owned(),
         driver: "566.36".to_owned(),
         util: Some(util),
         mem_util: Some(if busy { 61.0 } else { 3.0 }),
         temp: Some(temp),
         mem_used_mb: Some(mem),
-        mem_total_mb: Some(8188.0),
+        mem_total_mb: Some(4096.0),
         power_w: Some(power),
-        power_limit_w: Some(100.0),
+        power_limit_w: Some(60.0),
         sm_mhz: Some(if busy { 2130.0 } else { 210.0 }),
         mem_mhz: Some(if busy { 8001.0 } else { 405.0 }),
         fan_pct: None,

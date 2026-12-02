@@ -10,6 +10,7 @@ mod agent_tools;
 mod agents;
 mod agents_page;
 mod ai_learn;
+mod ai_visuals;
 #[cfg(test)]
 mod bench_tests;
 mod browsers;
@@ -42,7 +43,9 @@ mod manage_win;
 mod office;
 mod office_page;
 mod pages;
+mod pick;
 mod procs;
+mod providers_page;
 mod report;
 mod safety;
 #[cfg(not(windows))]
@@ -61,7 +64,9 @@ mod startup;
 mod theme;
 mod trainer;
 mod trainer_page;
+mod trainer_setup;
 mod trainer_sys;
+mod winget;
 #[cfg(windows)]
 mod winreg;
 

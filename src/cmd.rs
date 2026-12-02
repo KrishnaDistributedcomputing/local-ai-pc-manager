@@ -191,6 +191,11 @@ fn decode(bytes: &[u8]) -> String {
         let units: Vec<u16> = bytes[2..].chunks(2).map(|c| u16::from_le_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect();
         return String::from_utf16_lossy(&units);
     }
+    // `wsl.exe` writes UTF-16LE without a BOM: ASCII text with a NUL after every character.
+    if bytes.len() >= 4 && bytes.len().is_multiple_of(2) && bytes[1] == 0 && bytes[3] == 0 && bytes[0] != 0 && bytes[2] != 0 {
+        let units: Vec<u16> = bytes.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        return String::from_utf16_lossy(&units);
+    }
     String::from_utf8_lossy(bytes).into_owned()
 }
 
@@ -558,6 +563,14 @@ mod tests {
         assert_eq!(checked_unix(-5, 1, 1, 0, 0, 0), None);
         assert!(!local_stamp(i64::MAX).is_empty(), "extreme timestamps must not overflow or panic");
         assert!(!local_stamp(i64::MIN).is_empty());
+    }
+
+    #[test]
+    fn decodes_utf16_without_a_bom() {
+        let wsl: Vec<u8> = "Ubuntu\r\nDebian\r\n".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert_eq!(decode(&wsl), "Ubuntu\r\nDebian\r\n");
+        assert_eq!(decode(b"plain text"), "plain text");
+        assert_eq!(decode(b"ab"), "ab");
     }
 
     #[test]

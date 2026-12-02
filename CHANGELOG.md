@@ -5,6 +5,37 @@ as **Local AI PC Manager**; the program file is still `windows-toolbox.exe` and 
 named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
 GitHub releases page.
 
+## v0.9.3 — One-click GPU Trainer, a 1-2-3 Know my PC, seamless AI providers, a visual guide
+
+- **GPU Trainer, one click.** The idle trainer card now starts with **Set up and start (one click)**. It looks at this PC (a WSL2 distro with
+  python3 and CUDA, otherwise a Windows Python), shows a checklist of what it found and what is missing, and for each missing item gives
+  plain steps and a command to copy (it never runs an installer, never elevates). When everything is there it writes a small bundled QLoRA job
+  (Qwen2.5-0.5B, 16 sample examples, batch 1, checkpoints and resume) to `%LocalAppData%\Windows Toolbox\trainer\default-job`, fills in
+  Program / Arguments / Working folder, saves the confirmation fingerprint to Credential Manager, turns on **Run by itself when I am away**
+  and starts (or waits for idle). The first run creates a Python virtual environment as you and installs the requirements. The job files are
+  checked against their SHA-256 before every start. The existing safety stays: Job object, temperature limit, AC power, no elevation, fingerprint.
+  The old manual fields are now under a collapsed **Advanced**.
+- **Honest numbers on the Trainer page.** Video memory free/total and whether the default job fits (a 4 GB card fits only a 0.5B QLoRA job); a one-line
+  status with a single next action; the idle wait reads "Active now; trains after 10 min away"; step, loss, seconds per step and time left come
+  only from the job's own log lines, and the page says so when there are none yet.
+- **Know my PC, in three steps.** 1 Get the search model (one button runs `ollama pull nomic-embed-text` as you, with a progress bar; a missing
+  Ollama is detected and explained), 2 Choose folders (a native folder picker, Documents and Desktop chips, removable list), 3 Build the index
+  (progress, then "Searched 1,234 files; Chat can now answer from them"). File types, include/exclude patterns, size limit and the embedding model are
+  under a collapsed **Advanced**. System facts are on and the 15-minute change check is the default.
+- **AI providers, nothing to save.** A top card says "You're set up: Chat and agents use Ollama · model", with a model picker that shows each
+  model's size and "Recommended for this PC" from your video memory and RAM. Choosing saves at once ("Saved"). A default that cannot answer
+  (for example Copilot with only the VS Code helper) moves to the first provider that is ready, also for existing settings. Copilot and
+  OpenAI-compatible are under **Optional: add another provider** with one action each (Install Copilot CLI through winget as you, then Sign in;
+  endpoint + key stored in Credential Manager, then Test connection). Long paths are under **Details**.
+- **How local AI works, as pictures.** A moving diagram of You → app → Ollama → GPU with this PC's real model and video memory, tokens as colour blocks,
+  next-token bars, a context-window bar (12,288 tokens), a files → pieces → numbers → nearest match → answer picture, and a training loop with the
+  loss going down and what fits on 4 GB. Each section keeps its text under **Read more**.
+- **Readable everywhere.** Text colours of the shared theme were raised (labels, headers, disabled states and checkbox text were too grey), disabled
+  controls say why, and the grey fade at the bottom of scrolling pages (egui's scroll-edge fade) is switched off so the last card is never cut off.
+- Technical: new `rfd` dependency (Windows only, the native folder dialog), `winget.rs` (installs only the fixed package `GitHub.Copilot`),
+  `trainer_setup.rs`, `providers_page.rs`, `ai_visuals.rs`, `assets/trainer-job/`. The Python job and the WSL and winget probes have been unit-tested
+  only for their pure parts; they have not yet run on real hardware.
+
 ## v0.9.2 — Duplicate apps, a Microsoft Office launcher, and a beginner's guide to local AI
 
 - **Duplicate apps** (Manage): finds programs installed more than once (several versions, 32-bit and 64-bit side by side, a Store copy next to a

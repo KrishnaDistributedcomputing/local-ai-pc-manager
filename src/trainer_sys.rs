@@ -298,20 +298,22 @@ mod demo {
             let paused = Arc::new(AtomicBool::new(false));
             let (s2, p2) = (Arc::clone(&stop), Arc::clone(&paused));
             std::thread::spawn(move || {
-                sink("Loading checkpoint ./out/checkpoint-300 … ok (resumed at step 300)".to_owned(), false);
-                sink("trainable params: 41,943,040 || all params: 8,072,204,288 || trainable%: 0.5196".to_owned(), false);
-                let mut step = 300u32;
-                while !s2.load(Ordering::Relaxed) {
+                sink("[wt-setup] starting training".to_owned(), false);
+                sink("[wt-train] gpu: NVIDIA RTX A2000 Laptop GPU, 4.0 GB".to_owned(), false);
+                sink("[wt-train] data: 16 examples from sample-data.jsonl (built-in example)".to_owned(), false);
+                sink("[wt-train] base model loaded in 4-bit (QLoRA)".to_owned(), false);
+                let mut step = 0u32;
+                while !s2.load(Ordering::Relaxed) && step < 200 {
                     std::thread::sleep(Duration::from_millis(900));
                     if p2.load(Ordering::Relaxed) {
                         continue;
                     }
                     step += 1;
-                    let loss = 1.42 - f64::from(step - 300) * 0.0031 + f64::from(step % 7) * 0.004;
+                    let loss = 1.2 + 1.3 * (-f64::from(step) / 45.0).exp() + f64::from(step % 5) * 0.01;
                     sink(
                         format!(
-                            "{{'loss': {loss:.4}, 'grad_norm': 0.61, 'learning_rate': 0.00019, 'epoch': {:.2}}}  step {step}/1200",
-                            f64::from(step) / 400.0
+                            "[wt-train] step={step} total=200 loss={loss:.4} sec_per_step={:.2} vram_gb=2.31",
+                            3.3 + f64::from(step % 4) * 0.1
                         ),
                         false,
                     );

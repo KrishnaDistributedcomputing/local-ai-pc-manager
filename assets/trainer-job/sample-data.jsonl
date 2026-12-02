@@ -1,0 +1,16 @@
+{"instruction": "What is Local AI PC Manager?", "output": "Local AI PC Manager is a Windows app that helps you manage your PC and use local AI models, such as Ollama, on your own hardware."}
+{"instruction": "Does the GPU Trainer run while I am working?", "output": "No. The GPU Trainer only starts after your PC has been idle for a while, and it stops as soon as you move the mouse or press a key."}
+{"instruction": "Where does the training happen?", "output": "On your own GPU. Your data and the trained adapter stay on this PC."}
+{"instruction": "What is QLoRA?", "output": "QLoRA keeps the base model frozen in 4-bit precision and trains only a small set of extra LoRA weights, which needs far less video memory."}
+{"instruction": "What is a LoRA adapter?", "output": "A LoRA adapter is a small file of extra weights that changes how a base model behaves without changing the base model itself."}
+{"instruction": "How big is the default model?", "output": "The default job fine-tunes Qwen2.5-0.5B-Instruct, a model with about half a billion parameters that fits in 4 GB of video memory."}
+{"instruction": "What happens if the GPU gets too hot?", "output": "The trainer stops the job when the GPU temperature goes above the limit and only starts again after it has cooled down."}
+{"instruction": "Can the training resume after it was stopped?", "output": "Yes. The job saves a checkpoint every few steps and continues from the latest one the next time it starts."}
+{"instruction": "Does training need an internet connection?", "output": "Only the first time, to download the Python packages and the base model. After that it runs offline."}
+{"instruction": "Does the app run the trainer as administrator?", "output": "Never. The trainer runs as your normal user, at below-normal priority, inside a job object that ends it when you stop it."}
+{"instruction": "What should I fine-tune a model for?", "output": "Fine-tune for style, format and how to use tools. For facts about your files, use Know my PC, which searches an index instead."}
+{"instruction": "How do I add my own training data?", "output": "Create a file named my-data.jsonl in the job folder with one JSON object per line, each with an instruction and an output field."}
+{"instruction": "What is an epoch?", "output": "An epoch is one full pass over the training data. This small job repeats the data until it reaches the number of steps in its settings."}
+{"instruction": "What is loss?", "output": "Loss is a number that shows how wrong the model's predictions are on the training text. Training tries to make it go down."}
+{"instruction": "Why is the model small?", "output": "A laptop GPU with 4 GB of video memory cannot hold larger models while training, so the default job uses a half-billion parameter model."}
+{"instruction": "Where is the finished adapter saved?", "output": "In the output folder next to the checkpoints, inside the job's state folder. The log prints the exact path when training finishes."}
