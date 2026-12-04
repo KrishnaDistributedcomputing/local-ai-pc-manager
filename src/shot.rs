@@ -53,6 +53,8 @@ const STEPS: &[(Tab, &str)] = &[
     (Tab::Trainer, "trainer-confirm"),
     (Tab::Heal, "self-healing"),
     (Tab::Heal, "self-healing-fixed"),
+    (Tab::Feedback, "feedback"),
+    (Tab::Feedback, "feedback-rating"),
     (Tab::Dashboard, "how-it-works"),
     (Tab::Guide, "guide"),
 ];
@@ -114,6 +116,7 @@ impl App {
                     Tab::Agents | Tab::AgentChat | Tab::AgentSettings => self.agents_shot_setup(name, ctx),
                     Tab::Trainer => self.trainer_shot_setup(name),
                     Tab::Duplicates => self.dupes_shot_setup(name, ctx),
+                    Tab::Feedback => self.feedback_shot_setup(name, ctx),
                     Tab::Heal if name == "self-healing-fixed" => crate::heal_page::demo_all_good(&mut self.heal),
                     Tab::LocalAi if name == "local-ai-training" => self.ai_learn.target = Some(crate::ai_learn::AiSection::Training),
                     _ => {}
@@ -130,7 +133,8 @@ impl App {
             let ready = self.agents_shot_ready(name, ctx)
                 && self.trainer_shot_ready(name)
                 && self.know_shot_ready(name, ctx)
-                && self.software_shot_ready(name, ctx);
+                && self.software_shot_ready(name, ctx)
+                && self.feedback_shot_ready(name);
             let shot = st.captured.lock().ok().and_then(|mut g| g.take());
             if let Some(img) = shot {
                 let rgba: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_array()).collect();

@@ -1,0 +1,14 @@
+flowchart TD
+  Entry["Feedback and issues page,<br/>Report a problem link, or Report this problem on an error box"] --> Form["Form: type, title, description,<br/>steps for bugs, rating for feedback"]
+  Form --> Det{"Include system details?<br/>off by default"}
+  Det -->|Yes| Build["Build from data the app already has:<br/>version, Windows, CPU, RAM, GPU, page, AI provider and model,<br/>last 10 self-healing lines. You can edit it."]
+  Det -->|No| Red
+  Build --> Red["Redactor replaces user name, PC name,<br/>profile paths, e-mail, IPv4 and MAC"]
+  Red --> Prev["Preview shows the exact text"]
+  Prev --> Out{"You choose"}
+  Out -->|Send| Link{"Fits in a 1900-character link?"}
+  Link -->|Yes| Browser["Browser opens github.com/.../issues/new<br/>with title, label and body.<br/>You press Submit there."]
+  Link -->|No| Clip["Full text copied to the clipboard,<br/>link carries the start. You paste it."]
+  Out -->|Copy| Copy[Clipboard]
+  Out -->|Save| File["feedback folder under LocalAppData"]
+  Form -. autosave .-> Draft["feedback-draft.json on this PC"]

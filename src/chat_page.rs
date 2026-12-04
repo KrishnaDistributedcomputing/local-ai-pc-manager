@@ -1483,6 +1483,7 @@ fn chat_bubble(ui: &mut Ui, m: &Msg, settings: &Settings, last_answer: bool, bus
                         }
                     });
                 }
+                crate::feedback::report_button(ui, &m.title, &format!("{}: {}", m.title, m.text));
                 if let Some(t) = &m.tech {
                     egui::CollapsingHeader::new(RichText::new("Technical details").size(12.0).color(theme::MUTED))
                         .id_salt(("chat_tech", m.id))

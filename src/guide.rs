@@ -278,6 +278,18 @@ pub fn for_tab(tab: Tab) -> PageGuide {
             concept: "Self-healing needs limits",
             concept_body: "A fix that runs automatically can also run wrongly, again and again. So every fix here is small, undoable or asks first, is tried a few times at most with a wait in between, and gives up out loud (a line in the timeline) instead of looping. After a crash the app comes back once; after two crashes in 5 minutes it comes back in safe mode with the risky parts switched off.",
         },
+        Tab::Feedback => PageGuide {
+            title: "Feedback & issues",
+            what: "A form to report a bug, suggest an idea, ask a question or give feedback. You read the finished text, then open it as a GitHub issue in your browser, copy it, or save it to a file.",
+            windows: "Nothing special: the page is drawn by the app. Send hands one fixed https address to ShellExecuteW, which opens your default browser. Windows version, CPU and graphics card come from the same read-only inventory as the Inventory page.",
+            flow: "Form fields become one text. The Redactor replaces your Windows user name, PC name, profile paths, e-mail, IP and MAC addresses. The text becomes a percent-encoded github.com/.../issues/new link with the title, a label and the body. If it is too long for a link, the full text is copied to the clipboard and you paste it.",
+            thread: "The UI thread only. Saving the draft is a small file write about a second after you stop typing. The inventory read for system details runs on a worker thread.",
+            refresh: "The system details are built when you tick the box or press Rebuild, and are never rebuilt after you edit them by hand.",
+            admin: "Nothing.",
+            safety: "No network call, no token, no telemetry: the app never contacts GitHub, you submit the issue in your browser. The address is a constant in the source. System details are off until you tick the box and you can edit them first.",
+            concept: "Data minimisation",
+            concept_body: "The safest data is the data never collected. Details are opt-in, shown before anything leaves the app, redacted by a tested function, and only ever leave through a page you submit yourself.",
+        },
         Tab::Guide => PageGuide {
             title: "Guide",
             what: "A map of Windows Toolbox: how the parts fit together, how the app starts and runs, and a shortcut to each page's explanation. A button opens the full online learning page in your browser.",
@@ -517,12 +529,13 @@ impl App {
             ui.add_space(4.0);
             ui.label(muted("Opens that page and its How it works panel."));
             ui.add_space(10.0);
-            let groups: [(&str, &[Tab]); 5] = [
+            let groups: [(&str, &[Tab]); 6] = [
                 ("Monitor", &[Tab::Dashboard, Tab::Processes, Tab::System]),
                 ("Manage", &[Tab::Inventory, Tab::Software, Tab::Duplicates, Tab::Patches, Tab::Services, Tab::Events, Tab::Tasks]),
                 ("Security", &[Tab::Security, Tab::Reports]),
                 ("Automate", &[Tab::Agents, Tab::AgentChat, Tab::Knowledge, Tab::AgentSettings, Tab::Trainer, Tab::Heal, Tab::LocalAi]),
-                ("Tools", &[Tab::Browsers, Tab::Guide]),
+                ("Tools", &[Tab::Browsers]),
+                ("Help", &[Tab::Guide, Tab::Feedback]),
             ];
             let mut jump = None;
             for (label, tabs) in groups {
@@ -626,6 +639,7 @@ fn tab_icon(tab: Tab) -> &'static str {
         Tab::Heal => icon::HEARTBEAT,
         Tab::LocalAi => icon::GRADUATION_CAP,
         Tab::Guide => icon::BOOK_OPEN_TEXT,
+        Tab::Feedback => icon::LIGHTBULB,
     }
 }
 

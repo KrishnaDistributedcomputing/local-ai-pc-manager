@@ -61,6 +61,7 @@ So the window never waits on anything slow; it only reads finished results.
 | `heal_page.rs` | Self-healing page and the timer that runs a round on a background thread |
 | `watchdog.rs` | Helper process (`--watchdog=<pid>`): waits for the app, `decide()` relaunch / safe mode / give up |
 | `usage.rs`, `usage_ui.rs` | Usage history: 10 s samples folded into minute lines (`usage-history/minutes.csv`, 7 days), averages and peaks per range; the cards and charts on the Dashboard and Trainer pages |
+| `feedback.rs`, `feedback_page.rs` | Feedback & issues: the form (`Draft`), the redacted report text, the length-limited GitHub new-issue link, the draft file and saved reports (pure, tested), and the page plus the "Report a problem" request from error boxes. No network code |
 | `*_demo.rs`, `shot.rs` | Linux preview only: synthetic data and the screenshot harness |
 
 ## Startup

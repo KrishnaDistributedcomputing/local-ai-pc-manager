@@ -1,0 +1,10 @@
+# Issue chooser. The app's "Feedback & issues" page opens a plain new issue (title, labels and
+# body in the link), which needs blank issues to stay enabled.
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/security/policy
+    about: Please do not open a public issue for a vulnerability. Follow SECURITY.md instead.
+  - name: How to build and run it
+    url: https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/blob/main/docs/BUILDING.md
+    about: Compile steps, tests and running the Linux preview.

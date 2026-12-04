@@ -1,0 +1,23 @@
+name: Idea or feature request
+description: A feature or change you would like. (The same form as Feedback & issues > Idea in the app.)
+title: "[Idea]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Local AI PC Manager is beta software in active development.** Features may change. Reports on GitHub are public.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to see
+      description: What would you like it to do, and why would it help?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Optional. What you were trying to do, or a similar tool that does it well.
+    validations:
+      required: false

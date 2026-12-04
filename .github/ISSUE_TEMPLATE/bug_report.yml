@@ -1,0 +1,46 @@
+name: Bug report
+description: Something does not work, looks wrong, or crashed. (The same form as Feedback & issues > Bug in the app.)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Local AI PC Manager is beta software in active development.** Bugs are expected, and a report helps.
+        You can fill this in by hand, or open **Feedback & issues** in the app: it fills the same fields and redacts your user name, PC name, profile paths, e-mail, IP and MAC addresses for you.
+        Reports on GitHub are public. Do not paste passwords, keys or private files.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you expect, and what happened instead? Any message you saw?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Optional. The error text from the box that appeared, or what you were doing.
+    validations:
+      required: false
+  - type: textarea
+    id: system-details
+    attributes:
+      label: System details
+      description: |
+        Optional. In the app, tick "Include system details", check the preview, and paste it here.
+        It lists the app version, Windows version and build, CPU, memory, graphics card and video memory, the page you were on, the AI provider and model name, and the last self-healing log lines.
+        Remove anything you do not want to share.
+      render: text
+    validations:
+      required: false

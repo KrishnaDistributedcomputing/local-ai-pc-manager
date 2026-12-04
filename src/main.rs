@@ -24,6 +24,8 @@ mod dupes_page;
 #[cfg(windows)]
 mod dupes_win;
 mod explain;
+mod feedback;
+mod feedback_page;
 #[cfg(test)]
 mod fuzz_tests;
 mod gpu;
@@ -122,6 +124,7 @@ pub enum Tab {
     Heal,
     LocalAi,
     Guide,
+    Feedback,
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -175,6 +178,7 @@ pub struct App {
     know: know_page::KnowUi,
     dupes: dupes_page::DupesUi,
     heal: heal_page::HealUi,
+    feedback: feedback_page::FeedbackUi,
     usage: usage::Store,
     usage_range: usage::Range,
     #[cfg(not(windows))]
@@ -234,6 +238,7 @@ impl App {
             know: timed!("know my pc", know_page::KnowUi::new(ctx)),
             dupes: dupes_page::DupesUi::new(),
             heal: timed!("self-healing", heal_page::HealUi::new()),
+            feedback: timed!("feedback draft", feedback_page::FeedbackUi::new()),
             usage: timed!("usage history", usage::Store::open(cmd::now_unix())),
             usage_range: usage::Range::LastHour,
             #[cfg(not(windows))]
@@ -370,14 +375,18 @@ impl App {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.add(egui::Label::new(theme::semi("Local AI PC Manager").size(13.5)).extend());
-                        ui.label(theme::caption("Your PC, explained by AI"));
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            theme::pill(ui, None, "Beta", AMBER);
+                            ui.label(theme::caption("Explained by AI"));
+                        });
                     });
                 });
                 ui.add_space(16.0);
                 let flagged_tasks = self.mgmt.tasks.ok().map_or(0, |t| t.iter().filter(|t| t.flag.is_some()).count());
                 let agents_badge = self.agents_badge();
                 let heal_badge = self.heal.badge();
-                let groups: [(&str, Vec<NavEntry>); 5] = [
+                let groups: [(&str, Vec<NavEntry>); 6] = [
                     (
                         "MONITOR",
                         vec![
@@ -419,9 +428,16 @@ impl App {
                             (Tab::LocalAi, icon::GRADUATION_CAP, "How local AI works", None),
                         ],
                     ),
-                    ("TOOLS", vec![(Tab::Guide, icon::BOOK_OPEN_TEXT, "Guide", None), (Tab::Browsers, icon::GLOBE_SIMPLE, "Launch", None)]),
+                    ("TOOLS", vec![(Tab::Browsers, icon::GLOBE_SIMPLE, "Launch", None)]),
+                    (
+                        "HELP",
+                        vec![
+                            (Tab::Guide, icon::BOOK_OPEN_TEXT, "Guide", None),
+                            (Tab::Feedback, icon::LIGHTBULB, "Feedback & issues", None),
+                        ],
+                    ),
                 ];
-                let list_h = (ui.available_height() - 64.0).max(120.0);
+                let list_h = (ui.available_height() - 96.0).max(120.0);
                 egui::ScrollArea::vertical().id_salt("nav_scroll").max_height(list_h).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     for (g, (title, items)) in groups.into_iter().enumerate() {
@@ -437,13 +453,31 @@ impl App {
                         }
                     }
                 });
+                let mut report = false;
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                     ui.label(theme::caption(format!("Version {}", env!("CARGO_PKG_VERSION"))));
                     ui.add_space(6.0);
                     let (text, color, ic) =
                         if self.scan.admin { ("Administrator", GREEN, icon::SEAL_CHECK) } else { ("Standard user", MUTED, icon::USER) };
                     theme::pill(ui, Some(ic), text, color);
+                    ui.add_space(4.0);
+                    let r = ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new(format!("{}  Report a problem", icon::LIGHTBULB)).size(12.5).color(MUTED),
+                            )
+                            .frame(false),
+                        )
+                        .on_hover_text("Open Feedback & issues with the page you are on. Nothing is sent until you choose.");
+                    if r.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    report = r.clicked();
                 });
+                if report {
+                    let ctx = ui.ctx().clone();
+                    self.open_feedback(&ctx, None);
+                }
             });
     }
 }
@@ -496,6 +530,7 @@ impl eframe::App for App {
         self.poll_agents();
         self.heal_tick(ctx);
         self.usage_tick(ctx);
+        self.feedback_tick(ctx);
         if theme::take_explain_request(ctx) {
             self.explain_open = true;
         }
@@ -508,6 +543,10 @@ impl eframe::App for App {
         if self.tab != self.prev_tab {
             if self.tab == Tab::Security && !self.scan.running() && self.scan.started.elapsed() > RESCAN_AFTER {
                 self.rescan(ctx);
+            }
+            if self.tab == Tab::Feedback && self.prev_tab != Tab::Feedback {
+                self.feedback.from_page = guide::for_tab(self.prev_tab).title.to_owned();
+                self.feedback_entered(ctx);
             }
             self.prev_tab = self.tab;
         }
@@ -549,6 +588,7 @@ impl eframe::App for App {
                     Tab::Heal => self.heal_ui(ui, ctx),
                     Tab::LocalAi => self.local_ai_ui(ui),
                     Tab::Guide => self.guide_ui(ui),
+                    Tab::Feedback => self.feedback_ui(ui, ctx),
                     _ => {}
                 });
             }

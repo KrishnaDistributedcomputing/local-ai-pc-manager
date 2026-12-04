@@ -10,8 +10,9 @@ action and confirm it.
 > [!WARNING]
 > **This is beta software in active development.** Features may change. Some Windows-only features have been compiled and unit-tested
 > but have **not yet been exercised on a real Windows PC** (see [Testing](#testing)). Expect bugs. Please
-> [report issues on GitHub](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/issues).
-> Do not rely on this app for critical systems. [Back up](#disclaimer) your data before uninstalling programs or cleaning files.
+> [report issues on GitHub](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/issues/new/choose), or use **Feedback & issues**
+> in the app (see [Feedback](#feedback-and-issues)). Do not rely on this app for critical systems. [Back up](#disclaimer) your data before
+> uninstalling programs or cleaning files.
 
 <p align="center">
   <img src="docs/images/hero.png" alt="Local AI PC Manager: dashboard, Chat with your PC, and GPU Trainer" width="1000"><br>
@@ -30,7 +31,7 @@ action and confirm it.
 
 ## Screenshots
 
-All of these are from the Linux design preview (`TOOLBOX_DEMO=1`) of v0.9.5. They are not captures from a real PC.
+All of these are from the Linux design preview (`TOOLBOX_DEMO=1`) of v0.9.6. They are not captures from a real PC.
 
 <table>
 <tr>
@@ -59,11 +60,15 @@ All of these are from the Linux design preview (`TOOLBOX_DEMO=1`) of v0.9.5. The
 </tr>
 <tr>
 <td><img src="docs/screenshots/agent-run.png" alt="Agents page with an approval queue"><br><sub>Agents: proposals wait for your approval</sub></td>
-<td><img src="docs/screenshots/chat-suggested-fixes.png" alt="Chat with suggested fixes and a warning before files leave the PC"><br><sub>Chat: suggestions, and a warning before anything goes to the cloud</sub></td>
+<td><img src="docs/screenshots/chat-suggested-fixes.png" alt="Chat with suggested fixes that wait in the approval queue"><br><sub>Chat: suggested fixes go to the approval queue, never straight to your PC</sub></td>
 </tr>
 <tr>
+<td><img src="docs/images/chat-cloud-guard.png" alt="Chat warning that files would leave the PC for a cloud model"><br><sub>Chat: a warning before any file passage goes to a cloud model</sub></td>
 <td><img src="docs/screenshots/know-chat.png" alt="Answer from your own files with sources"><br><sub>Know my PC: answers cite the file they came from</sub></td>
+</tr>
+<tr>
 <td><img src="docs/screenshots/ai-settings.png" alt="AI providers page"><br><sub>AI providers: local (Ollama) or cloud, labelled</sub></td>
+<td><img src="docs/images/feedback-rating.png" alt="Feedback and issues page with a Feedback report and a 4 of 5 rating"><br><sub>Feedback &amp; issues: type, title, rating, and a preview of exactly what will be sent</sub></td>
 </tr>
 </table>
 
@@ -75,8 +80,8 @@ model reply on the same process. Rust was chosen for that job, not as a slogan.
 - **Memory safety without a garbage collector.** The UI thread stays short; background work (sampler, self-healing, trainer
   supervisor, chat streaming) runs on ordinary threads. The type system prevents data races between them. There is no GC pause
   in the middle of a sample or a streamed token.
-- **One native exe, no runtime to install.** A release build is a single `windows-toolbox.exe`. The signed v0.9.5 build is
-  **22,098,552 bytes (21.1 MB)**. There is no .NET, Python or Node runtime, no bundled Chromium, and no installer. Settings
+- **One native exe, no runtime to install.** A release build is a single `windows-toolbox.exe`. The signed v0.9.6 build is
+  **22,244,472 bytes (21.2 MB)**. There is no .NET, Python or Node runtime, no bundled Chromium, and no installer. Settings
   live under `%AppData%\Windows Toolbox`.
 - **Direct Windows APIs.** Win32, WMI, services, event logs and Credential Manager are called through the typed `windows`
   crate (unsafe is limited to those documented FFI calls). GPU figures come from **`nvidia-smi`**, not from NVML.
@@ -226,6 +231,48 @@ flowchart TD
   ASLR/DEP/System32-only DLL loading. See [SECURITY.md](SECURITY.md) and [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) for the
   threat model and an honest list of remaining risks.
 
+## Feedback and issues
+
+This is beta software, so reports are welcome. The app has a **Feedback & issues** page (sidebar, *Help*), a **Report a problem** link at the
+foot of the sidebar, and a **Report this problem** link on error boxes, the Chat problem box, the safe-mode notice and the crash item in
+Self-healing (these open the form with the message filled in).
+
+- **Type:** Bug, Idea, Question or Feedback. A title and a description; bugs also take *steps to reproduce*; feedback takes an optional 1-5 rating.
+- **Include system details** (off by default, and you can edit the text first): app version, Windows version and build, CPU, RAM, GPU name, VRAM
+  and driver, the page you were on, the AI provider and model name, and the newest 10 self-healing log lines.
+- **Redacted before you see it.** Your Windows user name, PC name, profile paths, e-mail, IPv4 and MAC addresses are replaced (`<user>`, `<pc>`, ...)
+  by the same redactor used before anything goes to a cloud model. It is pattern based, so read the preview: reports on GitHub are public.
+- **Send (opens GitHub)** opens your browser at this repository's new-issue page with the title, label and text filled in. You press *Submit* there
+  (a free GitHub account is needed). If the report is too long for a link (limit 1900 characters), the full text is copied and you paste it.
+  **Copy to clipboard** and **Save to file** (`%LocalAppData%\Windows Toolbox\feedback\`) are the other ways out. Your draft is kept on this PC as you type.
+- **No network call from the app, no token, no telemetry.** The app never talks to GitHub; your browser does.
+- Prefer to write it on GitHub? [Open an issue](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/issues/new/choose): there are
+  forms for a [bug report](.github/ISSUE_TEMPLATE/bug_report.yml), an [idea](.github/ISSUE_TEMPLATE/feature_request.yml), a
+  [question](.github/ISSUE_TEMPLATE/question.yml) and [feedback](.github/ISSUE_TEMPLATE/feedback.yml), with the same fields and labels
+  (`bug`, `enhancement`, `question`, `feedback`). Security problems: follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
+
+<p align="center">
+  <img src="docs/images/feedback.png" alt="Feedback and issues page: a bug report with system details and a redacted preview" width="640"><br>
+  <sub>A bug report with system details. The preview shows the Windows user name as &lt;user&gt; and the PC name as &lt;pc&gt;. Demo data.</sub>
+</p>
+
+```mermaid
+flowchart TD
+  Entry["Feedback and issues page,<br/>Report a problem link, or Report this problem on an error box"] --> Form["Form: type, title, description,<br/>steps for bugs, rating for feedback"]
+  Form --> Det{"Include system details?<br/>off by default"}
+  Det -->|Yes| Build["Build from data the app already has:<br/>version, Windows, CPU, RAM, GPU, page, AI provider and model,<br/>last 10 self-healing lines. You can edit it."]
+  Det -->|No| Red
+  Build --> Red["Redactor replaces user name, PC name,<br/>profile paths, e-mail, IPv4 and MAC"]
+  Red --> Prev["Preview shows the exact text"]
+  Prev --> Out{"You choose"}
+  Out -->|Send| Link{"Fits in a 1900-character link?"}
+  Link -->|Yes| Browser["Browser opens github.com/.../issues/new<br/>with title, label and body.<br/>You press Submit there."]
+  Link -->|No| Clip["Full text copied to the clipboard,<br/>link carries the start. You paste it."]
+  Out -->|Copy| Copy[Clipboard]
+  Out -->|Save| File["feedback folder under LocalAppData"]
+  Form -. autosave .-> Draft["feedback-draft.json on this PC"]
+```
+
 ## Disclaimer
 
 This software is **beta** and is provided **"AS IS", without warranty of any kind**, express or implied, including the warranties
@@ -245,6 +292,8 @@ OpenAI-compatible / GitHub Copilot endpoint you choose.
 - **Back up your data** before uninstalling programs, removing duplicate apps, or allowing temp cleanup. Some of those steps
   cannot be undone.
 
+- **Feedback reports are public** once you submit them on GitHub. The app redacts your user name, PC name, profile paths, e-mail, IP and MAC addresses, but the match is pattern based: read the preview before you submit.
+
 Do not rely on this app for critical systems while it is in beta.
 
 ## Risks
@@ -262,11 +311,12 @@ An honest list of things that can go wrong, and what the app already does about 
 | Local LLM hallucinations | A local model can still invent facts, miss a problem, or suggest a poor fix. | Suggestions are labelled as such. They cannot change anything without your approval. Only allow-listed actions can be proposed. Answers that came from your files never propose actions. You are expected to read the answer before acting. |
 | Self-healing automatic fixes | A check set to **Fix automatically** runs without asking that time (start Ollama, lower a process priority, restore a damaged settings file). | The fix set is a short allow-list, run as you, never elevated. Cooldowns and a try limit stop loops. Services, disk cleanup and index restore default to **Ask me**. GPU temperature and crash only notify. After repeated crashes the watchdog switches automatic fixes to Ask me (safe mode). You can set every check to Off or Ask me. |
 | Self-signed certificate trust | Anyone could sign a different binary with a different self-signed cert. SmartScreen will warn. Installing the test certificate as trusted is a security decision. | The published hashes and the signature let you check that *this* file matches *this* release, if you trust the project's certificate. Prefer your own certificate for a binary you build. Do not run a build whose hash does not match the release notes. |
+| Feedback reports reveal personal data | A bug report can include system details and whatever you type, and a GitHub issue is public. | Details are off by default and editable. A tested redactor replaces your user name, PC name, profile paths, e-mail, IPv4 and MAC addresses in everything shown. The app sends nothing: you review the preview and press Submit on GitHub yourself. Pattern matching can miss a name in an unusual form, so read it first. |
 | Features not yet verified on real hardware | A path that only has unit tests may fail, do nothing, or surprise you the first time it runs on a real PC. | Those features are listed under [Testing](#testing). They are compiled and tested for logic; treat the first run on your PC as a test, not a guarantee. |
 
 ## Testing
 
-**Automated tests.** `cargo test --locked` currently reports **343 passed, 6 ignored** (the ignored tests are benches). The same
+**Automated tests.** `cargo test --locked` currently reports **359 passed, 6 ignored** (the ignored tests are benches). The same
 count is expected with `TOOLBOX_DEMO=1 cargo test --locked` on Linux. The suite covers, among other areas:
 
 - Self-healing (decision engine, cooldowns, operations) and the watchdog
@@ -279,6 +329,7 @@ count is expected with `TOOLBOX_DEMO=1 cargo test --locked` on Linux. The suite 
 - Usage history, reports, `nvidia-smi` parsing, command helpers
 - Parser fuzz tests (event log / task / related text)
 - Office launcher and winget helpers (logic only)
+- Feedback & issues: report text, redaction of user name, PC name, profile paths, e-mail, IP and MAC (in the body, the title and the link), link encoding and the length limit, the draft and saved-report files, and that `.github/ISSUE_TEMPLATE` carries the same labels and title prefixes as the app
 
 **Demo mode.** On Linux, `TOOLBOX_DEMO=1` is a design preview with simulated data and a mock model. CI also runs the test suite
 with that flag. `TOOLBOX_DEMO` is ignored by the Windows build at run time.
@@ -333,6 +384,7 @@ compiled and covered by unit tests, but have **not yet been fully exercised on a
 - Real Ollama streaming and Stop, Start Ollama, and in-app model pull, including Windows connection-error wording
 - Browser icon extraction from installed executables
 - Agents on a real Windows schedule
+- Feedback & issues on Windows: opening the browser, the clipboard, the draft and `feedback` folder locations, and how GitHub treats the prefilled link in a repository with issue templates (blank issues are enabled for this)
 - Media Foundation camera capture (the Silent speak path is a trait with a test double; no visual-speech model is bundled)
 
 Treat those as untested on hardware until you, or a later release note, say otherwise.

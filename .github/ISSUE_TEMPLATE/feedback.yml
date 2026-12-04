@@ -1,0 +1,38 @@
+name: Feedback
+description: What you think of the app, good or bad. (The same form as Feedback & issues > Feedback in the app.)
+title: "[Feedback]: "
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Local AI PC Manager is beta software in active development.** Honest feedback is the most useful kind. Reports on GitHub are public.
+  - type: textarea
+    id: feedback
+    attributes:
+      label: Your feedback
+      description: What works well, and what does not?
+    validations:
+      required: true
+  - type: dropdown
+    id: rating
+    attributes:
+      label: Rating
+      description: Optional. 1 = poor, 5 = great.
+      options:
+        - "No rating"
+        - "1 / 5"
+        - "2 / 5"
+        - "3 / 5"
+        - "4 / 5"
+        - "5 / 5"
+      default: 0
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Optional. Which page or feature you mean.
+    validations:
+      required: false

@@ -1,4 +1,4 @@
-# Security review: Local AI PC Manager (formerly Windows Toolbox) v0.9.5 (AI usability: streaming, one-click setup), v0.9.4 (self-healing, watchdog, usage history), v0.9.3 (one-click trainer, winget, folder picker), v0.9.2 (pre-publication audit), v0.9.2 (duplicate-app removal, Office launcher), v0.9.1 (adversarial review of Know my PC), v0.9.0 (Know my PC), v0.8.3 (explain, fixes, crash analyzer, camera preview), v0.8.2 (chat, GPU trainer), v0.8.1 (start-up), v0.8.0 (agents) and v0.7.0
+# Security review: Local AI PC Manager (formerly Windows Toolbox) v0.9.6 (feedback and issue capture), v0.9.5 (AI usability: streaming, one-click setup), v0.9.4 (self-healing, watchdog, usage history), v0.9.3 (one-click trainer, winget, folder picker), v0.9.2 (pre-publication audit), v0.9.2 (duplicate-app removal, Office launcher), v0.9.1 (adversarial review of Know my PC), v0.9.0 (Know my PC), v0.8.3 (explain, fixes, crash analyzer, camera preview), v0.8.2 (chat, GPU trainer), v0.8.1 (start-up), v0.8.0 (agents) and v0.7.0
 
 This review covers the whole code base (22 source files, about 10,400 lines of Rust, plus `build.rs`,
 the manifest, the linker settings and the dependency tree). v0.6.1 was the first full audit; it ended
@@ -57,6 +57,22 @@ third-party code. `cargo clippy -- -D warnings` passes on Linux and on the MSVC 
 is read-only, but enabling Dependabot, secret scanning with push protection and branch protection on the repository is the owner's step
 (see the checklist in the release notes). (3) Self-signed releases do not satisfy SmartScreen and do not prove the publisher. (4) Everything
 under "Residual risks" below.
+
+## v0.9.6: feedback and issue capture
+
+New code: `feedback.rs` (form data, report text, link, draft and saved-report files; no UI), `feedback_page.rs` (the page and the "Report a problem" glue), `.github/ISSUE_TEMPLATE/*`. No new `unsafe`.
+
+| Question | Answer |
+| --- | --- |
+| Does the app send anything? | No. There is no HTTP client in `feedback.rs` (a test checks the source for `ureq`, sockets and `Command`). *Send* builds one `https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/issues/new?title=…&labels=…&body=…` link (the address is a constant, not typed) and passes it to `cmd::open_uri`, which applies the existing scheme allow-list (`safety::check_open_uri`: http/https only, no user-info, no control characters, at most 2048 characters). The browser, not this app, talks to GitHub, and the person presses *Submit* there. No token or account is stored. |
+| What personal data can be in a report? | Only what the person types and, if they tick *Include system details*, a fixed list: app version, Windows edition/version/build, CPU model, RAM, GPU name/VRAM/driver, the name of the page, the AI provider name and model name (never a URL or key), and the newest 10 self-healing log lines. The box is off by default and editable before anything leaves the app. |
+| Redaction | Every part (title, description, steps, context, details, and the final text) goes through `agents::Redactor`: the Windows user name and PC name (any case), `C:\Users\<name>` paths, e-mail, IPv4 and MAC addresses. Tests build a report containing a user name, PC name, profile paths, an e-mail, an IP and a MAC and check that none of them is in the body, the title or the link. The redaction is pattern based and best effort: a name typed in a different spelling, or a secret in free text, is not found. The preview says so, and reports on GitHub are public. |
+| Link length | The link is limited to 1900 characters. A longer report is cut at a character boundary (never inside a `%XX` or a multi-byte character) with a note, the **full** text is put on the clipboard, and the page says "paste it". |
+| Local files | `feedback-draft.json` in the settings folder (read back only if at most 96 KB, every field clamped, ignored if damaged) and reports in `%LocalAppData%\Windows Toolbox\feedback\` (new files only, `create_new`, file names of digits and letters only). The draft is plain text and may contain what the person typed before redaction; *Clear the form* removes it. The app deletes no saved reports. |
+| Prompt injection / markup | The details block is fenced; a fence inside the text is replaced so it cannot close the block. Text typed by the person is theirs; log lines come from the app's own log. Nothing here is passed to a model or run. |
+| Beta chip | A label in the sidebar header; no behaviour. |
+
+Residual: (a) redaction is best effort, as above. (b) The first real run on Windows is still to come: opening the browser through `ShellExecuteW`, the clipboard, the file locations, and how GitHub treats a prefilled link when the repository has issue templates (blank issues stay enabled in `config.yml`).
 
 ## v0.9.5: AI usability (streaming, one-click setup)
 

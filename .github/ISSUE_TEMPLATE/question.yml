@@ -1,0 +1,23 @@
+name: Question
+description: You are not sure how something works. (The same form as Feedback & issues > Question in the app.)
+title: "[Question]: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please look at the README, docs/FEATURES.md and the in-app Guide first. Reports on GitHub are public.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Optional. The page you were on, or what you already tried.
+    validations:
+      required: false

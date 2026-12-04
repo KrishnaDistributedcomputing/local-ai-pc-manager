@@ -128,6 +128,7 @@ fn error_card(ui: &mut Ui, what: &str, e: &str) {
             ui.label(RichText::new(icon::WARNING).size(16.0).color(AMBER));
             ui.label(RichText::new(format!("{what}: {e}")).color(AMBER));
         });
+        crate::feedback::report_button(ui, what, &format!("{what}: {e}"));
     });
 }
 
@@ -1398,8 +1399,6 @@ impl App {
         }
     }
 
-    /// Loads whatever the report still needs, then writes and opens it (see `poll_mgmt`).
-
     /// Linux preview: open the uninstall confirmation for a screenshot.
     #[cfg(not(windows))]
     pub(crate) fn software_shot_ready(&mut self, name: &str, ctx: &egui::Context) -> bool {
@@ -1440,11 +1439,7 @@ impl App {
         }
     }
 
-    #[cfg(windows)]
-    pub(crate) fn software_shot_ready(&mut self, _name: &str, _ctx: &egui::Context) -> bool {
-        true
-    }
-
+    /// Loads whatever the report still needs, then writes and opens it (see `poll_mgmt`).
     pub(crate) fn start_report_export(&mut self, ctx: &egui::Context) {
         let m = &mut self.mgmt;
         m.inventory.ensure(ctx, imp::load_inventory);

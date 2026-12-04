@@ -5,6 +5,24 @@ as **Local AI PC Manager**; the program file is still `windows-toolbox.exe` and 
 named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
 GitHub releases page.
 
+## v0.9.6 — Feedback and issue capture, and a Beta label
+
+- **Feedback & issues page** (sidebar group *Help*). Choose *Bug / Idea / Question / Feedback*, write a title and description (bugs also get *steps to
+  reproduce*, feedback an optional 1-5 rating) and see the finished report before anything leaves the app. **Include system details** (off by default,
+  editable) adds the app version, Windows version and build, CPU, RAM, GPU and VRAM, the page you were on, the AI provider and model name, and the newest
+  self-healing log lines.
+- **Redacted by the existing Redactor**: your Windows user name, PC name, profile paths, e-mail, IPv4 and MAC addresses are replaced, in every part of the
+  report and in the link. New tests cover this.
+- **Send, Copy, Save.** *Send (opens GitHub)* opens your browser at the repository's new-issue page with title, label and body in the link (limited to
+  1900 characters; a longer report is copied in full and you paste it). *Copy to clipboard* and *Save to file* (`%LocalAppData%\Windows Toolbox\feedback\`)
+  are the other ways out. The draft is saved on this PC as you type. **No network call from the app, no token, no telemetry**: you press Submit on GitHub.
+- **Report a problem** link in the sidebar footer, and a *Report this problem* link on error boxes, the Chat problem box, the safe-mode notice and the crash
+  item in Self-healing, which opens the form with the message filled in as context.
+- **Issue templates** in `.github/ISSUE_TEMPLATE` (bug report, idea, question, feedback, and a chooser) with the same fields, titles and labels.
+- **Beta chip** in the sidebar header. The README says the app is beta software in active development.
+- Tests: counts are in the README's Testing section (new: report text, redaction of user, PC, paths, e-mail, IP and MAC, link encoding and length limit, draft
+  and saved-report files, and a check that the issue templates carry the same labels as the app).
+
 ## v0.9.5 — AI features that are easy to use
 
 - **One place to start.** The sidebar group is now **AI**, with **Chat with your PC** first, then Know my PC, Agents, Self-healing, AI providers

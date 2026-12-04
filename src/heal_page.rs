@@ -222,6 +222,11 @@ impl App {
             notice(ui, AMBER, |ui| {
                 ui.label(semi(format!("{}  Safe mode", icon::WARNING)).color(AMBER));
                 ui.label(ink("Windows Toolbox crashed twice within 5 minutes, so it restarted with the basic renderer. The GPU Trainer, Know my PC re-scans, scheduled agents and automatic fixes are switched off until you close the app and open it again normally."));
+                crate::feedback::report_button(
+                    ui,
+                    "Windows Toolbox crashed twice and restarted in safe mode",
+                    "Crashed twice within 5 minutes; restarted in safe mode (basic renderer). Details are in crash.log in the app's settings folder.",
+                );
             });
         }
 
@@ -329,6 +334,9 @@ impl App {
                             ui.label(caption(it.finding.check.title()));
                         });
                         ui.add(egui::Label::new(muted(&it.finding.detail)).wrap());
+                        if matches!(it.finding.check, Check::Crash) {
+                            crate::feedback::report_button(ui, &it.finding.short, &format!("{}: {}", it.finding.short, it.finding.detail));
+                        }
                         match (&it.plan, &it.state) {
                             (_, ItemState::Running) => {
                                 ui.horizontal(|ui| {
