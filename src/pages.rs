@@ -184,6 +184,7 @@ impl App {
             });
         });
 
+        self.battery_tile(ui);
         self.insight_card(ui);
         crate::usage_ui::usage_section(ui, &self.usage, &mut self.usage_range, &crate::usage::Metric::ALL, "dash_usage");
 

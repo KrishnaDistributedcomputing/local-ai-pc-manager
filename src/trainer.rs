@@ -460,7 +460,14 @@ pub fn decide(cfg: &TrainerConfig, c: &Conditions, run: RunState, mode: Mode, ho
 
 /// The plain-language "why is it waiting" lines for the Trainer page: what the rule looks at, and
 /// the live values next to the limits.
-pub fn waiting_why(cfg: &TrainerConfig, idle_secs: u64, gpu_util: Option<f32>, gpu_temp: Option<f32>) -> Vec<String> {
+pub fn waiting_why(
+    cfg: &TrainerConfig,
+    idle_secs: u64,
+    gpu_util: Option<f32>,
+    gpu_temp: Option<f32>,
+    on_ac: Option<bool>,
+    battery_pct: Option<f32>,
+) -> Vec<String> {
     let need = u64::from(cfg.idle_minutes) * 60;
     let mark = |ok: bool| if ok { "ok" } else { "not yet" };
     let mut v = vec![
@@ -480,7 +487,22 @@ pub fn waiting_why(cfg: &TrainerConfig, idle_secs: u64, gpu_util: Option<f32>, g
         let limit = cfg.max_temp_c as f32 - COOL_MARGIN;
         v.push(format!("GPU is cool enough: {} ({t:.0} °C, it must be under {limit:.0} °C).", mark(t <= limit)));
     }
+    v.push(power_line(cfg, on_ac, battery_pct));
     v
+}
+
+/// The "plugged in" line of the waiting box: the same rule `decide` uses.
+pub fn power_line(cfg: &TrainerConfig, on_ac: Option<bool>, battery_pct: Option<f32>) -> String {
+    let pct = battery_pct.map_or(String::new(), |p| format!(" at {p:.0}%"));
+    match (cfg.ac_only, on_ac) {
+        (true, Some(false)) => {
+            format!("On AC power: not yet (the PC is running on its battery{pct}; it will not start by itself until you plug in).")
+        }
+        (true, Some(true)) => format!("On AC power: ok (plugged in{pct})."),
+        (true, None) => "On AC power: ok (this PC does not report a battery, so it counts as plugged in).".to_owned(),
+        (false, Some(false)) => format!("On AC power: not required (you allowed training on battery; the PC is on its battery{pct})."),
+        (false, _) => "On AC power: not required (you allowed training on battery).".to_owned(),
+    }
 }
 
 pub fn fmt_dur(secs: u64) -> String {
@@ -1109,13 +1131,45 @@ mod tests {
     #[test]
     fn the_waiting_explanation_names_the_rule_and_the_live_values() {
         let c = cfg();
-        let t = waiting_why(&c, 120, Some(55.0), Some(50.0)).join("\n");
+        let t = waiting_why(&c, 120, Some(55.0), Some(50.0), Some(true), Some(80.0)).join("\n");
         assert!(t.contains("does not matter"), "{t}");
         assert!(t.contains("You are away: not yet") && t.contains("2 min 00 s of the 10 min"), "{t}");
         assert!(t.contains("GPU is free: not yet (load 55%, it must be under 40%)"), "{t}");
         assert!(t.contains("cool enough: ok (50 °C"), "{t}");
-        let t = waiting_why(&c, 3600, None, None).join("\n");
+        let t = waiting_why(&c, 3600, None, None, None, None).join("\n");
         assert!(t.contains("You are away: ok") && t.contains("load not readable"), "{t}");
+    }
+
+    #[test]
+    fn the_waiting_box_says_whether_the_pc_is_plugged_in() {
+        let c = cfg();
+        assert!(c.ac_only, "training waits for AC power unless the owner turns that off");
+        let on_ac = waiting_why(&c, 120, None, None, Some(true), Some(80.0)).join("\n");
+        assert!(on_ac.contains("On AC power: ok (plugged in at 80%)"), "{on_ac}");
+        let on_bat = waiting_why(&c, 3600, None, None, Some(false), Some(62.0)).join("\n");
+        assert!(
+            on_bat.contains("On AC power: not yet") && on_bat.contains("battery at 62%") && on_bat.contains("until you plug in"),
+            "{on_bat}"
+        );
+        let desktop = waiting_why(&c, 3600, None, None, None, None).join("\n");
+        assert!(desktop.contains("On AC power: ok") && desktop.contains("does not report a battery"), "{desktop}");
+        let mut allowed = cfg();
+        allowed.ac_only = false;
+        let t = waiting_why(&allowed, 3600, None, None, Some(false), Some(62.0)).join("\n");
+        assert!(t.contains("not required"), "{t}");
+    }
+
+    #[test]
+    fn on_battery_never_starts_by_itself_but_a_manual_start_is_the_owners_call() {
+        let c = cfg();
+        let mut x = cond();
+        x.on_ac = Some(false);
+        assert!(matches!(decide(&c, &x, RunState::None, Mode::Auto, false), Decision::Wait(r) if r.contains("plug in")));
+        assert_eq!(decide(&c, &x, RunState::None, Mode::Manual, false), Decision::Start);
+        // and a run that was started automatically stops when the charger is pulled
+        assert!(matches!(decide(&c, &x, RunState::Running, Mode::Auto, false), Decision::Stop(r) if r.contains("battery")));
+        x.on_ac = Some(true);
+        assert_eq!(decide(&c, &x, RunState::None, Mode::Auto, false), Decision::Start);
     }
 
     #[test]

@@ -5,6 +5,36 @@ as **Local AI PC Manager**; the program file is still `windows-toolbox.exe` and 
 named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
 GitHub releases page.
 
+## v0.9.8 — Battery monitor
+
+Found while checking what a real Windows 11 laptop (Surface Laptop Studio) reports: its battery holds 40.2 Wh when full against 56.3 Wh when new (**health 71%**,
+663 charge cycles), which the app could not show before.
+
+- **New Battery page** (sidebar, group *Monitor*). Charge %, charging / on battery / plugged in, the rate in watts, time left or to full, design and
+  full-charge capacity (Wh and mWh), **health %** and **wear %**, charge cycles, chemistry and maker, battery saver on/off and the power mode, plus a chart
+  of the charge over the last 24 hours or 7 days (a blue strip marks when it was plugged in) and four averages: power drawn on battery, typical runtime on a
+  full charge, charging sessions, and time on battery. Plain-language notes below (for example *Battery health 71% — normal for 663 cycles*;
+  *On battery this PC has used about 7.7 W on average, so a full charge lasts roughly 6.7 h*; *Programs using the most CPU right now: …* labelled as an
+  estimate, because Windows gives no per-program power reading). A PC without a battery shows **No battery detected**, no Dashboard tile and a *not
+  applicable* self-healing row; the check repeats every 10 minutes.
+- **Where the numbers come from.** Read-only WMI classes in `ROOT\WMI` (`BatteryStatus`, `BatteryFullChargedCapacity`, `BatteryCycleCount`,
+  `BatteryStaticData`; the static class is asked for named properties only, because `SELECT *` fails on some PCs), `GetSystemPowerStatus` and two registry
+  values for the power mode. A new battery thread reads every 10 s (3 s while the page or tile is in front), so the window never waits on WMI. Serial
+  numbers are not read.
+- **Usage history now records the battery.** Each minute line gains six optional fields (readings, average %, plugged-in readings, discharging readings,
+  average discharge power, charging readings). Older files and PCs without a battery keep the old 13-field lines; a half-written or out-of-range tail makes
+  the whole line be ignored. Readable both ways: a v0.9.7 file loads in v0.9.8 unchanged. A week on a laptop is about 0.8 MB.
+- **Dashboard battery tile** (only when there is a battery): charge, state, time left, rate, health, cycles and a *Battery details* button.
+- **Self-healing: a Battery check, notify only.** Tells you when the charge is below 15% and the PC is on battery, when health is below 70%, and when the
+  last 10 minutes used at least 15 W and twice the usual power. It never has a fix and cannot be set to fix automatically.
+- **GPU Trainer.** *Why it is waiting* now has an *On AC power* line (plugged in / on battery at N% / not required). The rule itself is unchanged:
+  an automatic start needs AC power while *Only on AC power* is ticked (it is, by default), a run started automatically stops when you unplug, and a
+  manual *Start now* is still your call. Both are now tested.
+- **Optional settings buttons** *Battery saver settings* and *Power mode settings* open Windows' own pages (`ms-settings:batterysaver`,
+  `ms-settings:powersleep`) after a confirm line. The app never changes a power plan, power mode or any other setting; there is no `powercfg` call.
+- Tests: 411 on Linux (370 in v0.9.7), including parsing of the real Surface values, health and wear maths, insights, the no-battery state, the CSV
+  format both ways, and the trainer's AC rule. Preview data for screenshots: `TOOLBOX_DEMO=1` (and `TOOLBOX_BATTERY=none|ac|charging`).
+
 ## v0.9.7 — Quieter app, fewer false alarms, "What is using your PC"
 
 Found by reading the app's own usage history from a real Windows 11 PC (i7-11370H, 8 threads, 32 GB): CPU averaged 60% over 12 recorded hours and sat at 100%

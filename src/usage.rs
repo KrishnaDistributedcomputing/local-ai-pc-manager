@@ -5,7 +5,7 @@
 //! current minute. When a minute ends, its average and peak are appended as one short line to
 //! `%LocalAppData%\Windows Toolbox\usage-history\minutes.csv`. Lines older than 7 days are dropped
 //! when the file is read and about once an hour while running, so the file stays under about
-//! 0.6 MB (10,080 minutes at roughly 55 bytes). Nothing is ever sent anywhere.
+//! 0.6 MB (10,080 minutes at roughly 55 bytes; about 0.8 MB on a laptop, whose minutes carry six more battery numbers). Nothing is ever sent anywhere.
 //!
 //! The history only has minutes in which Windows Toolbox was open; a closed app measures nothing,
 //! so every figure says how many minutes it is based on. A GPU that cannot be read (no NVIDIA
@@ -24,7 +24,7 @@ pub const SAMPLE_EVERY: Duration = Duration::from_secs(10);
 /// Minutes of data needed before an average is shown.
 pub const ENOUGH_MINUTES: usize = 5;
 const MAX_FILE_BYTES: u64 = 4 << 20;
-const HEADER: &str = "# windows-toolbox usage history v1: minute,samples,cpu_avg,cpu_max,ram_avg,ram_max,gpu_n,gpu_avg,gpu_max,vram_n,vram_avg_mb,vram_max_mb,vram_total_mb (percent values in tenths)";
+const HEADER: &str = "# windows-toolbox usage history v2: minute,samples,cpu_avg,cpu_max,ram_avg,ram_max,gpu_n,gpu_avg,gpu_max,vram_n,vram_avg_mb,vram_max_mb,vram_total_mb[,batt_n,batt_pct,ac_n,discharging_n,discharge_dW,charging_n] (percent values in tenths; the 6 battery fields are only on minutes that have a battery reading, so older files and PCs without a battery stay valid)";
 
 /// One reading. Percentages are 0..=100, video memory is in megabytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -34,6 +34,8 @@ pub struct Sample {
     pub gpu: Option<f32>,
     pub vram_mb: Option<f32>,
     pub vram_total_mb: Option<f32>,
+    /// Battery state; None on a PC without a battery.
+    pub batt: Option<crate::battery::Sample>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -76,6 +78,8 @@ pub struct Minute {
     /// Video memory used, in MB.
     pub vram: Agg,
     pub vram_total: u32,
+    /// Battery readings of the minute (`n == 0`: none, e.g. a desktop).
+    pub batt: crate::battery::Agg,
 }
 
 impl Minute {
@@ -122,6 +126,7 @@ pub struct Accum {
     gpu: Sum,
     vram: Sum,
     vram_total: f32,
+    batt: crate::battery::Accum,
 }
 
 fn clean(v: f32, hi: f32) -> f32 {
@@ -146,6 +151,9 @@ impl Accum {
         if let Some(t) = s.vram_total_mb {
             self.vram_total = clean(t, 1.0e6);
         }
+        if let Some(b) = s.batt {
+            self.batt.add(b);
+        }
     }
 
     fn minute(&self) -> Minute {
@@ -157,6 +165,7 @@ impl Accum {
             gpu: self.gpu.done(),
             vram: self.vram.done(),
             vram_total: self.vram_total.round() as u32,
+            batt: self.batt.done(),
         }
     }
 }
@@ -336,6 +345,11 @@ impl History {
         self.minutes.iter().copied().chain((self.cur.n > 0).then(|| self.cur.minute()))
     }
 
+    /// Minutes (finished and in progress) from `from` up to `now`, oldest first.
+    pub fn minutes_since(&self, from: i64, now: i64) -> Vec<Minute> {
+        self.all().filter(|m| m.t + 60 > from && m.t <= now).collect()
+    }
+
     pub fn stats(&self, now: i64, range: Range, offset: i64) -> RangeStats {
         let from = range.start(now, offset);
         let ms: Vec<Minute> = self.all().filter(|m| m.t + 60 > from && m.t <= now).collect();
@@ -426,7 +440,7 @@ fn tenths(v: f32) -> i64 {
 
 pub fn to_line(m: &Minute) -> String {
     format!(
-        "{},{},{},{},{},{},{},{},{},{},{},{},{}",
+        "{},{},{},{},{},{},{},{},{},{},{},{},{}{}",
         m.t,
         m.n,
         tenths(m.cpu.avg),
@@ -439,7 +453,8 @@ pub fn to_line(m: &Minute) -> String {
         m.vram.n,
         m.vram.avg.round() as i64,
         m.vram.max.round() as i64,
-        m.vram_total
+        m.vram_total,
+        crate::battery::csv_tail(&m.batt)
     )
 }
 
@@ -447,7 +462,8 @@ pub fn to_line(m: &Minute) -> String {
 /// cannot put nonsense on the charts.
 pub fn from_line(l: &str) -> Option<Minute> {
     let v: Vec<i64> = l.trim().split(',').map(|x| x.trim().parse::<i64>()).collect::<Result<_, _>>().ok()?;
-    if v.len() != 13 || v[0] < 1_000_000_000 || v[0] > 10_000_000_000 || v[0] % 60 != 0 {
+    // 13 fields (v1, and PCs without a battery) or 13 + 6 battery fields (v2)
+    if (v.len() != 13 && v.len() != 19) || v[0] < 1_000_000_000 || v[0] > 10_000_000_000 || v[0] % 60 != 0 {
         return None;
     }
     let pct = |x: i64| (0..=1000).contains(&x).then_some(x as f32 / 10.0);
@@ -460,7 +476,8 @@ pub fn from_line(l: &str) -> Option<Minute> {
     let (cpu, ram) = (Agg { n: total, avg: pct(v[2])?, max: pct(v[3])? }, Agg { n: total, avg: pct(v[4])?, max: pct(v[5])? });
     let gpu = if gn > 0 { Agg { n: gn, avg: pct(v[7])?, max: pct(v[8])? } } else { Agg::default() };
     let vram = if vn > 0 { Agg { n: vn, avg: mb(v[10])?, max: mb(v[11])? } } else { Agg::default() };
-    Some(Minute { t: v[0], n: total, cpu, ram, gpu, vram, vram_total: u32::try_from(v[12]).ok().filter(|t| *t <= 1_000_000)? })
+    let batt = if v.len() == 19 { crate::battery::from_csv_tail(&v[13..])? } else { crate::battery::Agg::default() };
+    Some(Minute { t: v[0], n: total, cpu, ram, gpu, vram, vram_total: u32::try_from(v[12]).ok().filter(|t| *t <= 1_000_000)?, batt })
 }
 
 /// Reads the file: sane lines only, oldest first, no duplicates, nothing older than 7 days.
@@ -605,6 +622,7 @@ fn demo_minutes(now: i64) -> VecDeque<Minute> {
                 gpu: a(gpu, 15.0, 6),
                 vram: Agg { n: 6, avg: vram, max: vram + 120.0 },
                 vram_total: 4096,
+                batt: crate::battery::demo_agg(t),
             });
         }
         t += 60;

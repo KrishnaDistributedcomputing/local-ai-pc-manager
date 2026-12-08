@@ -34,11 +34,21 @@ pub enum Check {
     Config,
     Index,
     Crash,
+    Battery,
 }
 
 impl Check {
-    pub const ALL: [Check; 8] =
-        [Check::Services, Check::Ollama, Check::Disk, Check::Hog, Check::GpuTemp, Check::Config, Check::Index, Check::Crash];
+    pub const ALL: [Check; 9] = [
+        Check::Services,
+        Check::Ollama,
+        Check::Disk,
+        Check::Hog,
+        Check::GpuTemp,
+        Check::Battery,
+        Check::Config,
+        Check::Index,
+        Check::Crash,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -50,6 +60,7 @@ impl Check {
             Check::Config => "config",
             Check::Index => "index",
             Check::Crash => "crash",
+            Check::Battery => "battery",
         }
     }
 
@@ -67,12 +78,13 @@ impl Check {
             Check::Config => "Settings files",
             Check::Index => "Know my PC index",
             Check::Crash => "This app's own crashes",
+            Check::Battery => "Battery",
         }
     }
 
     /// True when a fix exists that the owner can switch on.
     pub fn has_fix(self) -> bool {
-        !matches!(self, Check::GpuTemp | Check::Crash)
+        !matches!(self, Check::GpuTemp | Check::Crash | Check::Battery)
     }
 
     /// The default mode: only fixes that are clearly safe and undoable run by themselves.
@@ -85,7 +97,7 @@ impl Check {
             // swapping the index is a bigger change.
             Check::Services | Check::Disk | Check::Index => Mode::Ask,
             // Nothing to fix: the page only tells you.
-            Check::GpuTemp | Check::Crash => Mode::Ask,
+            Check::GpuTemp | Check::Crash | Check::Battery => Mode::Ask,
         }
     }
 
@@ -97,7 +109,7 @@ impl Check {
             Check::Hog => Limits { cooldown_secs: 60 * 60, max_tries: 2, window_secs: 6 * 3600 },
             Check::Disk => Limits { cooldown_secs: 24 * 3600, max_tries: 2, window_secs: 48 * 3600 },
             Check::Config | Check::Index => Limits { cooldown_secs: 3600, max_tries: 2, window_secs: 24 * 3600 },
-            Check::GpuTemp | Check::Crash => Limits { cooldown_secs: 3600, max_tries: 1, window_secs: 3600 },
+            Check::GpuTemp | Check::Crash | Check::Battery => Limits { cooldown_secs: 3600, max_tries: 1, window_secs: 3600 },
         }
     }
 }
@@ -503,6 +515,53 @@ pub fn eval_gpu(temp: Option<f32>, limit_c: u32, trainer_running: bool) -> Optio
     })
 }
 
+/// Battery checks. Notify only: nothing here ever changes a setting, so there is no fix.
+pub fn eval_battery(o: &crate::battery::Obs) -> Vec<Finding> {
+    use crate::battery::{abnormal_drain, HEALTH_WARN_PCT, LOW_PCT};
+    let mut out = Vec::new();
+    if o.discharging && o.percent < LOW_PCT {
+        out.push(Finding {
+            check: Check::Battery,
+            key: "battery_low".to_owned(),
+            sev: Sev::Bad,
+            short: format!("Battery at {:.0}%", o.percent),
+            detail: format!("The battery is at {:.0}% and the PC is running on it. Plug in soon so unsaved work is not lost.", o.percent),
+            fix: None,
+        });
+    }
+    if let Some(h) = o.health_pct.filter(|h| *h < HEALTH_WARN_PCT) {
+        out.push(Finding {
+            check: Check::Battery,
+            key: "battery_health".to_owned(),
+            sev: Sev::Warn,
+            short: format!("Battery health {h:.0}%"),
+            detail: format!(
+                "The battery holds {h:.0}% of what it held when new{}. Runtime is clearly shorter now; a replacement is worth considering. Nothing is changed automatically.",
+                o.cycles.map_or(String::new(), |c| format!(" after {c} charge cycles"))
+            ),
+            fix: None,
+        });
+    }
+    if o.discharging && abnormal_drain(o.recent_w, o.typical_w) {
+        let w = o.recent_w.unwrap_or(0.0);
+        let usual = o.typical_w.map_or(String::new(), |t| format!(" (usual: {t:.0} W)"));
+        let clue = o.top_cpu.as_ref().map_or(String::new(), |(n, c)| {
+            format!(" The program using the most CPU is {n} at {c:.0}%; that is a clue, not a power reading.")
+        });
+        out.push(Finding {
+            check: Check::Battery,
+            key: "battery_drain".to_owned(),
+            sev: Sev::Warn,
+            short: format!("Battery draining fast ({w:.0} W)"),
+            detail: format!(
+                "Over the last 10 minutes on battery the PC used about {w:.0} W{usual}.{clue} Nothing is changed automatically."
+            ),
+            fix: None,
+        });
+    }
+    out
+}
+
 /// What a settings file looks like to the checker.
 #[derive(Clone, PartialEq, Debug)]
 pub struct FileObs {
@@ -833,6 +892,8 @@ pub struct Observation {
     pub gpu_temp: Option<f32>,
     pub gpu_limit: u32,
     pub trainer_running: bool,
+    /// None: no battery in this PC, or the check is off.
+    pub battery: Option<crate::battery::Obs>,
     pub files: Option<Vec<FileObs>>,
     pub index: Option<IndexObs>,
     pub crash: Option<CrashObs>,
@@ -1056,6 +1117,25 @@ impl Engine {
         } else {
             self.status.insert(Check::GpuTemp, CheckStatus::NotApplicable("no NVIDIA GPU reading".to_owned()));
             evaluated.insert(Check::GpuTemp);
+        }
+
+        // battery (notify only)
+        if !on(Check::Battery) {
+            self.status.insert(Check::Battery, CheckStatus::Off);
+        } else if let Some(b) = &obs.battery {
+            let f = eval_battery(b);
+            let txt = format!(
+                "{:.0}%{}{}",
+                b.percent,
+                if b.discharging { " on battery" } else { ", plugged in" },
+                b.health_pct.map_or(String::new(), |h| format!(", health {h:.0}%"))
+            );
+            self.status.insert(Check::Battery, if f.is_empty() { CheckStatus::Ok(txt) } else { CheckStatus::Problem(txt) });
+            evaluated.insert(Check::Battery);
+            found.extend(f);
+        } else {
+            self.status.insert(Check::Battery, CheckStatus::NotApplicable("no battery in this PC".to_owned()));
+            evaluated.insert(Check::Battery);
         }
 
         // settings files

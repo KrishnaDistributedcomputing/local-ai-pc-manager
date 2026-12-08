@@ -587,3 +587,87 @@ fn reading_settings_files_classifies_them() {
 fn explain_text_is_one_line_per_item() {
     assert_eq!(one_line("a\nb\t c\u{0007}d"), "a b c d");
 }
+
+// ---- battery (v0.9.8): notify only
+
+fn batt(percent: f32, discharging: bool) -> crate::battery::Obs {
+    crate::battery::Obs { percent, discharging, health_pct: Some(85.0), cycles: Some(200), recent_w: None, typical_w: None, top_cpu: None }
+}
+
+#[test]
+fn battery_low_only_when_discharging_below_15() {
+    assert!(eval_battery(&batt(14.0, true)).iter().any(|f| f.key == "battery_low" && f.sev == Sev::Bad));
+    assert!(eval_battery(&batt(15.0, true)).is_empty(), "15% is not below 15%");
+    assert!(eval_battery(&batt(5.0, false)).is_empty(), "plugged in: nothing to report");
+    assert!(eval_battery(&batt(60.0, true)).is_empty());
+}
+
+#[test]
+fn battery_health_below_70_is_reported_once_and_71_is_not() {
+    let mut o = batt(80.0, false);
+    o.health_pct = Some(71.3);
+    assert!(eval_battery(&o).is_empty());
+    o.health_pct = Some(69.0);
+    o.cycles = Some(663);
+    let f = eval_battery(&o);
+    assert_eq!(f.len(), 1);
+    assert_eq!(f[0].key, "battery_health");
+    assert!(f[0].detail.contains("663 charge cycles") && f[0].detail.contains("Nothing is changed"));
+    o.health_pct = None;
+    assert!(eval_battery(&o).is_empty(), "unknown health is not a problem");
+}
+
+#[test]
+fn battery_abnormal_drain_names_a_clue_but_calls_it_one() {
+    let mut o = batt(70.0, true);
+    o.recent_w = Some(28.0);
+    o.typical_w = Some(8.0);
+    o.top_cpu = Some(("chrome.exe".into(), 60.0));
+    let f = eval_battery(&o);
+    assert_eq!(f.len(), 1);
+    assert_eq!(f[0].key, "battery_drain");
+    assert!(f[0].detail.contains("chrome.exe") && f[0].detail.contains("not a power reading"), "{}", f[0].detail);
+    o.discharging = false;
+    assert!(eval_battery(&o).is_empty());
+}
+
+#[test]
+fn battery_findings_never_carry_a_fix_and_the_check_has_none() {
+    let mut o = batt(10.0, true);
+    o.health_pct = Some(50.0);
+    o.recent_w = Some(40.0);
+    o.typical_w = Some(8.0);
+    let f = eval_battery(&o);
+    assert_eq!(f.len(), 3);
+    assert!(f.iter().all(|x| x.fix.is_none()));
+    assert!(!Check::Battery.has_fix());
+    assert_eq!(Check::from_id("battery"), Some(Check::Battery));
+    assert_eq!(Check::Battery.default_mode(), Mode::Ask);
+}
+
+#[test]
+fn even_in_automatic_mode_the_battery_check_issues_no_orders() {
+    let mut e = engine();
+    e.settings.set_mode(Check::Battery, Mode::Auto);
+    let mut o = batt(9.0, true);
+    o.health_pct = Some(40.0);
+    let obs = Observation { battery: Some(o), system_drive: "C:".into(), gpu_limit: 83, ..Observation::default() };
+    e.step(&obs, NOW);
+    let (orders, _) = e.step(&obs, NOW + 300);
+    assert!(orders.is_empty(), "notify only: no order may be issued");
+    assert!(e.items.iter().any(|i| i.finding.check == Check::Battery));
+    assert!(matches!(e.status.get(&Check::Battery), Some(CheckStatus::Problem(t)) if t.contains("9%")));
+    // plugged in again: the low-battery item goes away
+    let ok = Observation { battery: Some(batt(9.0, false)), system_drive: "C:".into(), gpu_limit: 83, ..Observation::default() };
+    e.step(&ok, NOW + 600);
+    assert!(!e.items.iter().any(|i| i.finding.key == "battery_low"));
+}
+
+#[test]
+fn a_desktop_has_nothing_to_check() {
+    let mut e = engine();
+    let obs = Observation { battery: None, system_drive: "C:".into(), gpu_limit: 83, ..Observation::default() };
+    e.step(&obs, NOW);
+    assert!(matches!(e.status.get(&Check::Battery), Some(CheckStatus::NotApplicable(_))));
+    assert!(e.items.is_empty());
+}

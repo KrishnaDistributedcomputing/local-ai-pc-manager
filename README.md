@@ -23,7 +23,7 @@ action and confirm it.
 
 | Area | Pages |
 | --- | --- |
-| **Monitor** | Dashboard, Processes (priority, end), System Monitor (live charts) |
+| **Monitor** | Dashboard, Processes (priority, end), System Monitor (live charts), **Battery** (charge, health, wear, cycles, rate, time left, 24 h / 7 day chart) |
 | **Manage this PC** | Inventory, Software, **Duplicate apps** (safe removal), Patches, Services, Event Logs, Scheduled Tasks |
 | **Security** | Read-only security score (Defender, firewall, updates, start-up items), Reports you can keep or print |
 | **Automate (AI)** | **Agents** (scheduled checks with a model's summary, actions wait for your approval), **Chat with your PC**, **Know my PC** (private index of folders you choose), **AI providers**, **GPU Trainer**, **How local AI works**, **Self-healing** |
@@ -31,7 +31,7 @@ action and confirm it.
 
 ## Screenshots
 
-All of these are from the Linux design preview (`TOOLBOX_DEMO=1`) of v0.9.7. They are not captures from a real PC.
+All of these are from the Linux design preview (`TOOLBOX_DEMO=1`) of v0.9.8. They are not captures from a real PC.
 
 <table>
 <tr>
@@ -53,6 +53,10 @@ All of these are from the Linux design preview (`TOOLBOX_DEMO=1`) of v0.9.7. The
 <tr>
 <td><img src="docs/images/know-my-pc.png" alt="Know my PC folder picker and index"><br><sub>Know my PC: folders you choose, indexed privately on this PC</sub></td>
 <td><img src="docs/images/self-healing.png" alt="Self-healing status, timeline and per-check modes"><br><sub>Self-healing: what it watches, what it fixed, and what needs your OK</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/battery.png" alt="Battery page: 62% on battery, health 71%, 663 cycles, a 24 hour charge chart and plain-language notes"><br><sub>Battery: charge, health and wear, cycles, watts, time left, a 24 h / 7 day chart and plain-language notes</sub></td>
+<td><img src="docs/images/dashboard-battery-tile.png" alt="Dashboard with a slim battery tile under the gauges"><br><sub>Dashboard: a battery tile appears only on a PC that has a battery</sub></td>
 </tr>
 <tr>
 <td><img src="docs/screenshots/processes.png" alt="Processes page"><br><sub>Processes</sub></td>
@@ -80,8 +84,8 @@ model reply on the same process. Rust was chosen for that job, not as a slogan.
 - **Memory safety without a garbage collector.** The UI thread stays short; background work (sampler, self-healing, trainer
   supervisor, chat streaming) runs on ordinary threads. The type system prevents data races between them. There is no GC pause
   in the middle of a sample or a streamed token.
-- **One native exe, no runtime to install.** A release build is a single `windows-toolbox.exe`. The signed v0.9.7 build is
-  **22,293,632 bytes (21.3 MB)**. There is no .NET, Python or Node runtime, no bundled Chromium, and no installer. Settings
+- **One native exe, no runtime to install.** A release build is a single `windows-toolbox.exe`. The signed v0.9.8 build is
+  **22,475,896 bytes (21.4 MB)**. There is no .NET, Python or Node runtime, no bundled Chromium, and no installer. Settings
   live under `%AppData%\Windows Toolbox`.
 - **Direct Windows APIs.** Win32, WMI, services, event logs and Credential Manager are called through the typed `windows`
   crate (unsafe is limited to those documented FFI calls). GPU figures come from **`nvidia-smi`**, not from NVML.
@@ -321,14 +325,14 @@ An honest list of things that can go wrong, and what the app already does about 
 | Large model downloads and disk use | `llama3.2:3b` is about 2 GB; other models and a Know my PC index can use more. A full disk can freeze the PC. | Downloads are opt-in (one-click pull or your own `ollama pull`). The size is shown before a llama3.2:3b download. The index lives under `%LocalAppData%\Windows Toolbox\index`. Self-healing can warn about free space on the system drive. |
 | Cloud providers send data off this PC | If you choose GitHub Copilot or an OpenAI-compatible endpoint, prompts and (if allowed) file passages leave the PC. | Ollama on localhost is the default for a fresh install. Cloud options are labelled. If **Use my files** is on and the model is not local, the app stops and asks before any passage leaves this PC (a per-session allow). API keys go in Credential Manager, not in files. |
 | Local LLM hallucinations | A local model can still invent facts, miss a problem, or suggest a poor fix. | Suggestions are labelled as such. They cannot change anything without your approval. Only allow-listed actions can be proposed. Answers that came from your files never propose actions. You are expected to read the answer before acting. |
-| Self-healing automatic fixes | A check set to **Fix automatically** runs without asking that time (start Ollama, lower a process priority, restore a damaged settings file). | The fix set is a short allow-list, run as you, never elevated. Cooldowns and a try limit stop loops. Services, disk cleanup and index restore default to **Ask me**. GPU temperature and crash only notify. After repeated crashes the watchdog switches automatic fixes to Ask me (safe mode). You can set every check to Off or Ask me. |
+| Self-healing automatic fixes | A check set to **Fix automatically** runs without asking that time (start Ollama, lower a process priority, restore a damaged settings file). | The fix set is a short allow-list, run as you, never elevated. Cooldowns and a try limit stop loops. Services, disk cleanup and index restore default to **Ask me**. GPU temperature, battery and crash only notify. After repeated crashes the watchdog switches automatic fixes to Ask me (safe mode). You can set every check to Off or Ask me. |
 | Self-signed certificate trust | Anyone could sign a different binary with a different self-signed cert. SmartScreen will warn. Installing the test certificate as trusted is a security decision. | The published hashes and the signature let you check that *this* file matches *this* release, if you trust the project's certificate. Prefer your own certificate for a binary you build. Do not run a build whose hash does not match the release notes. |
 | Feedback reports reveal personal data | A bug report can include system details and whatever you type, and a GitHub issue is public. | Details are off by default and editable. A tested redactor replaces your user name, PC name, profile paths, e-mail, IPv4 and MAC addresses in everything shown. The app sends nothing: you review the preview and press Submit on GitHub yourself. Pattern matching can miss a name in an unusual form, so read it first. |
 | Features not yet verified on real hardware | A path that only has unit tests may fail, do nothing, or surprise you the first time it runs on a real PC. | Those features are listed under [Testing](#testing). They are compiled and tested for logic; treat the first run on your PC as a test, not a guarantee. |
 
 ## Testing
 
-**Automated tests.** `cargo test --locked` currently reports **370 passed, 6 ignored** on Linux (the ignored tests are benches; the Windows CI job reports 366 because four tests that need Unix-style paths run on Linux only). The same
+**Automated tests.** `cargo test --locked` currently reports **411 passed, 6 ignored** on Linux (the ignored tests are benches; the Windows CI job reports 407 because four tests that need Unix-style paths run on Linux only). The same
 count is expected with `TOOLBOX_DEMO=1 cargo test --locked` on Linux. The suite covers, among other areas:
 
 - Self-healing (decision engine, cooldowns, operations) and the watchdog
@@ -387,6 +391,7 @@ On Windows, `cargo test --locked` after `cargo build --release --locked` is the 
 compiled and covered by unit tests, but have **not yet been fully exercised on a real Windows PC**:
 
 - Duplicate-app removal
+- Battery monitor: the Dashboard tile and the history were seen with real values on one Surface Laptop Studio (plugged in); the Battery page on that PC, rates and time left while discharging, battery saver on, and power modes other than Balanced have not been observed yet
 - Update pacing with the window in focus (the idle, unfocused case was measured: 2-4% of one core), the trigger and delayed service checks on other Windows versions, and the trainer's GPU-free rule with a real second GPU user
 - Microsoft Office launcher
 - One-click GPU Trainer setup, the bundled training job, and WSL/Python/CUDA probes against a live machine

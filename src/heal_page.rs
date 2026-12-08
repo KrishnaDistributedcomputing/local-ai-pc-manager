@@ -182,6 +182,7 @@ impl App {
             gpu_temp: self.trainer.gpu.snapshot().max_temp(),
             gpu_limit: view.config.max_temp_c,
             trainer_running: view.phase == crate::trainer::Phase::Running,
+            battery: self.battery_obs(),
             crash: self.heal.crash.clone(),
             safe_mode: self.heal.safe,
             know: Some(self.know.know.clone()),
@@ -626,6 +627,7 @@ fn check_blurb(c: Check) -> &'static str {
         Check::GpuTemp => "The GPU is hotter than the limit you set for the GPU Trainer. This only tells you; the Trainer stops itself above that limit.",
         Check::Config => "A settings file cannot be read. Fix: put the last good backup back. The damaged file is kept next to it.",
         Check::Index => "The Know my PC index cannot be read. Fix: put back the last good copy (made at most once a day). The damaged one is kept.",
+        Check::Battery => "The battery is below 15% and in use, its health has fallen below 70%, or the PC is using far more power than usual on battery. This only tells you; nothing is changed.",
         Check::Crash => "This app closed unexpectedly, or is in safe mode. The watchdog starts it again once, in safe mode after two crashes in 5 minutes.",
     }
 }
@@ -693,6 +695,7 @@ fn demo_items(engine: &mut Engine, now: i64) {
             Check::Config => CheckStatus::Ok("4 settings files readable".to_owned()),
             Check::Index => CheckStatus::Ok("readable".to_owned()),
             Check::Crash => CheckStatus::Ok("the last exit was clean".to_owned()),
+            Check::Battery => CheckStatus::Ok("79%, plugged in, health 71%".to_owned()),
         };
         engine.status.insert(c, st);
     }

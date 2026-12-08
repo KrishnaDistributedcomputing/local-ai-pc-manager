@@ -12,6 +12,9 @@ mod agents_page;
 mod ai_learn;
 mod ai_setup;
 mod ai_visuals;
+mod battery;
+mod battery_page;
+mod battery_sys;
 #[cfg(test)]
 mod bench_tests;
 mod browsers;
@@ -108,6 +111,7 @@ pub enum Tab {
     Browsers,
     Processes,
     System,
+    Battery,
     Security,
     Inventory,
     Software,
@@ -182,6 +186,8 @@ pub struct App {
     feedback: feedback_page::FeedbackUi,
     usage: usage::Store,
     usage_range: usage::Range,
+    battery: std::sync::Arc<battery_sys::Battery>,
+    battery_ui: battery_page::BatteryUi,
     #[cfg(not(windows))]
     shot: Option<shot::State>,
 }
@@ -242,6 +248,8 @@ impl App {
             feedback: timed!("feedback draft", feedback_page::FeedbackUi::new()),
             usage: timed!("usage history", usage::Store::open(cmd::now_unix())),
             usage_range: usage::Range::LastHour,
+            battery: battery_sys::Battery::spawn(ctx.clone()),
+            battery_ui: battery_page::BatteryUi::default(),
             #[cfg(not(windows))]
             shot: shot::State::from_env(),
         };
@@ -279,6 +287,7 @@ impl App {
             return;
         }
         let gpu = self.trainer.gpu.snapshot();
+        let battery = self.battery.snapshot();
         let fresh = gpu.status == gpu::GpuStatus::Ok && gpu.updated.is_some_and(|t| t.elapsed() < Duration::from_secs(25));
         let g = gpu.samples.first().filter(|_| fresh);
         let sample = usage::Sample {
@@ -287,6 +296,7 @@ impl App {
             gpu: g.and_then(|s| s.util),
             vram_mb: g.and_then(|s| s.mem_used_mb),
             vram_total_mb: g.and_then(|s| s.mem_total_mb),
+            batt: battery.fresh().map(battery::Sample::of),
         };
         self.usage.record(cmd::now_unix(), sample);
     }
@@ -387,6 +397,7 @@ impl App {
                 let flagged_tasks = self.mgmt.tasks.ok().map_or(0, |t| t.iter().filter(|t| t.flag.is_some()).count());
                 let agents_badge = self.agents_badge();
                 let heal_badge = self.heal.badge();
+                let (battery_pct, battery_charging, battery_badge) = self.battery_nav();
                 let groups: [(&str, Vec<NavEntry>); 6] = [
                     (
                         "MONITOR",
@@ -394,6 +405,7 @@ impl App {
                             (Tab::Dashboard, icon::SQUARES_FOUR, "Dashboard", None),
                             (Tab::Processes, icon::LIST_BULLETS, "Processes", None),
                             (Tab::System, icon::CHART_LINE_UP, "System Monitor", (alerts > 0).then(|| (alerts.to_string(), AMBER))),
+                            (Tab::Battery, battery_page::icon_for(battery_pct, battery_charging), "Battery", battery_badge),
                         ],
                     ),
                     (
@@ -522,7 +534,7 @@ impl eframe::App for App {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &root.ctx().clone();
         let view = pace::View {
-            live_page: matches!(self.tab, Tab::Dashboard | Tab::Processes | Tab::System | Tab::Trainer),
+            live_page: matches!(self.tab, Tab::Dashboard | Tab::Processes | Tab::System | Tab::Trainer | Tab::Battery),
             minimized: ctx.input(|i| i.viewport().minimized.unwrap_or(false)),
             focused: ctx.input(|i| i.viewport().focused.unwrap_or(true)),
             trainer_page: self.tab == Tab::Trainer,
@@ -587,6 +599,7 @@ impl eframe::App for App {
                     Tab::Dashboard => self.dashboard_ui(ui),
                     Tab::Browsers => self.browsers_ui(ui),
                     Tab::System => self.system_ui(ui),
+                    Tab::Battery => self.battery_ui(ui),
                     Tab::Security => self.security_ui(ui, ctx),
                     Tab::Inventory => self.inventory_ui(ui, ctx),
                     Tab::Reports => self.reports_ui(ui, ctx),

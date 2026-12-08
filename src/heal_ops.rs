@@ -534,6 +534,7 @@ pub struct CollectInput {
     pub gpu_temp: Option<f32>,
     pub gpu_limit: u32,
     pub trainer_running: bool,
+    pub battery: Option<crate::battery::Obs>,
     pub crash: Option<CrashObs>,
     pub safe_mode: bool,
     pub know: Option<Knowledge>,
@@ -589,6 +590,9 @@ pub fn collect(i: &CollectInput, now: i64) -> (Observation, Vec<String>) {
     }
     if on(Check::GpuTemp) {
         obs.gpu_temp = i.gpu_temp;
+    }
+    if on(Check::Battery) {
+        obs.battery = i.battery.clone();
     }
     if on(Check::Config) {
         obs.files = Some(observe_files(&root));

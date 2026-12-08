@@ -74,6 +74,18 @@ pub fn for_tab(tab: Tab) -> PageGuide {
             concept: "Deltas, rates and a ring buffer",
             concept_body: "Most OS numbers are cumulative counters (“bytes received since boot”). A rate needs two readings and the time between them, measured rather than assumed. The chart is a ring buffer: push at the back, drop from the front, never grow forever.",
         },
+        Tab::Battery => PageGuide {
+            title: "Battery",
+            what: "How full the battery is, whether it is charging, how fast it charges or drains (in watts), the time left or to full, how worn it is (full-charge capacity against the capacity it had when new, plus charge cycles), battery saver and power mode, a 24 hour / 7 day charge chart and plain-language notes. A PC without a battery says so and shows nothing else.",
+            windows: "The ROOT\\WMI battery classes (BatteryStatus, BatteryStaticData, BatteryFullChargedCapacity, BatteryCycleCount) and GetSystemPowerStatus; the power mode from two registry values under HKLM\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes.",
+            flow: "A battery thread reads these every 10 seconds (every 3 seconds while this page or the Dashboard tile is in front) and keeps the latest reading. Each reading is folded into the minute averages of the usage history (charge, plugged in, charging, watts), which the chart and the averages are made from.",
+            thread: "A battery thread. The UI thread only draws the last reading.",
+            refresh: "Every 3 seconds while this page is in front; every 10 seconds otherwise. A PC without a battery is looked at again every 10 minutes.",
+            admin: "Nothing.",
+            safety: "Read-only. The two buttons only open Windows' own battery saver or power mode settings page after you confirm; this app never changes a power plan, a power mode or any other setting. Time left is an estimate (capacity divided by the present rate); \"programs using the most power\" is a CPU-based estimate because Windows gives no per-program power reading. Self-healing watches the battery but only tells you.",
+            concept: "Capacity, health and wear",
+            concept_body: "A battery's health is what it holds when full now compared with what it held when new; wear is the rest. Lithium-ion batteries lose capacity with every charge cycle and with heat, so the figure falls slowly over years. Rates come from voltage times current, so they change with what the PC is doing; that is why the time left jumps around.",
+        },
         Tab::Browsers => PageGuide {
             title: "Launch",
             what: "Finds Edge, Chrome, Firefox and Brave, and the Microsoft Office programs (Word, Excel, PowerPoint, Outlook, OneNote, Access, Publisher, Visio, Project and Teams) that are installed, and starts one with a click. Browsers can open an address you type; Office programs can start in safe mode or open a recent document.",
@@ -530,7 +542,7 @@ impl App {
             ui.label(muted("Opens that page and its How it works panel."));
             ui.add_space(10.0);
             let groups: [(&str, &[Tab]); 6] = [
-                ("Monitor", &[Tab::Dashboard, Tab::Processes, Tab::System]),
+                ("Monitor", &[Tab::Dashboard, Tab::Processes, Tab::System, Tab::Battery]),
                 ("Manage", &[Tab::Inventory, Tab::Software, Tab::Duplicates, Tab::Patches, Tab::Services, Tab::Events, Tab::Tasks]),
                 ("Security", &[Tab::Security, Tab::Reports]),
                 ("Automate", &[Tab::Agents, Tab::AgentChat, Tab::Knowledge, Tab::AgentSettings, Tab::Trainer, Tab::Heal, Tab::LocalAi]),
@@ -621,6 +633,7 @@ fn tab_icon(tab: Tab) -> &'static str {
         Tab::Dashboard => icon::SQUARES_FOUR,
         Tab::Processes => icon::LIST_BULLETS,
         Tab::System => icon::CHART_LINE_UP,
+        Tab::Battery => icon::BATTERY_FULL,
         Tab::Inventory => icon::DESKTOP_TOWER,
         Tab::Software => icon::PACKAGE,
         Tab::Duplicates => icon::STACK,

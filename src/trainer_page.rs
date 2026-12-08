@@ -460,7 +460,8 @@ impl App {
             });
             if v.phase == Phase::Idle && v.config.enabled && v.status.starts_with("Waiting") && !v.elevated {
                 let util = info.samples.iter().filter_map(|x| x.util).fold(None, |a: Option<f32>, u| Some(a.map_or(u, |m| m.max(u))));
-                let lines = trainer::waiting_why(&v.config, v.idle_secs, util, info.max_temp());
+                let battery_pct = self.battery.snapshot().reading.map(|b| b.percent);
+                let lines = trainer::waiting_why(&v.config, v.idle_secs, util, info.max_temp(), v.on_ac, battery_pct);
                 card(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
                     ui.label(semi("Why it is waiting"));

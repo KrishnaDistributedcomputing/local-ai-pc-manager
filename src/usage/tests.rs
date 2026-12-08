@@ -4,7 +4,7 @@ const T0: i64 = 1_800_000_000 - 1_800_000_000 % 86_400 + 12 * 3600; // 12:00 UTC
 const OFF: i64 = -5 * 3600;
 
 fn s(cpu: f32, ram: f32, gpu: Option<f32>, vram: Option<f32>) -> Sample {
-    Sample { cpu, ram, gpu, vram_mb: vram, vram_total_mb: vram.map(|_| 8192.0) }
+    Sample { cpu, ram, gpu, vram_mb: vram, vram_total_mb: vram.map(|_| 8192.0), batt: None }
 }
 
 /// A reading every 10 s for `minutes` minutes starting at `t`.
@@ -210,10 +210,16 @@ fn a_week_of_minutes_fits_in_a_small_file() {
         gpu: Agg { n: 6, avg: 99.9, max: 100.0 },
         vram: Agg { n: 6, avg: 24000.0, max: 24500.0 },
         vram_total: 24576,
+        batt: crate::battery::Agg::default(),
     };
     let per_minute = to_line(&m).len() as u64 + 1;
     assert!(per_minute <= 70, "{per_minute}");
     assert!(per_minute * 10_080 < 720_000, "a full week is well under a megabyte");
+    // with a battery the line is longer, but a week is still well under 1 MB
+    let with = Minute { batt: crate::battery::Agg { n: 6, pct: 100.0, ac_n: 6, dis_n: 6, dis_w: 99.9, chg_n: 6 }, ..m };
+    let per_minute = to_line(&with).len() as u64 + 1;
+    assert!(per_minute <= 100, "{per_minute}");
+    assert!(per_minute * 10_080 < 1_000_000, "a full week with a battery is under a megabyte");
 }
 
 #[test]
@@ -221,4 +227,99 @@ fn demo_history_is_a_full_week_and_never_reaches_the_file() {
     let m = demo_minutes(T0);
     assert!(m.len() > 3000);
     assert!(m.iter().all(|x| T0 - x.t <= KEEP_SECS));
+}
+
+// ---- battery fields (v0.9.8): the file format stays readable both ways
+
+fn batt_min(t: i64) -> Minute {
+    Minute {
+        t,
+        n: 6,
+        cpu: Agg { n: 6, avg: 10.0, max: 20.0 },
+        ram: Agg { n: 6, avg: 50.0, max: 51.0 },
+        batt: crate::battery::Agg { n: 6, pct: 78.5, ac_n: 0, dis_n: 6, dis_w: 7.4, chg_n: 0 },
+        ..Minute::default()
+    }
+}
+
+#[test]
+fn a_version_1_line_without_battery_fields_still_reads() {
+    // exactly what v0.9.7 wrote
+    let line = format!("{T0},6,100,200,500,510,0,0,0,0,0,0,0");
+    let m = from_line(&line).expect("v1 line");
+    assert_eq!(m.batt, crate::battery::Agg::default());
+    assert_eq!(m.cpu.avg, 10.0);
+    assert_eq!(to_line(&m), line, "a PC without a battery writes the old format unchanged");
+}
+
+#[test]
+fn a_minute_with_a_battery_round_trips() {
+    let m = batt_min(T0);
+    let line = to_line(&m);
+    assert_eq!(line.split(',').count(), 19);
+    let back = from_line(&line).expect("v2 line");
+    assert_eq!(back.batt, m.batt);
+    assert_eq!(back.t, T0);
+}
+
+#[test]
+fn damaged_battery_fields_refuse_the_whole_line() {
+    let ok = to_line(&batt_min(T0));
+    assert!(from_line(&ok).is_some());
+    let cut: Vec<&str> = ok.split(',').collect();
+    // a half-written tail (14..=18 fields)
+    for n in 14..19 {
+        assert!(from_line(&cut[..n].join(",")).is_none(), "{n} fields");
+    }
+    // more AC readings than readings
+    let mut bad = cut.clone();
+    bad[15] = "9";
+    assert!(from_line(&bad.join(",")).is_none());
+    // charge above 100%
+    let mut bad = cut.clone();
+    bad[14] = "1001";
+    assert!(from_line(&bad.join(",")).is_none());
+    // a nonsense power
+    let mut bad = cut;
+    bad[17] = "99999";
+    assert!(from_line(&bad.join(",")).is_none());
+}
+
+#[test]
+fn old_and_new_lines_can_share_one_file() {
+    let dir = std::env::temp_dir().join(format!("wt-usage-batt-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("minutes.csv");
+    let old = format!("{},6,100,200,500,510,0,0,0,0,0,0,0", T0);
+    let new = to_line(&batt_min(T0 + 60));
+    std::fs::write(&path, format!("# header\n{old}\n{new}\n")).unwrap();
+    let (mins, rewrite) = read_file(&path, T0 + 3600);
+    assert_eq!(mins.len(), 2);
+    assert!(!rewrite);
+    assert_eq!(mins[0].batt.n, 0);
+    assert_eq!(mins[1].batt.n, 6);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn readings_fold_into_the_minute_with_a_battery() {
+    let mut h = History::default();
+    let b = |pct: f32, ac: bool, chg: bool, dis: bool, w: f32| Sample {
+        batt: Some(crate::battery::Sample { percent: pct, on_ac: ac, charging: chg, discharging: dis, watts: w }),
+        ..s(10.0, 50.0, None, None)
+    };
+    for i in 0..6 {
+        h.push(T0 + i * 10, b(80.0 - i as f32, false, false, true, 6.0));
+    }
+    let done = h.push(T0 + 60, b(70.0, true, true, false, 0.0)).expect("minute ended");
+    assert_eq!(done.batt.n, 6);
+    assert_eq!(done.batt.dis_n, 6);
+    assert!((done.batt.dis_w - 6.0).abs() < 1e-4);
+    assert!((done.batt.pct - 77.5).abs() < 1e-3);
+    assert_eq!(done.batt.ac_n, 0);
+    // a PC without a battery has no battery numbers at all
+    let mut h = History::default();
+    h.push(T0, s(1.0, 2.0, None, None));
+    let m = h.push(T0 + 60, s(1.0, 2.0, None, None)).unwrap();
+    assert_eq!(m.batt.n, 0);
 }

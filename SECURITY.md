@@ -58,7 +58,7 @@ server, installs no service or driver, writes no registry values, has no auto-up
 
 **Known residual risks** (full list in [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md))
 
-- The Windows-only code added in v0.9.2 to v0.9.7 has been compiled and linted but **not yet exercised on a real Windows PC**.
+- The Windows-only code added in v0.9.2 to v0.9.8 has been compiled and linted but **not yet exercised on a real Windows PC**.
 - Secret scrubbing and "suspicious item" detection are pattern-based and best effort.
 - The Know my PC index is plaintext in the user's profile.
 - Control Flow Guard and CET are not enabled (a real crash with them in v0.8.0).

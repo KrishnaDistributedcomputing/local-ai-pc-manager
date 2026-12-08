@@ -14,6 +14,7 @@ const STEPS: &[(Tab, &str)] = &[
     (Tab::Dashboard, "dashboard"),
     (Tab::Processes, "processes"),
     (Tab::System, "system-monitor"),
+    (Tab::Battery, "battery"),
     (Tab::Security, "security"),
     (Tab::Browsers, "browsers"),
     (Tab::Inventory, "inventory"),

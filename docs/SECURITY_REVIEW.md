@@ -1,4 +1,4 @@
-# Security review: Local AI PC Manager (formerly Windows Toolbox) v0.9.7 (pacing, services check, "What is using your PC"), v0.9.6 (feedback and issue capture), v0.9.5 (AI usability: streaming, one-click setup), v0.9.4 (self-healing, watchdog, usage history), v0.9.3 (one-click trainer, winget, folder picker), v0.9.2 (pre-publication audit), v0.9.2 (duplicate-app removal, Office launcher), v0.9.1 (adversarial review of Know my PC), v0.9.0 (Know my PC), v0.8.3 (explain, fixes, crash analyzer, camera preview), v0.8.2 (chat, GPU trainer), v0.8.1 (start-up), v0.8.0 (agents) and v0.7.0
+# Security review: Local AI PC Manager (formerly Windows Toolbox) v0.9.8 (battery monitor), v0.9.7 (pacing, services check, "What is using your PC"), v0.9.6 (feedback and issue capture), v0.9.5 (AI usability: streaming, one-click setup), v0.9.4 (self-healing, watchdog, usage history), v0.9.3 (one-click trainer, winget, folder picker), v0.9.2 (pre-publication audit), v0.9.2 (duplicate-app removal, Office launcher), v0.9.1 (adversarial review of Know my PC), v0.9.0 (Know my PC), v0.8.3 (explain, fixes, crash analyzer, camera preview), v0.8.2 (chat, GPU trainer), v0.8.1 (start-up), v0.8.0 (agents) and v0.7.0
 
 This review covers the whole code base (22 source files, about 10,400 lines of Rust, plus `build.rs`,
 the manifest, the linker settings and the dependency tree). v0.6.1 was the first full audit; it ended
@@ -57,6 +57,23 @@ third-party code. `cargo clippy -- -D warnings` passes on Linux and on the MSVC 
 is read-only, but enabling Dependabot, secret scanning with push protection and branch protection on the repository is the owner's step
 (see the checklist in the release notes). (3) Self-signed releases do not satisfy SmartScreen and do not prove the publisher. (4) Everything
 under "Residual risks" below.
+
+## v0.9.8: battery monitor
+
+New code: `battery.rs` (pure logic), `battery_sys.rs` (reader thread; one `unsafe` call, `GetSystemPowerStatus`, with a SAFETY comment), `battery_page.rs` (page and Dashboard tile), a Battery check in `heal.rs`, six optional fields in the usage-history lines.
+
+| Question | Answer |
+| --- | --- |
+| What does it read? | Read-only: WMI `ROOT\WMI` `BatteryStatus`, `BatteryFullChargedCapacity`, `BatteryCycleCount` and `BatteryStaticData` (named properties only: capacity, maker, device name, chemistry; **no serial number**), `GetSystemPowerStatus`, and the registry values `ActiveOverlayAcPowerScheme`, `ActiveOverlayDcPowerScheme` and `ActivePowerScheme` under `HKLM\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes`. Queries are constant strings; nothing the user or a file supplies reaches a WMI query. Strings read from WMI are clipped to 60 characters and stripped of control characters. |
+| Does it start a process, write a setting or use the network? | No. There is no `powercfg` call (the Windows battery report was only run by hand during research, to a temporary file that was deleted). No power plan, power mode or battery saver setting is written. No network code was added. |
+| What can the two buttons do? | Open `ms-settings:batterysaver` or `ms-settings:powersleep` through the existing `cmd::open_uri` and its allow-list (`ms-settings:` addresses of plain characters only), after a confirm line. A test checks both addresses pass the allow-list. |
+| Self-healing | A new *Battery* check, notify only: `has_fix` is false, no finding carries a fix, and a test sets the check to *Fix automatically* and confirms no order is ever issued. Default mode: Ask (tell me). |
+| History file | Lines gain six numbers in the same file. Every value is range-checked on reading (counts 0-600, charge 0-100%, power at most 500 W, no more AC/discharging/charging readings than readings); a damaged tail drops that line only. Old 13-field lines still load; a PC without a battery writes the old format. The file stays under the existing 4 MiB read limit (about 0.8 MB a week). |
+| Untrusted numbers | A battery can report nonsense (0xFFFFFFFF, 0x80000000, absurd capacities): unknown markers become "not known", capacities over 10,000 Wh and rates over 1 kW are ignored, health is capped at 100%, a time over 48 h is not shown. |
+| Estimates | Time left is remaining capacity divided by the present rate (or Windows' own figure) and says so; typical runtime comes from this app's own history and is labelled an estimate; the "programs using the most CPU" line says that Windows gives no per-program power reading. |
+| Trainer | No new rule: automatic starts already need AC power while *Only on AC power* is on (default). New: the *Why it is waiting* box says whether the PC is plugged in. |
+
+Residual: (a) read on one Windows 11 laptop (Surface Laptop Studio, one battery); PCs with two batteries are summed and other makers may leave fields empty or use other chemistry codes, which show as "not reported" or the raw four letters. (b) Charge and discharge rates read 0 on AC power (verified), so rate and time-left figures exist only while charging or on battery; they were not observed on this PC while discharging because it stayed plugged in. (c) The power mode comes from registry values that Windows may move between versions; "not readable" is shown if the value does not parse.
 
 ## v0.9.7: pacing, services check, "What is using your PC"
 
