@@ -620,7 +620,7 @@ impl App {
             let mut stop = false;
             card(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::theme::spinner(ui);
                     ui.label(semi(format!("Working out fixes… {secs} s")));
                     ui.label(caption("Checking each idea against the allowed actions and the live PC. Nothing runs."));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -857,7 +857,7 @@ impl App {
                     }
                 }
                 if detecting {
-                    ui.spinner();
+                    crate::theme::spinner(ui);
                     ui.label(caption("Looking for models…"));
                 } else if ui
                     .button(format!("{}  Refresh", icon::ARROW_CLOCKWISE))
@@ -1516,7 +1516,7 @@ fn pending_bubble(ui: &mut Ui, label: &str, cloud: bool, stage: llm::Stage, show
                 theme::icon_badge(ui, icon::SPARKLE, VIOLET, 26.0);
                 ui.label(semi(label));
                 pill(ui, None, if cloud { "Cloud" } else { "On this PC" }, if cloud { AMBER } else { GREEN });
-                ui.add(egui::Spinner::new().size(14.0));
+                crate::theme::spinner_sized(ui, 14.0);
                 let what = match stage {
                     llm::Stage::Collecting => "Looking at this PC…".to_owned(),
                     llm::Stage::SearchingFiles => "Searching your files…".to_owned(),

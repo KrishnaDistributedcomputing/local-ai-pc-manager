@@ -40,6 +40,8 @@ const MAX_CONFIG: usize = 64 * 1024;
 pub const ACTIVE_SECS: u64 = 5;
 /// Re-start after cooling only when the GPU is this much below the limit.
 pub const COOL_MARGIN: f32 = 5.0;
+/// A start waits while another program keeps the GPU at least this busy (a game, a video call, a model).
+pub const GPU_BUSY_PCT: f32 = 40.0;
 /// A run is stopped when the GPU temperature has been unreadable this long.
 const TEMP_BLIND_LIMIT: Duration = Duration::from_secs(60);
 /// Programs that would turn the trainer into a general command runner.
@@ -329,6 +331,8 @@ pub struct Conditions {
     /// `None` when Windows does not know (desktops, some docks).
     pub on_ac: Option<bool>,
     pub gpu_temp: Option<f32>,
+    /// GPU load in percent while nothing of ours is running (`None`: not readable).
+    pub gpu_util: Option<f32>,
     pub gpu_present: bool,
     pub minute_of_day: u16,
     pub elevated: bool,
@@ -445,7 +449,38 @@ pub fn decide(cfg: &TrainerConfig, c: &Conditions, run: RunState, mode: Mode, ho
             fmt_dur(c.idle_secs)
         ));
     }
+    // Only the owner's keyboard and mouse decide "away"; CPU load never does (a PC that is busy in the
+    // background would otherwise never train). The GPU must be free, though: sharing it with a game or
+    // a loaded model would slow both down.
+    if let Some(u) = c.gpu_util.filter(|u| *u >= GPU_BUSY_PCT) {
+        return Decision::Wait(format!("the GPU is busy with another program ({u:.0}% load); it starts when the GPU is free"));
+    }
     Decision::Start
+}
+
+/// The plain-language "why is it waiting" lines for the Trainer page: what the rule looks at, and
+/// the live values next to the limits.
+pub fn waiting_why(cfg: &TrainerConfig, idle_secs: u64, gpu_util: Option<f32>, gpu_temp: Option<f32>) -> Vec<String> {
+    let need = u64::from(cfg.idle_minutes) * 60;
+    let mark = |ok: bool| if ok { "ok" } else { "not yet" };
+    let mut v = vec![
+        "It starts by itself only when you are away and the GPU is free. How busy the CPU is does not matter, so a PC that is busy in the background can still train.".to_owned(),
+        format!(
+            "You are away: {} ({} of the {} min of no keyboard or mouse use).",
+            mark(idle_secs >= need),
+            fmt_dur(idle_secs),
+            cfg.idle_minutes
+        ),
+    ];
+    v.push(match gpu_util {
+        Some(u) => format!("GPU is free: {} (load {u:.0}%, it must be under {GPU_BUSY_PCT:.0}%).", mark(u < GPU_BUSY_PCT)),
+        None => "GPU is free: load not readable right now.".to_owned(),
+    });
+    if let Some(t) = gpu_temp {
+        let limit = cfg.max_temp_c as f32 - COOL_MARGIN;
+        v.push(format!("GPU is cool enough: {} ({t:.0} °C, it must be under {limit:.0} °C).", mark(t <= limit)));
+    }
+    v
 }
 
 pub fn fmt_dur(secs: u64) -> String {
@@ -747,8 +782,10 @@ fn worker(ctx: &eframe::egui::Context, shared: &Arc<Mutex<View>>, rx: &Receiver<
             }
         }
         // Keep the GPU numbers coming while we need them.
-        if cfg.enabled || proc.is_some() {
+        if proc.is_some() {
             gpu.want(Duration::from_secs(10));
+        } else if cfg.enabled {
+            gpu.want_slow(Duration::from_secs(30)); // only deciding whether it is time to start
         }
         gpu.demo_load.store(proc.is_some() && !paused, std::sync::atomic::Ordering::Relaxed);
         let info = gpu.snapshot();
@@ -756,6 +793,7 @@ fn worker(ctx: &eframe::egui::Context, shared: &Arc<Mutex<View>>, rx: &Receiver<
             idle_secs: sys::idle_secs().unwrap_or(0),
             on_ac: sys::on_ac(),
             gpu_temp: info.max_temp(),
+            gpu_util: info.samples.iter().filter_map(|s| s.util).fold(None, |a: Option<f32>, v| Some(a.map_or(v, |x| x.max(v)))),
             gpu_present: info.present(),
             minute_of_day: local_minute(),
             elevated: sys::elevated(),
@@ -945,7 +983,7 @@ fn worker(ctx: &eframe::egui::Context, shared: &Arc<Mutex<View>>, rx: &Receiver<
             v.on_ac = cond.on_ac;
             v.elevated = cond.elevated;
         }
-        ctx.request_repaint_after(Duration::from_secs(1));
+        ctx.request_repaint_after(crate::pace::trainer_repaint(proc.is_some()));
     }
     if let Some(mut p) = proc.take() {
         p.kill();
@@ -974,7 +1012,15 @@ mod tests {
     }
 
     fn cond() -> Conditions {
-        Conditions { idle_secs: 900, on_ac: Some(true), gpu_temp: Some(50.0), gpu_present: true, minute_of_day: 12 * 60, elevated: false }
+        Conditions {
+            idle_secs: 900,
+            on_ac: Some(true),
+            gpu_temp: Some(50.0),
+            gpu_util: Some(3.0),
+            gpu_present: true,
+            minute_of_day: 12 * 60,
+            elevated: false,
+        }
     }
 
     #[test]
@@ -1061,6 +1107,36 @@ mod tests {
     }
 
     #[test]
+    fn the_waiting_explanation_names_the_rule_and_the_live_values() {
+        let c = cfg();
+        let t = waiting_why(&c, 120, Some(55.0), Some(50.0)).join("\n");
+        assert!(t.contains("does not matter"), "{t}");
+        assert!(t.contains("You are away: not yet") && t.contains("2 min 00 s of the 10 min"), "{t}");
+        assert!(t.contains("GPU is free: not yet (load 55%, it must be under 40%)"), "{t}");
+        assert!(t.contains("cool enough: ok (50 °C"), "{t}");
+        let t = waiting_why(&c, 3600, None, None).join("\n");
+        assert!(t.contains("You are away: ok") && t.contains("load not readable"), "{t}");
+    }
+
+    #[test]
+    fn a_busy_cpu_never_blocks_the_trainer_but_a_busy_gpu_does() {
+        // The rule has no CPU input at all: Conditions carries only idle time, power, GPU load and heat.
+        let c = cfg();
+        let mut x = cond();
+        x.gpu_util = Some(39.0);
+        assert_eq!(decide(&c, &x, RunState::None, Mode::Auto, false), Decision::Start);
+        x.gpu_util = Some(95.0);
+        assert!(matches!(decide(&c, &x, RunState::None, Mode::Auto, false), Decision::Wait(_)));
+        // a manual Start now and a run that is already going ignore the load of other programs
+        assert_eq!(decide(&c, &x, RunState::None, Mode::Manual, false), Decision::Start);
+        assert_eq!(decide(&c, &x, RunState::Running, Mode::Auto, false), Decision::Continue);
+        // being at the keyboard is what means "not away"
+        x.gpu_util = Some(1.0);
+        x.idle_secs = 30;
+        assert!(matches!(decide(&c, &x, RunState::None, Mode::Auto, false), Decision::Wait(r) if r.contains("no keyboard or mouse")));
+    }
+
+    #[test]
     fn starts_only_when_everything_is_right() {
         let c = cfg();
         assert_eq!(decide(&c, &cond(), RunState::None, Mode::Auto, false), Decision::Start);
@@ -1079,6 +1155,11 @@ mod tests {
         let mut x = cond();
         x.gpu_present = false;
         assert!(matches!(decide(&c, &x, RunState::None, Mode::Auto, false), Decision::Wait(_)));
+        let mut x = cond();
+        x.gpu_util = Some(GPU_BUSY_PCT);
+        assert!(matches!(decide(&c, &x, RunState::None, Mode::Auto, false), Decision::Wait(r) if r.contains("busy with another program")));
+        x.gpu_util = None; // not readable: the temperature rules still protect the card
+        assert_eq!(decide(&c, &x, RunState::None, Mode::Auto, false), Decision::Start);
         let mut off = cfg();
         off.enabled = false;
         assert!(matches!(decide(&off, &cond(), RunState::None, Mode::Auto, false), Decision::Wait(_)));

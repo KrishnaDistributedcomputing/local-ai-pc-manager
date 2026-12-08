@@ -314,12 +314,14 @@ pub struct Finding {
 }
 
 /// Findings from services: automatic services that were running at an earlier check and are
-/// stopped now. A service that was never seen running (many start on demand and stop again by
-/// design) is left alone.
+/// stopped now. Only services that should run all the time are looked at: Automatic, not
+/// "Delayed Start" and not started on demand by a trigger (AppX Deployment Service, Biometric
+/// Service and WAP Push start and stop by design, which used to raise a false alarm every few
+/// minutes). A service that was never seen running is left alone as well.
 pub fn eval_services(list: &[Service], was_running: &HashSet<String>, ignore: &[String]) -> Vec<Finding> {
     let mut out = Vec::new();
     for s in list {
-        if !s.state.eq_ignore_ascii_case("stopped") || !is_auto(&s.start) {
+        if !s.state.eq_ignore_ascii_case("stopped") || !s.should_be_running() {
             continue;
         }
         if !was_running.contains(&s.name.to_ascii_lowercase()) {
@@ -338,18 +340,13 @@ pub fn eval_services(list: &[Service], was_running: &HashSet<String>, ignore: &[
             sev: Sev::Warn,
             short: format!("{} stopped", crate::safety::clip_text(if s.display.is_empty() { &s.name } else { &s.display }, 60)),
             detail: format!(
-                "The service “{}” starts automatically with Windows and was running earlier, but it is stopped now.",
+                "The service “{}” is set to run all the time (Automatic, not on demand) and was running earlier, but it is stopped now.",
                 crate::safety::clip_text(if s.display.is_empty() { &s.name } else { &s.display }, 80)
             ),
             fix: Some(fix),
         });
     }
     out
-}
-
-/// "Auto" and "Auto (Delayed Start)" both start with Windows.
-fn is_auto(start: &str) -> bool {
-    start.to_ascii_lowercase().starts_with("auto")
 }
 
 /// The set of automatic services that are running now (remembered for the next check).
@@ -965,7 +962,7 @@ impl Engine {
             self.status.insert(Check::Services, CheckStatus::Off);
         } else if let Some(list) = &obs.services {
             let f = eval_services(list, &self.was_running, &s.ignore_services);
-            let auto = list.iter().filter(|x| is_auto(&x.start)).count();
+            let auto = list.iter().filter(|x| x.should_be_running()).count();
             self.was_running.extend(running_set(list));
             self.status.insert(
                 Check::Services,

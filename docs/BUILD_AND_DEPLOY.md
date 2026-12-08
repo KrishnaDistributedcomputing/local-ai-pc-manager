@@ -261,7 +261,7 @@ A release is a zip of the signed exe, the public certificate and the checksums, 
 zips are never committed; `.gitignore` excludes them).
 
 ```powershell
-$v = '0.9.6'
+$v = '0.9.7'
 $d = "LocalAIPCManager-v$v-x64"
 New-Item -ItemType Directory $d | Out-Null
 Copy-Item .\windows-toolbox.exe $d\

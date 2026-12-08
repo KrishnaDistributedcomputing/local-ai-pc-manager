@@ -190,7 +190,7 @@ impl App {
         let mut refresh = false;
         page_header(ui, icon::STACK, "Duplicate apps", "Find extra copies of the same program and remove them safely", |ui| {
             if busy {
-                ui.spinner();
+                crate::theme::spinner(ui);
             } else if !self.dupes.busy() && ui.button(format!("{}  Scan again", icon::ARROWS_CLOCKWISE)).clicked() {
                 refresh = true;
             }
@@ -390,7 +390,7 @@ impl App {
                         ),
                     };
                     if matches!(it.state, Some(ItemState::Checking | ItemState::Running)) {
-                        ui.spinner();
+                        crate::theme::spinner(ui);
                     } else {
                         ui.label(RichText::new(glyph).color(color));
                     }
@@ -450,7 +450,7 @@ impl App {
             .show(ctx, |ui| match state {
                 ReviewState::Preparing(_) => {
                     ui.horizontal(|ui| {
-                        ui.spinner();
+                        crate::theme::spinner(ui);
                         ui.label(muted("Re-reading the installed apps and checking each uninstall command…"));
                     });
                     if ui.button("Cancel").clicked() {

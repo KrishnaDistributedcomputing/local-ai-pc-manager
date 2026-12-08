@@ -245,6 +245,7 @@ mod tests {
             account: "LocalSystem".into(),
             path: "spoolsv.exe".into(),
             description: "Prints".into(),
+            ..Service::default()
         };
         assert_eq!(service(&s).label, "Print Spooler");
     }

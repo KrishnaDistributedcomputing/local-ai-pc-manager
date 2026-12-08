@@ -378,7 +378,7 @@ impl App {
                 ui.add(egui::Label::new(caption(format!("Checking every few seconds. ({})", crate::safety::clip_text(e, 90)))).wrap());
             } else if self.know.models.data.is_none() {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::theme::spinner(ui);
                     ui.label(muted("Checking Ollama…"));
                 });
             } else if pulling {
@@ -430,7 +430,7 @@ impl App {
                     pick = true;
                 }
                 if busy {
-                    ui.spinner();
+                    crate::theme::spinner(ui);
                 }
                 let sug = know_ingest::suggested_folders();
                 for s in sug.iter().filter(|s| !self.know.draft.folders.iter().any(|f| f.eq_ignore_ascii_case(s))) {
@@ -743,7 +743,7 @@ impl App {
             });
             if self.know.search.loading() {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::theme::spinner(ui);
                     ui.label(caption("Searching…"));
                 });
             }

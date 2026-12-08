@@ -225,7 +225,7 @@ impl App {
                         }
                     }
                     if busy {
-                        ui.spinner();
+                        crate::theme::spinner(ui);
                         ui.label(caption("Starting Ollama…"));
                     } else if ui.button(format!("{}  Check again", icon::ARROW_CLOCKWISE)).clicked() {
                         check = true;

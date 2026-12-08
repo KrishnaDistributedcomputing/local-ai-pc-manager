@@ -2251,6 +2251,8 @@ mod tests {
         assert!(!dir_never("Documents", ""));
     }
 
+    // Uses Unix-style temp paths; the Windows path rules are covered by the tests above and the manual checklist.
+    #[cfg(not(windows))]
     #[test]
     fn walk_applies_defaults_types_size_include_and_exclude_rules() {
         let d = tmp("walk");
@@ -2311,6 +2313,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&outside);
     }
 
+    // Uses Unix-style temp paths; the Windows path rules are covered by the tests above and the manual checklist.
+    #[cfg(not(windows))]
     #[test]
     fn folder_and_settings_validation() {
         let d = tmp("cfg");
@@ -2676,6 +2680,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&real);
     }
 
+    // Uses Unix-style temp paths; the Windows path rules are covered by the tests above and the manual checklist.
+    #[cfg(not(windows))]
     #[test]
     fn settings_keep_a_folder_that_is_missing_right_now() {
         let c = KnowConfig { folders: vec!["/mnt/usb-drive-that-is-unplugged/notes".into()], ..KnowConfig::default() };

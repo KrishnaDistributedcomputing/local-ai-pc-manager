@@ -292,7 +292,10 @@ pub fn pill(ui: &mut Ui, icon: Option<&str>, text: &str, color: Color32) {
 
 /// 270-degree ring gauge with a gradient arc, round caps, and a value + label in the middle.
 pub fn gauge(ui: &mut Ui, id: &str, frac: f32, color: Color32, value: &str, label: &str, size: f32) {
-    let frac = ui.ctx().animate_value_with_time(Id::unique(id), frac.clamp(0.0, 1.0), 0.6);
+    // Whole percents only: a reading that moves the ring by a pixel must not start a 0.6 s
+    // animation (about 36 repaints) every time.
+    let frac = (frac.clamp(0.0, 1.0) * 100.0).round() / 100.0;
+    let frac = ui.ctx().animate_value_with_time(Id::unique(id), frac, 0.4);
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     let painter = ui.painter_at(rect.expand(2.0));
     let thickness = (size * 0.105).max(8.0);
@@ -568,11 +571,38 @@ pub fn table_head(ui: &mut Ui, text: &str, right: bool) {
     }
 }
 
+/// A spinner that redraws about twelve times a second. egui's own spinner repaints on every frame
+/// (60 per second), which kept a loading page at a steady CPU cost.
+pub fn spinner(ui: &mut Ui) {
+    let size = ui.style().spacing.interact_size.y;
+    spinner_sized(ui, size);
+}
+
+/// Same as [`spinner`] with a chosen size in points.
+pub fn spinner_sized(ui: &mut Ui, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(1000 / crate::pace::SPINNER_FPS));
+    let t = crate::pace::spinner_step(ui.input(|i| i.time)) as f64 / crate::pace::SPINNER_FPS as f64;
+    let radius = rect.height() / 2.0 - 2.0;
+    let start = t * f64::from(TAU);
+    let end = start + 240f64.to_radians() * t.sin();
+    let points: Vec<Pos2> = (0..=20)
+        .map(|i| {
+            let a = start + (end - start) * f64::from(i) / 20.0;
+            rect.center() + radius * Vec2::new(a.cos() as f32, a.sin() as f32)
+        })
+        .collect();
+    ui.painter().add(egui::Shape::line(points, Stroke::new(3.0_f32, ui.visuals().strong_text_color())));
+}
+
 /// Centered spinner with a label, for pages that are still loading.
 pub fn loading(ui: &mut Ui, text: &str) {
     card(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.spinner();
+            spinner(ui);
             ui.label(muted(text));
         });
     });

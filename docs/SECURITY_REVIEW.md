@@ -1,4 +1,4 @@
-# Security review: Local AI PC Manager (formerly Windows Toolbox) v0.9.6 (feedback and issue capture), v0.9.5 (AI usability: streaming, one-click setup), v0.9.4 (self-healing, watchdog, usage history), v0.9.3 (one-click trainer, winget, folder picker), v0.9.2 (pre-publication audit), v0.9.2 (duplicate-app removal, Office launcher), v0.9.1 (adversarial review of Know my PC), v0.9.0 (Know my PC), v0.8.3 (explain, fixes, crash analyzer, camera preview), v0.8.2 (chat, GPU trainer), v0.8.1 (start-up), v0.8.0 (agents) and v0.7.0
+# Security review: Local AI PC Manager (formerly Windows Toolbox) v0.9.7 (pacing, services check, "What is using your PC"), v0.9.6 (feedback and issue capture), v0.9.5 (AI usability: streaming, one-click setup), v0.9.4 (self-healing, watchdog, usage history), v0.9.3 (one-click trainer, winget, folder picker), v0.9.2 (pre-publication audit), v0.9.2 (duplicate-app removal, Office launcher), v0.9.1 (adversarial review of Know my PC), v0.9.0 (Know my PC), v0.8.3 (explain, fixes, crash analyzer, camera preview), v0.8.2 (chat, GPU trainer), v0.8.1 (start-up), v0.8.0 (agents) and v0.7.0
 
 This review covers the whole code base (22 source files, about 10,400 lines of Rust, plus `build.rs`,
 the manifest, the linker settings and the dependency tree). v0.6.1 was the first full audit; it ended
@@ -57,6 +57,21 @@ third-party code. `cargo clippy -- -D warnings` passes on Linux and on the MSVC 
 is read-only, but enabling Dependabot, secret scanning with push protection and branch protection on the repository is the owner's step
 (see the checklist in the release notes). (3) Self-signed releases do not satisfy SmartScreen and do not prove the publisher. (4) Everything
 under "Residual risks" below.
+
+## v0.9.7: pacing, services check, "What is using your PC"
+
+New code: `pace.rs` (atomics and constants), `insight.rs` (pure text/grouping + a Dashboard card), a read of two registry values in `manage_win.rs`, a GPU-load condition in `trainer.rs`. No new `unsafe`, no new process or network code.
+
+| Question | Answer |
+| --- | --- |
+| New registry access? | Read-only: `HKLM\SYSTEM\CurrentControlSet\Services\<name>\TriggerInfo` (existence) and `DelayedAutostart` (DWORD), only for Automatic services, with a name that has already passed `safety::valid_service_name` (no `\`, `/` or control characters), so it cannot point outside the Services key. Failure to read means "not on demand", i.e. the service is treated as before. |
+| Does the services check fix more now? | No, fewer: on-demand and delayed services are no longer reported, so the *Start the service* fix (still Ask me by default, protected services still never offered) is offered less often. |
+| What do *Review* and *Explain* do? | *Review* selects the process on the Processes page (`jump_to_process`, the existing function) and opens that page; ending or lowering still goes through the existing *End process* confirmation and the `Protection` checks. *Explain* queues the existing, redacted `explain::process` facts for the chat. Nothing is ended or changed from the card. |
+| Can slower sampling hide a problem? | The self-healing hog/disk/GPU checks and the usage history already ran on a 5 minute / 10 second cadence; they use the newest reading, which is now at most 10 s old when the window is minimized or in the background (2 s in front). A running trainer still reads the GPU every 3 s, so the temperature limit is enforced as before. |
+| Trainer rule change | An automatic start also waits while another program keeps the GPU at 40% load or more. A manual *Start now*, a run already going and the temperature rules are unchanged; an unreadable load does not block a start. CPU load is not an input (tested). |
+| Preview-only hook | `TOOLBOX_SHOT_USAGE` (non-Windows, demo mode only) replays a history file for screenshots. Not compiled into the Windows build. |
+
+Residual: the trigger/delayed values were checked by hand against four real services on one Windows 11 PC; other Windows versions may store them the same way but this has not been tested there.
 
 ## v0.9.6: feedback and issue capture
 

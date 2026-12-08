@@ -5,6 +5,34 @@ as **Local AI PC Manager**; the program file is still `windows-toolbox.exe` and 
 named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
 GitHub releases page.
 
+## v0.9.7 — Quieter app, fewer false alarms, "What is using your PC"
+
+Found by reading the app's own usage history from a real Windows 11 PC (i7-11370H, 8 threads, 32 GB): CPU averaged 60% over 12 recorded hours and sat at 100%
+for 93 minutes in one evening, memory sat at 80-84%, and Self-healing raised the same *service stopped* alarm every few minutes.
+
+- **Self-healing: no more false "service stopped" alarms.** The services check now watches only services that should run all the time: Automatic, not
+  *Delayed Start* and not started on demand by a trigger. On the real PC every alarm (AppX Deployment Service, Windows Biometric Service, WAP Push, Edge
+  Update; 104 of 153 rounds were marked "problem") was one of these. The app reads the service's `TriggerInfo` and `DelayedAutostart` registry values
+  (read-only). New tests use those four services.
+- **The app itself costs far less when idle.** Measured on that PC with the window open and idle: about **17-22% of one core before, 2-4% after** (and the
+  first 3.5 minutes after launch used **59 CPU-seconds before, 17 after**). Cause: the window was redrawn many times a second (spinners, 0.6 s gauge
+  animations, a trainer timer) and every process on the PC was re-read every 2 seconds, even when minimized. Now live numbers refresh every 2 s only while a
+  page with live numbers (Dashboard, Processes, System Monitor, GPU Trainer) is in front and the window is visible and in focus; otherwise there is one
+  reading every 10 s, which the usage history and the self-healing checks need. Spinners redraw 12 times a second instead of 60, gauges move in whole
+  percents, per-process disk counters are read only on the Processes page, the GPU is read every 10 s unless a GPU page is open or a run is going,
+  and the trainer timer wakes the window every second only when the Trainer page is open or a run is going.
+- **Dashboard: "What is using your PC".** A plain sentence from the 7-day history (for example *CPU was at 90% or more for 19% of the 12 h on record;
+  the busiest hour is around 4 PM*), then the three programs using the most CPU and the most memory right now, with all copies of a program added together
+  (Edge is one line, not 39). **Review** opens the Processes page with it selected (ending or lowering a process still asks there) and **Explain** asks the
+  AI chat. Nothing is ended or changed from the card.
+- **GPU Trainer: the idle rule is user idle + GPU free.** It never looked at CPU load (kept, and now stated and tested). New: an automatic start also waits
+  while another program keeps the GPU at 40% load or more. When the trainer is waiting, a **Why it is waiting** box lists each condition with the live value
+  (away for 2 of 10 min, GPU load 55%, GPU 50 °C).
+- **CI fix.** v0.9.6's first CI run on Windows failed in four tests that assume Unix paths or the preview data; they now run on Linux only. Windows reports
+  366 tests, Linux and the preview report 370.
+- **Dependency fix.** `serde_json` 1.0.154 → 1.0.157 (three new RustSec advisories published on Dec 6; `cargo audit` and `cargo deny` are clean again).
+- Preview-only: `TOOLBOX_SHOT_USAGE` replays a history file for screenshots (ignored by the Windows build).
+
 ## v0.9.6 — Feedback and issue capture, and a Beta label
 
 - **Feedback & issues page** (sidebar group *Help*). Choose *Bug / Idea / Question / Feedback*, write a title and description (bugs also get *steps to

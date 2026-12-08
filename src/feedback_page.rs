@@ -283,7 +283,7 @@ impl App {
                     });
                     if fb.inv_wait {
                         ui.horizontal(|ui| {
-                            ui.add(egui::Spinner::new().size(14.0));
+                            crate::theme::spinner_sized(ui, 14.0);
                             ui.label(caption("Reading the hardware details from Windows…"));
                         });
                     }

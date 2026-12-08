@@ -12,6 +12,7 @@ fn svc(name: &str, state: &str, start: &str) -> Service {
         account: String::new(),
         path: String::new(),
         description: String::new(),
+        ..Service::default()
     }
 }
 
@@ -58,16 +59,40 @@ fn services_only_when_seen_running_automatic_and_not_protected_or_ignored() {
         svc("Ignored", "Stopped", "Auto"),
         svc("wuauserv", "Stopped", "Auto"),
         svc("Spooler", "Running", "Auto"),
-        svc("Delayed", "Stopped", "Auto (Delayed Start)"),
         svc("bad/name", "Stopped", "Auto"),
     ];
     let mut was = was;
-    was.insert("delayed".to_owned());
     was.insert("bad/name".to_owned());
     let f = eval_services(&list, &was, &["ignored".to_owned()]);
     let names: Vec<&str> = f.iter().map(|x| x.key.as_str()).collect();
-    assert_eq!(names, ["service:myupdater", "service:delayed"], "{names:?}");
+    assert_eq!(names, ["service:myupdater"], "{names:?}");
     assert!(f.iter().all(|x| x.fix.is_some()));
+}
+
+/// The false alarms seen on a real PC (AppXSVC, Biometric Service, WAP Push, Edge Update): Automatic
+/// services that Windows starts on demand (trigger start) or after a delay, and that are stopped most
+/// of the time on purpose. They must not be flagged even though they were seen running once.
+#[test]
+fn demand_trigger_and_delayed_services_are_never_flagged() {
+    let on_demand = |name: &str| Service { trigger_start: true, ..svc(name, "Stopped", "Auto") };
+    let delayed = |name: &str| Service { delayed: true, ..svc(name, "Stopped", "Auto") };
+    let list = vec![
+        on_demand("AppXSvc"),
+        on_demand("WbioSrvc"),
+        delayed("edgeupdate"),
+        delayed("dmwappushservice"),
+        Service { trigger_start: true, delayed: true, ..svc("Both", "Stopped", "Auto") },
+        svc("MyUpdater", "Stopped", "Auto"), // plain Automatic: the one that counts
+    ];
+    let was: HashSet<String> = running_set(&list.iter().map(|s| Service { state: "Running".into(), ..s.clone() }).collect::<Vec<_>>());
+    assert_eq!(was.len(), 6, "all of them were seen running once");
+    let f = eval_services(&list, &was, &[]);
+    let names: Vec<&str> = f.iter().map(|x| x.key.as_str()).collect();
+    assert_eq!(names, ["service:myupdater"], "{names:?}");
+    // the same services in the "Auto (Delayed Start)" wording some tools use
+    assert!(!svc("X", "Stopped", "Auto (Delayed Start)").should_be_running());
+    assert!(svc("X", "Stopped", "Auto").should_be_running());
+    assert!(!svc("X", "Stopped", "Manual").should_be_running());
 }
 
 #[test]

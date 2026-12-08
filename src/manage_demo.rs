@@ -244,6 +244,7 @@ pub fn load_services() -> Result<Vec<Service>, String> {
             account: "LocalSystem".into(),
             path: format!("C:\\Windows\\System32\\svchost.exe -k {name}"),
             description: format!("{display} (preview data)."),
+            ..Service::default()
         })
         .collect::<Vec<_>>())
     .map(|mut v| {

@@ -64,7 +64,7 @@ fn range_card(ui: &mut Ui, store: &Store, now: i64, offset: i64, range: Range, m
         });
         if !st.ready() {
             ui.horizontal(|ui| {
-                ui.spinner();
+                crate::theme::spinner(ui);
                 ui.label(muted(collecting_text(st.covered)));
             });
             ui.label(caption(format!("Averages appear after {} minutes of readings.", crate::usage::ENOUGH_MINUTES)));

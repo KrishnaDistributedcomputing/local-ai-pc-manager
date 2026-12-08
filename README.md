@@ -31,7 +31,7 @@ action and confirm it.
 
 ## Screenshots
 
-All of these are from the Linux design preview (`TOOLBOX_DEMO=1`) of v0.9.6. They are not captures from a real PC.
+All of these are from the Linux design preview (`TOOLBOX_DEMO=1`) of v0.9.7. They are not captures from a real PC.
 
 <table>
 <tr>
@@ -80,8 +80,8 @@ model reply on the same process. Rust was chosen for that job, not as a slogan.
 - **Memory safety without a garbage collector.** The UI thread stays short; background work (sampler, self-healing, trainer
   supervisor, chat streaming) runs on ordinary threads. The type system prevents data races between them. There is no GC pause
   in the middle of a sample or a streamed token.
-- **One native exe, no runtime to install.** A release build is a single `windows-toolbox.exe`. The signed v0.9.6 build is
-  **22,244,472 bytes (21.2 MB)**. There is no .NET, Python or Node runtime, no bundled Chromium, and no installer. Settings
+- **One native exe, no runtime to install.** A release build is a single `windows-toolbox.exe`. The signed v0.9.7 build is
+  **22,293,632 bytes (21.3 MB)**. There is no .NET, Python or Node runtime, no bundled Chromium, and no installer. Settings
   live under `%AppData%\Windows Toolbox`.
 - **Direct Windows APIs.** Win32, WMI, services, event logs and Credential Manager are called through the typed `windows`
   crate (unsafe is limited to those documented FFI calls). GPU figures come from **`nvidia-smi`**, not from NVML.
@@ -231,6 +231,18 @@ flowchart TD
   ASLR/DEP/System32-only DLL loading. See [SECURITY.md](SECURITY.md) and [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) for the
   threat model and an honest list of remaining risks.
 
+## What is using your PC
+
+The Dashboard turns the 7-day usage history into one plain sentence and lists the three programs that use the most CPU and memory right now, with every copy
+of a program added together. **Review** opens the Processes page with it selected (ending or lowering a process still asks there); **Explain** asks the AI
+chat. Nothing is changed from the card. The screenshot replays a real week-long history file with preview process names.
+
+<img src="docs/images/whats-using-your-pc.png" alt="Dashboard card: CPU was at 90% or more for 19% of the 12 hours on record, busiest around 4 PM, with the top CPU and memory users and Review and Explain buttons" width="720">
+
+The app also keeps itself light: live numbers refresh every 2 seconds only while a page with live numbers is in front and the window is in focus, and every
+10 seconds otherwise. On the author's PC an idle open window went from 17-22% of one core (v0.9.6) to 2-4% (v0.9.7). Self-healing ignores services that Windows
+starts on demand or after a delay, and the GPU Trainer explains why it is waiting (you are not away yet, or the GPU is busy).
+
 ## Feedback and issues
 
 This is beta software, so reports are welcome. The app has a **Feedback & issues** page (sidebar, *Help*), a **Report a problem** link at the
@@ -316,7 +328,7 @@ An honest list of things that can go wrong, and what the app already does about 
 
 ## Testing
 
-**Automated tests.** `cargo test --locked` currently reports **359 passed, 6 ignored** (the ignored tests are benches). The same
+**Automated tests.** `cargo test --locked` currently reports **370 passed, 6 ignored** on Linux (the ignored tests are benches; the Windows CI job reports 366 because four tests that need Unix-style paths run on Linux only). The same
 count is expected with `TOOLBOX_DEMO=1 cargo test --locked` on Linux. The suite covers, among other areas:
 
 - Self-healing (decision engine, cooldowns, operations) and the watchdog
@@ -329,6 +341,7 @@ count is expected with `TOOLBOX_DEMO=1 cargo test --locked` on Linux. The suite 
 - Usage history, reports, `nvidia-smi` parsing, command helpers
 - Parser fuzz tests (event log / task / related text)
 - Office launcher and winget helpers (logic only)
+- Update pacing (live numbers only while a live page is in front and the window is in focus, 12 fps spinners), the usage-history trend sentences and the grouped top users, the services check (on-demand and delayed services are ignored) and the trainer's "away and GPU free" rule
 - Feedback & issues: report text, redaction of user name, PC name, profile paths, e-mail, IP and MAC (in the body, the title and the link), link encoding and the length limit, the draft and saved-report files, and that `.github/ISSUE_TEMPLATE` carries the same labels and title prefixes as the app
 
 **Demo mode.** On Linux, `TOOLBOX_DEMO=1` is a design preview with simulated data and a mock model. CI also runs the test suite
@@ -374,6 +387,7 @@ On Windows, `cargo test --locked` after `cargo build --release --locked` is the 
 compiled and covered by unit tests, but have **not yet been fully exercised on a real Windows PC**:
 
 - Duplicate-app removal
+- Update pacing with the window in focus (the idle, unfocused case was measured: 2-4% of one core), the trigger and delayed service checks on other Windows versions, and the trainer's GPU-free rule with a real second GPU user
 - Microsoft Office launcher
 - One-click GPU Trainer setup, the bundled training job, and WSL/Python/CUDA probes against a live machine
 - Folder picker (Know my PC)

@@ -91,7 +91,7 @@ impl App {
                         });
                     }
                     None => {
-                        ui.spinner();
+                        crate::theme::spinner(ui);
                         ui.label(muted("Running security checks…"));
                     }
                 }
@@ -184,6 +184,7 @@ impl App {
             });
         });
 
+        self.insight_card(ui);
         crate::usage_ui::usage_section(ui, &self.usage, &mut self.usage_range, &crate::usage::Metric::ALL, "dash_usage");
 
         // Top consumers

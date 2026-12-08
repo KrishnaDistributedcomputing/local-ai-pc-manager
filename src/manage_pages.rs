@@ -115,7 +115,7 @@ fn contains_ci(hay: &str, needle_lower: &str) -> bool {
 
 fn refresh_button(ui: &mut Ui, busy: bool) -> bool {
     if busy {
-        ui.spinner();
+        crate::theme::spinner(ui);
         false
     } else {
         ui.button(format!("{}  Refresh", icon::ARROWS_CLOCKWISE)).clicked()
@@ -1320,7 +1320,7 @@ impl App {
                             export = true;
                         }
                         if working {
-                            ui.spinner();
+                            crate::theme::spinner(ui);
                             ui.label(muted("Collecting data…"));
                         }
                     });

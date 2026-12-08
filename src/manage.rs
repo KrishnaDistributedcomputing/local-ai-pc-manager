@@ -262,6 +262,19 @@ pub struct Service {
     pub account: String,
     pub path: String,
     pub description: String,
+    /// Windows starts it when something needs it (a device, a network event, an RPC call), so a
+    /// stopped state is normal. Read from the service's `TriggerInfo` registry key.
+    pub trigger_start: bool,
+    /// "Automatic (Delayed Start)": starts a couple of minutes after sign-in and may stop again.
+    pub delayed: bool,
+}
+
+impl Service {
+    /// True for a service that should be running all the time: Automatic, not delayed, not started
+    /// on demand. Only these are worth a warning when they are stopped.
+    pub fn should_be_running(&self) -> bool {
+        self.start.eq_ignore_ascii_case("auto") && !self.delayed && !self.trigger_start
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

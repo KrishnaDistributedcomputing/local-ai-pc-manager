@@ -532,6 +532,15 @@ pub fn load_patches() -> Result<Patches, String> {
 // Services
 // ---------------------------------------------------------------------------------------------
 
+/// (starts on demand, delayed start) from the service's registry key. `name` has already passed
+/// `valid_service_name`, so it cannot climb out of the Services key.
+fn start_details(name: &str) -> (bool, bool) {
+    let key = format!(r"SYSTEM\CurrentControlSet\Services\{name}");
+    let trigger = winreg::key_exists(Root::Hklm, &format!(r"{key}\TriggerInfo"));
+    let delayed = winreg::read_dword(Root::Hklm, &key, "DelayedAutostart") == Some(1);
+    (trigger, delayed)
+}
+
 pub fn load_services() -> Result<Vec<Service>, String> {
     let con = WMIConnection::new().map_err(|e| format!("WMI is unavailable: {e}"))?;
     let rows = query(&con, "SELECT Name, DisplayName, State, StartMode, StartName, PathName, Description FROM Win32_Service")?;
@@ -540,14 +549,21 @@ pub fn load_services() -> Result<Vec<Service>, String> {
     let mut out: Vec<Service> = rows
         .iter()
         .filter(|r| matches!(r.get("Name"), Some(Variant::String(n)) if safety::valid_service_name(n)))
-        .map(|r| Service {
-            name: vs(r, "Name"),
-            display: vs(r, "DisplayName"),
-            state: vs(r, "State"),
-            start: vs(r, "StartMode"),
-            account: vs(r, "StartName"),
-            path: vs(r, "PathName"),
-            description: vs(r, "Description"),
+        .map(|r| {
+            let name = vs(r, "Name");
+            let start = vs(r, "StartMode");
+            let (trigger_start, delayed) = if start.eq_ignore_ascii_case("auto") { start_details(&name) } else { (false, false) };
+            Service {
+                name,
+                display: vs(r, "DisplayName"),
+                state: vs(r, "State"),
+                start,
+                account: vs(r, "StartName"),
+                path: vs(r, "PathName"),
+                description: vs(r, "Description"),
+                trigger_start,
+                delayed,
+            }
         })
         .collect();
     out.sort_by_key(|s| s.display.to_lowercase());

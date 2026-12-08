@@ -481,6 +481,8 @@ mod tests {
     use crate::agents::Agent;
     use crate::procs::{DiskRow, ProcRow};
 
+    // Preview-data test: on Windows the loader reads the real machine, so the demo values are not there.
+    #[cfg(not(windows))]
     #[test]
     fn crash_text_groups_names_and_stays_read_only() {
         let d = imp::load_crashes().expect("demo data");

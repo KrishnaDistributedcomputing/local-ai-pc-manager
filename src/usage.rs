@@ -257,6 +257,28 @@ pub struct Point {
     pub vram: Option<f32>,
 }
 
+/// Minutes in a range that were at or above a level.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Busy {
+    /// Minutes that had a reading.
+    pub covered: usize,
+    pub over: usize,
+}
+
+impl Busy {
+    /// Percent of the covered minutes (0 when there is nothing).
+    pub fn share(self) -> f32 {
+        if self.covered == 0 {
+            0.0
+        } else {
+            self.over as f32 * 100.0 / self.covered as f32
+        }
+    }
+}
+
+/// An hour of the day needs this many minutes of readings before it can be called the busiest.
+pub const MIN_HOUR_MINUTES: usize = 10;
+
 #[derive(Clone, Debug, Default)]
 pub struct History {
     pub minutes: VecDeque<Minute>,
@@ -326,6 +348,41 @@ impl History {
             vram: st(Metric::Vram),
             vram_total_mb: ms.iter().rev().map(|m| m.vram_total).find(|v| *v > 0).unwrap_or(0),
         }
+    }
+
+    /// How many of the minutes in `range` had an average of `threshold` percent or more.
+    pub fn busy(&self, now: i64, range: Range, offset: i64, m: Metric, threshold: f32) -> Busy {
+        let from = range.start(now, offset);
+        let mut b = Busy::default();
+        for x in self.all().filter(|x| x.t + 60 > from && x.t <= now) {
+            let a = x.agg(m);
+            if a.n == 0 {
+                continue;
+            }
+            b.covered += 1;
+            if a.avg >= threshold {
+                b.over += 1;
+            }
+        }
+        b
+    }
+
+    /// The local clock hour (0..=23) with the highest average of `m`, and that average. Hours with
+    /// fewer than `MIN_HOUR_MINUTES` of readings are skipped so a single busy minute is not a trend.
+    pub fn busiest_hour(&self, now: i64, range: Range, offset: i64, m: Metric) -> Option<(u8, f32)> {
+        let from = range.start(now, offset);
+        let mut sum = [0.0f64; 24];
+        let mut n = [0usize; 24];
+        for x in self.all().filter(|x| x.t + 60 > from && x.t <= now) {
+            let a = x.agg(m);
+            if a.n == 0 {
+                continue;
+            }
+            let h = (x.t + offset).div_euclid(3600).rem_euclid(24) as usize;
+            sum[h] += f64::from(a.avg);
+            n[h] += 1;
+        }
+        (0..24).filter(|&h| n[h] >= MIN_HOUR_MINUTES).map(|h| (h as u8, (sum[h] / n[h] as f64) as f32)).max_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     /// Chart points, oldest first: one per bucket from the start of the range to `now`.
@@ -466,6 +523,19 @@ pub struct Store {
 impl Store {
     pub fn open(now: i64) -> Store {
         if crate::llm::demo_mode() {
+            // Preview builds only: a screenshot can replay a real history file, moved so it ends now.
+            #[cfg(not(windows))]
+            if let Some(f) = std::env::var_os("TOOLBOX_SHOT_USAGE") {
+                let text = std::fs::read_to_string(&f).unwrap_or_default();
+                let mut minutes: VecDeque<Minute> = text.lines().filter_map(from_line).collect();
+                if let Some(last) = minutes.back().map(|m| m.t) {
+                    let shift = now.div_euclid(60) * 60 - last;
+                    for m in &mut minutes {
+                        m.t += shift;
+                    }
+                    return Store { hist: History::from_minutes(minutes), path: None, last_sample: None, last_prune: now };
+                }
+            }
             return Store { hist: History::from_minutes(demo_minutes(now)), path: None, last_sample: None, last_prune: now };
         }
         let path = file_path();

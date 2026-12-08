@@ -35,6 +35,7 @@ mod heal_page;
 
 mod guide;
 mod icons;
+mod insight;
 mod know_ingest;
 mod know_page;
 mod knowledge;
@@ -49,6 +50,7 @@ mod manage_pages;
 mod manage_win;
 mod office;
 mod office_page;
+mod pace;
 mod pages;
 mod pick;
 mod procs;
@@ -93,7 +95,6 @@ use procs::{Alerts, Protection, Sampler, Stats};
 use security::Scan;
 use theme::{ACCENT, AMBER, BORDER, CARD_HOVER, FAINT, GREEN, MUTED, RED, SIDEBAR, TEXT};
 
-const REFRESH: Duration = Duration::from_secs(2);
 const DEFAULT_CPU_PCT: f32 = 50.0;
 const DEFAULT_MEM_GB: f32 = 2.0;
 const DEFAULT_HOLD_SECS: f32 = 10.0;
@@ -218,7 +219,7 @@ impl App {
             icon_rx: None,
             url: String::new(),
             sampler: Stats::default(),
-            sampler_thread: timed!("sampler", Sampler::spawn(ctx.clone(), REFRESH)),
+            sampler_thread: timed!("sampler", Sampler::spawn(ctx.clone())),
             sort: SortBy::Cpu,
             selected: None,
             confirm_kill: None,
@@ -520,6 +521,16 @@ fn nav_item(ui: &mut egui::Ui, ic: &str, label: &str, selected: bool, badge: Opt
 impl eframe::App for App {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &root.ctx().clone();
+        let view = pace::View {
+            live_page: matches!(self.tab, Tab::Dashboard | Tab::Processes | Tab::System | Tab::Trainer),
+            minimized: ctx.input(|i| i.viewport().minimized.unwrap_or(false)),
+            focused: ctx.input(|i| i.viewport().focused.unwrap_or(true)),
+            trainer_page: self.tab == Tab::Trainer,
+            processes_page: self.tab == Tab::Processes,
+        };
+        if pace::publish(view) {
+            self.sampler_thread.wake(); // back in front: a fresh reading now, not in up to 10 s
+        }
         if let Some(s) = self.sampler_thread.latest() {
             self.on_sample(s);
         }

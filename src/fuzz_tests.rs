@@ -413,7 +413,7 @@ proptest! {
     ) {
         use crate::trainer::{decide, Conditions, Decision, Mode, OnActivity, RunState, TrainerConfig};
         let cfg = TrainerConfig { enabled, on_activity: if pause { OnActivity::Pause } else { OnActivity::Stop }, ..Default::default() };
-        let c = Conditions { idle_secs: idle, on_ac: ac, gpu_temp: temp, gpu_present: present, minute_of_day: minute, elevated: admin };
+        let c = Conditions { idle_secs: idle, on_ac: ac, gpu_temp: temp, gpu_present: present, minute_of_day: minute, elevated: admin, ..Conditions::default() };
         let d = decide(&cfg, &c, run, if manual { Mode::Manual } else { Mode::Auto }, hold);
         // Never start while elevated or too hot; never "resume/pause/continue" nothing.
         if admin || temp.is_some_and(|t| t > cfg.max_temp_c as f32 - crate::trainer::COOL_MARGIN) {

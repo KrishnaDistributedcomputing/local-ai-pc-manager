@@ -109,7 +109,7 @@ impl App {
                 ui.ctx().request_repaint_after(Duration::from_millis(500));
             }
             if self.agents.detect.loading() {
-                ui.spinner();
+                crate::theme::spinner(ui);
             } else if ui.button(format!("{}  Check again", icon::ARROW_CLOCKWISE)).clicked() {
                 refresh = true;
             }
@@ -187,7 +187,7 @@ impl App {
         card(ui, |ui| {
             let Some(d) = &detected else {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::theme::spinner(ui);
                     ui.label(ink("Looking for Copilot, Ollama and other models on this PC…"));
                 });
                 return;
@@ -240,7 +240,7 @@ impl App {
                 }
                 if detecting {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.spinner();
+                        crate::theme::spinner(ui);
                     });
                 }
             });
@@ -364,7 +364,7 @@ impl App {
             }
             if let Some(j) = &self.agents.tests[i] {
                 if j.loading() {
-                    ui.spinner();
+                    crate::theme::spinner(ui);
                     ui.label(muted("Testing…"));
                 } else if let Some(m) = j.ok() {
                     ui.add(egui::Label::new(RichText::new(format!("{} {m}", icon::CHECK_CIRCLE)).color(GREEN)).wrap());
@@ -402,7 +402,7 @@ impl App {
             );
             if installing {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::theme::spinner(ui);
                     ui.label(ink(format!("Installing… {elapsed} s")));
                 });
                 ui.add(

@@ -432,7 +432,7 @@ impl App {
                             Some(true) => pill(ui, Some(icon::CHECK_CIRCLE), "Ready", GREEN),
                             Some(false) => pill(ui, Some(icon::WARNING), "Not ready", AMBER),
                             None => {
-                                ui.spinner();
+                                crate::theme::spinner(ui);
                             }
                         }
                     });
@@ -536,7 +536,7 @@ impl App {
                             approve = Some(a.clone());
                         }
                         if busy {
-                            ui.spinner();
+                            crate::theme::spinner(ui);
                         }
                     });
                 });
@@ -589,7 +589,7 @@ impl App {
                     });
                     ui.horizontal(|ui| {
                         if self.agents.running.as_deref() == Some(a.id.as_str()) {
-                            ui.spinner();
+                            crate::theme::spinner(ui);
                             ui.label(caption("Running…"));
                         } else if self.agents.queued.contains(&a.id) {
                             ui.label(caption("Queued…"));

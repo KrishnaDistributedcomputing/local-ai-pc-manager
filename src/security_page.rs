@@ -63,7 +63,7 @@ impl App {
                         });
                     }
                     None => {
-                        ui.spinner();
+                        crate::theme::spinner(ui);
                         ui.label(muted("Running checks…"));
                     }
                 }
@@ -98,7 +98,7 @@ impl App {
             card(ui, |ui| match check {
                 None => {
                     ui.horizontal(|ui| {
-                        ui.spinner();
+                        crate::theme::spinner(ui);
                         ui.label(semi(title));
                         ui.label(caption("checking…"));
                     });

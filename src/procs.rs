@@ -234,19 +234,24 @@ pub struct Sampler {
 }
 
 impl Sampler {
-    pub fn spawn(ctx: eframe::egui::Context, every: Duration) -> Self {
+    pub fn spawn(ctx: eframe::egui::Context) -> Self {
         let (tx, rx) = channel();
         let (wake, wake_rx) = channel::<()>();
         std::thread::Builder::new()
             .name("sampler".to_owned())
             .spawn(move || {
                 let mut engine = Engine::new();
+                engine.all_io = false; // the first reading had them; later ones only for the Processes page
                 loop {
                     if tx.send(engine.s.clone()).is_err() {
                         break; // the window has closed
                     }
-                    ctx.request_repaint();
-                    match wake_rx.recv_timeout(every) {
+                    // Only a page with live numbers needs a new frame for every reading; the others pick
+                    // the reading up whenever they next draw (the usage history asks for one every 10 s).
+                    if crate::pace::live() {
+                        ctx.request_repaint();
+                    }
+                    match wake_rx.recv_timeout(crate::pace::sample_every()) {
                         Ok(()) | Err(RecvTimeoutError::Timeout) => {}
                         Err(RecvTimeoutError::Disconnected) => break,
                     }
@@ -287,6 +292,8 @@ struct Engine {
     last: Instant,
     started: Instant,
     cores: f32,
+    /// Read every process's disk counters, whatever page is open (agent tools do).
+    all_io: bool,
     s: Stats,
 }
 
@@ -301,6 +308,7 @@ impl Engine {
             cpus.first().map(|c| c.brand().trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Unknown CPU".to_owned());
         let mut e = Self {
             cores: cpus.len().max(1) as f32,
+            all_io: true,
             sys,
             disks: Disks::new_with_refreshed_list_specifics(DiskRefreshKind::everything()).ok(),
             networks: Networks::new_with_refreshed_list().ok(),
@@ -322,7 +330,10 @@ impl Engine {
             demo::fill(&mut self.s);
             return;
         }
-        let kind = ProcessRefreshKind::nothing().with_cpu().with_memory().with_disk_usage();
+        let mut kind = ProcessRefreshKind::nothing().with_cpu().with_memory();
+        if self.all_io || crate::pace::wants_disk_io() {
+            kind = kind.with_disk_usage();
+        }
         if let Some(sys) = self.sys.as_mut() {
             sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
             sys.refresh_cpu_usage();

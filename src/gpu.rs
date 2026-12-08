@@ -234,7 +234,11 @@ fn sampler(g: &Gpu, ctx: &eframe::egui::Context) {
                 }
             }
         }
-        ctx.request_repaint();
+        // The slow reading (usage history, waiting for idle) needs no new frame: whoever uses it
+        // reads the snapshot when they next draw.
+        if fast {
+            ctx.request_repaint();
+        }
     }
 }
 

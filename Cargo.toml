@@ -1,6 +1,6 @@
 [package]
 name = "windows-toolbox"
-version = "0.9.6"
+version = "0.9.7"
 edition = "2021"
 description = "Local AI PC Manager (formerly Windows Toolbox): a Windows PC manager with local-LLM agents, a GPU trainer and a 'Know my PC' index. Process manager, security checks, inventory, services, scheduled tasks and reports."
 license = "MIT"

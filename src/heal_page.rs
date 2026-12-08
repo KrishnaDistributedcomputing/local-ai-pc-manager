@@ -340,7 +340,7 @@ impl App {
                         match (&it.plan, &it.state) {
                             (_, ItemState::Running) => {
                                 ui.horizontal(|ui| {
-                                    ui.spinner();
+                                    crate::theme::spinner(ui);
                                     ui.label(ink("Fixing…"));
                                 });
                             }
@@ -671,6 +671,7 @@ fn demo_items(engine: &mut Engine, now: i64) {
         account: String::new(),
         path: String::new(),
         description: String::new(),
+        ..crate::manage::Service::default()
     };
     let was: std::collections::HashSet<String> = ["gupdate".to_owned()].into_iter().collect();
     for f in heal::eval_services(&[svc], &was, &[]) {

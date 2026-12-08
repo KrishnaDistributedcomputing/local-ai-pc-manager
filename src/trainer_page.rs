@@ -282,7 +282,7 @@ impl App {
                         match &info.status {
                             GpuStatus::Starting => {
                                 ui.horizontal(|ui| {
-                                    ui.spinner();
+                                    crate::theme::spinner(ui);
                                     ui.label(muted("Reading the GPU…"));
                                 });
                             }
@@ -458,6 +458,18 @@ impl App {
                 ui.add(egui::Label::new(RichText::new(&st.headline).size(15.0).family(theme::semibold_family()).color(TEXT)).wrap());
                 ui.add(egui::Label::new(RichText::new(format!("Next: {}", st.next)).size(13.5).color(tone)).wrap());
             });
+            if v.phase == Phase::Idle && v.config.enabled && v.status.starts_with("Waiting") && !v.elevated {
+                let util = info.samples.iter().filter_map(|x| x.util).fold(None, |a: Option<f32>, u| Some(a.map_or(u, |m| m.max(u))));
+                let lines = trainer::waiting_why(&v.config, v.idle_secs, util, info.max_temp());
+                card(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.label(semi("Why it is waiting"));
+                    ui.label(caption(&v.status));
+                    for l in &lines {
+                        ui.add(egui::Label::new(muted(l)).wrap());
+                    }
+                });
+            }
 
             // ---- one click
             if v.phase == Phase::Idle {
@@ -476,10 +488,10 @@ impl App {
                         one_click = true;
                     }
                     if busy {
-                        ui.spinner();
+                        crate::theme::spinner(ui);
                         ui.label(muted("Setting up…"));
                     } else if probing {
-                        ui.spinner();
+                        crate::theme::spinner(ui);
                         ui.label(muted("Checking this PC…"));
                     } else if ui.button(format!("{}  Check again", icon::ARROW_CLOCKWISE)).clicked() {
                         redetect = true;
@@ -499,7 +511,7 @@ impl App {
                 match &report {
                     None => {
                         ui.horizontal(|ui| {
-                            ui.spinner();
+                            crate::theme::spinner(ui);
                             ui.label(muted("Looking for your GPU, WSL2 and Python…"));
                         });
                     }
