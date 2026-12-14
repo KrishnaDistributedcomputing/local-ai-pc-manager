@@ -19,6 +19,26 @@ action and confirm it.
   <sub>Demo build with simulated data. The names, files and numbers in all screenshots are made up.</sub>
 </p>
 
+## Download
+
+| Get | Download | Size |
+| --- | --- | --- |
+| **Process Manager for Windows 10/11 (64-bit)**, the app itself. No installer, no administrator rights needed | [process-manager-0.10.0-win32-x64.exe](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.10.0/process-manager-0.10.0-win32-x64.exe) | 23.0 MB |
+| **VS Code extension** (Windows x64, includes the app) | [process-manager-0.10.0-win32-x64.vsix](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.10.0/process-manager-0.10.0-win32-x64.vsix) | 10.8 MB |
+| **MCP package for Claude Desktop** (read-only) | [process-manager-0.10.0.mcpb](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.10.0/process-manager-0.10.0.mcpb) | 9.2 MB |
+
+All files, including the checksums, are on the [v0.10.0 release page](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/tag/v0.10.0). To run the app, download the exe and double-click it.
+
+**Check the download.** In PowerShell, in the folder with the exe:
+
+```powershell
+Get-FileHash .\process-manager-0.10.0-win32-x64.exe -Algorithm SHA256
+```
+
+The result should be `d1d989f647e1afb6f9e621ceeeef82829b971bcc8539b06407aa96e4ebc369a4`. Do not run a file whose hash is different.
+
+**SmartScreen.** The exe is signed with a self-signed certificate, so Windows SmartScreen may say "Windows protected your PC". After the hash matches, click **More info**, then **Run anyway**.
+
 ## What it does
 
 | Area | Pages |
@@ -471,7 +491,7 @@ mock model. `TOOLBOX_DEMO` is ignored by the Windows build at run time.
 Signing is optional. If you want a signature, use **your own** certificate and keep the private key out of the repository
 ([docs/BUILDING.md](docs/BUILDING.md#optional-sign-with-your-own-certificate)).
 
-**Or download a release** from the GitHub Releases page, verify the checksum and signature, and unzip it
+**Or download a release**: see [Download](#download) at the top. Take the exe from the release page, verify the checksum and signature
 ([how to verify](docs/BUILD_AND_DEPLOY.md#74-verifying-a-download-for-users)). Releases are signed with a self-signed certificate, so
 Windows SmartScreen will warn ([why](docs/BUILD_AND_DEPLOY.md#9-smartscreen)).
 
