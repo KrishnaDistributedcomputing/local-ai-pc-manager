@@ -12,6 +12,7 @@ GitHub releases page.
 - Kept for compatibility: the program file `windows-toolbox.exe`, the settings and data folders named `Windows Toolbox`, the saved-credential
   names, the Task Scheduler folder `\Windows Toolbox\`, the reports folder `Documents\Windows Toolbox Reports`, and the GitHub repository name.
 - Earlier names: Local AI PC Manager, and before that Windows Toolbox.
+- **Dependency fix.** `serde`, `serde_core` and `serde_derive` 1.0.229 → 1.0.230, because 1.0.229 was yanked on crates.io and `cargo deny` failed on it in CI.
 
 ## v0.9.8 — Battery monitor
 
