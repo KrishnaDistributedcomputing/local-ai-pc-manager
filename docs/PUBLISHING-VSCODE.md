@@ -93,5 +93,6 @@ On the publisher page, the extension's **...** menu: **Unpublish** takes it off 
 ## Related
 
 - [MCP guide](MCP.md)
+- [Release checklist and incident steps](RELEASE-CHECKLIST.md)
 - [Extension README](../vscode-extension/README.md)
 - Microsoft: [Publishing Extensions](https://code.visualstudio.com/api/working-with-extensions/publishing-extension)

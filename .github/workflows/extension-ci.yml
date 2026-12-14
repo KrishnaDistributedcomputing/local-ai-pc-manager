@@ -96,6 +96,8 @@ jobs:
           PM_E2E_EXE="$GITHUB_WORKSPACE/target/debug/windows-toolbox" npm run test:e2e
       - name: Extension inside a real VS Code (downloads VS Code, runs under xvfb)
         working-directory: vscode-extension
-        run: PM_E2E_EXE="$GITHUB_WORKSPACE/target/debug/windows-toolbox" xvfb-run -a npm run test:integration
+        run: |
+          npm run build
+          PM_E2E_EXE="$GITHUB_WORKSPACE/target/debug/windows-toolbox" xvfb-run -a npm run test:integration
       - name: Registry and MCPB metadata are consistent
         run: python3 tools/check_registry_files.py
