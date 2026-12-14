@@ -1,7 +1,7 @@
 # Build, sign, install and run (with or without a GPU)
 
 This guide takes a Windows 10 or 11 PC, or a Linux/macOS machine you want to build on, from nothing to a running
-**Local AI PC Manager** (formerly Windows Toolbox). It covers PCs **with and without a GPU**. For a short "just compile it"
+**Process Manager** (formerly Local AI PC Manager and Windows Toolbox). It covers PCs **with and without a GPU**. For a short "just compile it"
 walkthrough (native Windows and `cargo-xwin` on Linux/macOS), start with [BUILDING.md](BUILDING.md).
 
 > **Honesty note.** Earlier releases (up to v0.9.1) were run on the author's Windows 11 PC. The Windows-only code added in v0.9.2
@@ -261,7 +261,7 @@ A release is a zip of the signed exe, the public certificate and the checksums, 
 zips are never committed; `.gitignore` excludes them).
 
 ```powershell
-$v = '0.9.8'
+$v = '0.9.9'
 $d = "LocalAIPCManager-v$v-x64"
 New-Item -ItemType Directory $d | Out-Null
 Copy-Item .\windows-toolbox.exe $d\
@@ -308,11 +308,11 @@ There is no installer.
 
 ```powershell
 $exe = "$env:LocalAppData\Programs\LocalAIPCManager\windows-toolbox.exe"
-$lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Local AI PC Manager.lnk'
+$lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Process Manager.lnk'
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
 $s.TargetPath = $exe
 $s.WorkingDirectory = Split-Path $exe
-$s.Description = 'Local AI PC Manager (Windows Toolbox)'
+$s.Description = 'Process Manager'
 $s.Save()
 ```
 

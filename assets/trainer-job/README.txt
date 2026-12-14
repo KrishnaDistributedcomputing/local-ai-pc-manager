@@ -1,4 +1,4 @@
-Default job for the GPU Idle Trainer (Local AI PC Manager)
+Default job for the GPU Idle Trainer (Process Manager)
 ==========================================================
 This folder is written by the "Set up and start (one click)" button. Do not edit bootstrap.py,
 train.py or requirements.txt: the app checks them before every start and refuses to run changed

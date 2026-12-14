@@ -187,7 +187,7 @@ fn details_list_the_things_that_help_and_nothing_secret() {
     };
     let t = build_details(&i);
     for want in [
-        "App: Local AI PC Manager 0.9.6 (beta)",
+        "App: Process Manager 0.9.6 (beta)",
         "Windows: Microsoft Windows 11 Pro 24H2 (build 26100.2314)",
         "CPU: Demo CPU",
         "RAM: 32.0 GB",

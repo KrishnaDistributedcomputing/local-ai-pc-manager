@@ -4,7 +4,7 @@ This is the short compile guide. It matches what CI runs (`.github/workflows/ci.
 release profile in `Cargo.toml` / `.cargo/config.toml`. For signing a published release, packaging,
 SmartScreen, GPU setup and troubleshooting, see [BUILD_AND_DEPLOY.md](BUILD_AND_DEPLOY.md).
 
-The program file is still named `windows-toolbox.exe` (the published product is **Local AI PC Manager**).
+The program file is still named `windows-toolbox.exe` (the app is now called **Process Manager**; it was Local AI PC Manager and Windows Toolbox before).
 
 ## What you need to run the app
 

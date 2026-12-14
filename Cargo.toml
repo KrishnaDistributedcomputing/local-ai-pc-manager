@@ -1,8 +1,8 @@
 [package]
 name = "windows-toolbox"
-version = "0.9.8"
+version = "0.9.9"
 edition = "2021"
-description = "Local AI PC Manager (formerly Windows Toolbox): a Windows PC manager with local-LLM agents, a GPU trainer and a 'Know my PC' index. Process manager, security checks, inventory, services, scheduled tasks and reports."
+description = "Process Manager (formerly Local AI PC Manager and Windows Toolbox): a Windows PC manager with local-LLM agents, a GPU trainer and a 'Know my PC' index. Process manager, security checks, inventory, services, scheduled tasks and reports."
 license = "MIT"
 repository = "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager"
 readme = "README.md"

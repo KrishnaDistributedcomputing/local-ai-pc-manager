@@ -135,7 +135,7 @@ thead th{{color:#8b93a7;font-weight:600;font-size:12px;text-transform:uppercase;
 .pass{{background:#0f3326;color:#34d399}}.warn{{background:#3a2c0c;color:#fbbf24}}.fail{{background:#3b1518;color:#f87171}}\
 .score{{font-size:44px;font-weight:700;margin-right:16px}}.row{{display:flex;align-items:center}}\
 .muted{{color:#8b93a7}}@media print{{body{{background:#fff;color:#000}}.card{{background:#fff;border-color:#ccc}}}}\
-</style><main><h1>System health report</h1><p class=sub>{h} &middot; generated {g} by Windows Toolbox {v} (read-only)</p>",
+</style><main><h1>System health report</h1><p class=sub>{h} &middot; generated {g} by Process Manager {v} (read-only)</p>",
         h = esc(&host),
         g = esc(&d.generated),
         v = env!("CARGO_PKG_VERSION"),

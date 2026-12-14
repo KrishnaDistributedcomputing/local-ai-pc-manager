@@ -385,7 +385,7 @@ impl App {
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.add(egui::Label::new(theme::semi("Local AI PC Manager").size(13.5)).extend());
+                        ui.add(egui::Label::new(theme::semi("Process Manager").size(13.5)).extend());
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 6.0;
                             theme::pill(ui, None, "Beta", AMBER);

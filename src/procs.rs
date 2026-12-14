@@ -489,7 +489,7 @@ mod native {
 
     fn explain(e: &windows::core::Error) -> String {
         if e.code().0 as u32 == 0x8007_0005 {
-            "access denied - try running Windows Toolbox as administrator".to_owned()
+            "access denied - try running Process Manager as administrator".to_owned()
         } else {
             e.message()
         }

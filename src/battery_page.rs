@@ -525,5 +525,5 @@ fn battery_chart(ui: &mut Ui, pts: &[battery::Point], now: i64, week: bool) {
                     }
                 });
         });
-    ui.label(caption("Gaps are times when Windows Toolbox was closed. Each point is the average of its minutes."));
+    ui.label(caption("Gaps are times when Process Manager was closed. Each point is the average of its minutes."));
 }

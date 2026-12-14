@@ -1,6 +1,6 @@
-# How Windows Toolbox works
+# How Process Manager works
 
-> *Local AI PC Manager* is the new name of *Windows Toolbox*; the executable, crate and data folder keep the old name.
+> *Process Manager* is the current name; it was called *Local AI PC Manager* and, before that, *Windows Toolbox*. The executable, crate and data folder keep the old name `windows-toolbox` / `Windows Toolbox`.
 
 Windows Toolbox is one `.exe` built in Rust with the `eframe`/`egui` UI library. There is no installer, service, driver or network component: it runs as you, on your PC only.
 

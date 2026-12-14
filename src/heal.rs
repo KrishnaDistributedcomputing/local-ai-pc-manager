@@ -644,9 +644,9 @@ pub fn eval_crash(prev: Option<&CrashObs>, safe_mode: bool, acknowledged: i64) -
             check: Check::Crash,
             key: format!("crash:{}", c.at),
             sev: Sev::Warn,
-            short: "Windows Toolbox closed unexpectedly".to_owned(),
+            short: "Process Manager closed unexpectedly".to_owned(),
             detail: format!(
-                "The last run of Windows Toolbox {} did not close normally.{} Details are in crash.log in the app's settings folder.",
+                "The last run of Process Manager {} did not close normally.{} Details are in crash.log in the app's settings folder.",
                 crate::safety::clip_text(&c.version, 20),
                 if c.note.is_empty() {
                     String::new()
@@ -663,7 +663,7 @@ pub fn eval_crash(prev: Option<&CrashObs>, safe_mode: bool, acknowledged: i64) -
             key: "safe_mode".to_owned(),
             sev: Sev::Warn,
             short: "Running in safe mode".to_owned(),
-            detail: "Windows Toolbox crashed twice within 5 minutes, so it restarted with the basic renderer and with the GPU Trainer, Know my PC re-scans, scheduled agents and automatic fixes switched off. Close it and open it again normally when you are ready.".to_owned(),
+            detail: "Process Manager crashed twice within 5 minutes, so it restarted with the basic renderer and with the GPU Trainer, Know my PC re-scans, scheduled agents and automatic fixes switched off. Close it and open it again normally when you are ready.".to_owned(),
             fix: None,
         });
     }

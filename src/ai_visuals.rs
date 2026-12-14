@@ -74,7 +74,7 @@ pub fn flow(ui: &mut Ui, info: &FlowInfo) {
     let (rect, p) = room(ui, 158.0);
     let nodes: [(&str, String, String, Color32); 4] = [
         (icon::USER, "You".to_owned(), "a question in Chat".to_owned(), ACCENT),
-        (icon::APP_WINDOW, "Windows Toolbox".to_owned(), "adds the facts, shows the answer".to_owned(), VIOLET),
+        (icon::APP_WINDOW, "Process Manager".to_owned(), "adds the facts, shows the answer".to_owned(), VIOLET),
         (
             icon::ROBOT,
             if info.cloud { info.provider.clone() } else { "Ollama".to_owned() },

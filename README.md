@@ -1,6 +1,6 @@
-# Local AI PC Manager [![Beta](https://img.shields.io/badge/status-beta-orange)](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager)
+# Process Manager [![Beta](https://img.shields.io/badge/status-beta-orange)](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager)
 
-*Formerly **Windows Toolbox**.* A single-file Windows desktop app (Rust, egui) that watches, checks and explains **your own PC**,
+*Formerly **Local AI PC Manager** and, before that, **Windows Toolbox**.* A single-file Windows desktop app (Rust, egui) that watches, checks and explains **your own PC**,
 and can use **local AI models** (Ollama) to do it privately: chat about your PC, ask questions of your own files, run scheduled
 AI "agents", and supervise a GPU training job while you are away.
 
@@ -15,7 +15,7 @@ action and confirm it.
 > uninstalling programs or cleaning files.
 
 <p align="center">
-  <img src="docs/images/hero.png" alt="Local AI PC Manager: dashboard, Chat with your PC, and GPU Trainer" width="1000"><br>
+  <img src="docs/images/hero.png" alt="Process Manager: dashboard, Chat with your PC, and GPU Trainer" width="1000"><br>
   <sub>Demo build with simulated data. The names, files and numbers in all screenshots are made up.</sub>
 </p>
 
@@ -84,7 +84,7 @@ model reply on the same process. Rust was chosen for that job, not as a slogan.
 - **Memory safety without a garbage collector.** The UI thread stays short; background work (sampler, self-healing, trainer
   supervisor, chat streaming) runs on ordinary threads. The type system prevents data races between them. There is no GC pause
   in the middle of a sample or a streamed token.
-- **One native exe, no runtime to install.** A release build is a single `windows-toolbox.exe`. The signed v0.9.8 build is
+- **One native exe, no runtime to install.** A release build is a single `windows-toolbox.exe`. The signed v0.9.9 build is
   **22,475,896 bytes (21.4 MB)**. There is no .NET, Python or Node runtime, no bundled Chromium, and no installer. Settings
   live under `%AppData%\Windows Toolbox`.
 - **Direct Windows APIs.** Win32, WMI, services, event logs and Credential Manager are called through the typed `windows`
@@ -499,7 +499,7 @@ are written, and you can press Stop.
 - The GPU Trainer needs an NVIDIA GPU (`nvidia-smi`); it supervises *your* training program and contains no machine-learning code.
 - Know my PC does not read PDFs yet. Secret scrubbing and "suspicious" flags are pattern based.
 - Models can be wrong. Suggestions are labelled as such and cannot change anything without your approval.
-- The window title and some screens still say "Windows Toolbox" (the former name).
+- The program file is still `windows-toolbox.exe`, and the settings and data folders are still named `Windows Toolbox` (under `%AppData%` and `%LocalAppData%`), so settings from earlier versions carry over. Task Scheduler entries for scheduled agents also stay in the `\Windows Toolbox\` folder.
 
 ## Licence
 

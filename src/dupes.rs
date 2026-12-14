@@ -1263,7 +1263,7 @@ pub fn run(
     };
     let mut results: Vec<Status> = Vec::new();
     if review.needs_admin() && !b.is_admin() {
-        let why = "Some items are installed for all users and need Windows Toolbox to run as administrator. Nothing was started.";
+        let why = "Some items are installed for all users and need Process Manager to run as administrator. Nothing was started.";
         b.audit(&audit_line(&b.stamp(), "refused", "-", why));
         emit(RunEvent::RestorePoint(Err("needs administrator".to_owned())));
         stop(emit, why, 0, &mut results);

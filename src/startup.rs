@@ -52,7 +52,7 @@ pub fn start_diag() {
         Ok(f) => {
             *lock_file(&DIAG) = Some(f);
             *DIAG_PATH.lock().unwrap_or_else(|e| e.into_inner()) = Some(path.clone());
-            diag(&format!("Windows Toolbox {} — diagnostic log {}", env!("CARGO_PKG_VERSION"), path.display()));
+            diag(&format!("Process Manager {} — diagnostic log {}", env!("CARGO_PKG_VERSION"), path.display()));
         }
         Err(e) => {
             let _ = writeln!(std::io::stderr(), "could not open {}: {e}", path.display());
@@ -94,13 +94,13 @@ pub fn install_panic_hook(headless: bool) {
             return;
         }
         let text = format!(
-            "Windows Toolbox {} crashed.\n\n{payload}\n\nat {loc}\n\nA copy of this message was written to:\n{}",
+            "Process Manager {} crashed.\n\n{payload}\n\nat {loc}\n\nA copy of this message was written to:\n{}",
             env!("CARGO_PKG_VERSION"),
             crash_log_path().display()
         );
         let _ = write_crash_log(&text);
         if !headless {
-            show_error("Windows Toolbox has stopped", &text);
+            show_error("Process Manager has stopped", &text);
         }
     }));
 }
@@ -166,7 +166,7 @@ pub fn renderer_from_args(args: &[String]) -> Option<RendererChoice> {
 
 fn viewport() -> ViewportBuilder {
     ViewportBuilder::default()
-        .with_title("Windows Toolbox")
+        .with_title("Process Manager")
         .with_icon(std::sync::Arc::new(IconData { rgba: ICON_RGBA.to_vec(), width: 128, height: 128 }))
         .with_inner_size([1280.0, 820.0])
         .with_min_inner_size([1000.0, 640.0])
@@ -205,7 +205,7 @@ fn describe(choice: RendererChoice) -> &'static str {
 fn launch(choice: RendererChoice) -> Result<(), eframe::Error> {
     diag(&format!("creating the window with {}", describe(choice)));
     eframe::run_native(
-        "Windows Toolbox",
+        "Process Manager",
         options_for(choice),
         Box::new(|cc| {
             diag("renderer ready, constructing the app");
@@ -316,7 +316,7 @@ fn run_window(args: &[String]) -> Result<(), eframe::Error> {
                 let err_text = err.to_string();
                 diag(&format!("{} failed: {err_text}", describe(choice)));
                 let _ = write_crash_log(&format!(
-                    "Windows Toolbox {} could not open its window ({})\n{err_text}",
+                    "Process Manager {} could not open its window ({})\n{err_text}",
                     env!("CARGO_PKG_VERSION"),
                     describe(choice)
                 ));
@@ -341,7 +341,7 @@ fn run_window(args: &[String]) -> Result<(), eframe::Error> {
                     .map(|p| format!("\n\nDiagnostic log:\n{}", p.display()))
                     .unwrap_or_default();
                 show_error(
-                    "Windows Toolbox could not start",
+                    "Process Manager could not start",
                     &format!(
                         "The window could not be created ({renderer}).\n\n{err_text}{extra}\n\nDetails were written to:\n{crash}{log_hint}",
                         renderer = describe(choice),

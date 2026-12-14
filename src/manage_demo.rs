@@ -265,7 +265,7 @@ pub fn load_events(log: LogName, range: Range) -> Result<Vec<Event>, String> {
     pause();
     if log == LogName::Security {
         return Err(
-            "Reading the Security log needs administrator rights. Right-click Windows Toolbox and choose \"Run as administrator\"."
+            "Reading the Security log needs administrator rights. Right-click Process Manager and choose \"Run as administrator\"."
                 .to_owned(),
         );
     }

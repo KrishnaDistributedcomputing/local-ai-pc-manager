@@ -200,6 +200,6 @@ pub fn usage_section(ui: &mut Ui, store: &Store, range: &mut Range, metrics: &[M
                         }
                     });
             });
-        ui.label(caption("Gaps are times when Windows Toolbox was closed. Each point is the average of its minutes."));
+        ui.label(caption("Gaps are times when Process Manager was closed. Each point is the average of its minutes."));
     });
 }

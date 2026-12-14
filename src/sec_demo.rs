@@ -46,7 +46,7 @@ pub const CHECKS: &[(&str, f32, CheckFn)] = &[
             .action("Open Windows Update", "ms-settings:windowsupdate")
     }),
     ("BitLocker (system drive)", 1.0, |_| {
-        Check::new(Status::Warn, "Could not read BitLocker status. Run Windows Toolbox as administrator to check it.")
+        Check::new(Status::Warn, "Could not read BitLocker status. Run Process Manager as administrator to check it.")
             .action("Open device encryption", "ms-settings:deviceencryption")
     }),
     ("Remote Desktop", 1.0, |_| {

@@ -847,7 +847,7 @@ pub fn hit_row(ui: &mut Ui, h: &Hit, open: &mut Option<(String, bool)>, goto: &m
             }
         }
         DocKind::System => {
-            ui.label(caption("System facts collected by Windows Toolbox"));
+            ui.label(caption("System facts collected by Process Manager"));
             if let Some(t) = system_tab(&h.path) {
                 if ui.small_button(format!("{}  Open that page", icon::ARROW_RIGHT)).clicked() {
                     *goto = Some(t);

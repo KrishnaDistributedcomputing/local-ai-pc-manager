@@ -518,7 +518,7 @@ fn sr_call(f: SrSetRestorePointW, event: u32, sequence: i64, text: &str) -> Resu
     if ok == 0 {
         return Err(match status {
             1058 => "System Restore is turned off for this drive (Windows reported the service is disabled)".to_owned(),
-            5 => "access denied: run Windows Toolbox as administrator to create restore points".to_owned(),
+            5 => "access denied: run Process Manager as administrator to create restore points".to_owned(),
             s => format!("System Restore refused (error {s})"),
         });
     }

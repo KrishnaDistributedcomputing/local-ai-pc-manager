@@ -57,7 +57,7 @@ pub fn for_tab(tab: Tab) -> PageGuide {
             flow: "The list is the latest sampler snapshot. When you click a row, the app records the PID, the name and the GetProcessTimes creation time. After you confirm, a worker thread opens the process, checks that identity, then acts.",
             thread: "List: sampler thread. End process and set priority: a worker thread (the same Ops pattern as services). The status bar updates when the worker finishes.",
             refresh: "Automatic, every 2 seconds. A successful action also wakes the sampler immediately.",
-            admin: "Not for your own processes. Elevated processes return “access denied” unless you run Windows Toolbox as administrator.",
+            admin: "Not for your own processes. Elevated processes return “access denied” unless you run Process Manager as administrator.",
             safety: "Protected system processes (PID 0–4, this app, csrss.exe and similar) cannot be ended. Windows recycles PIDs: if the name or start time no longer matches, nothing is changed. Ending a process loses unsaved data in it.",
             concept: "Handles and PID reuse (TOCTOU)",
             concept_body: "A PID is only a number, and Windows reuses numbers. Between your click and the action, that PID could belong to a different program — even one with the same name. The app compares the executable name and the creation time captured at selection. The process handle is owned by a RAII guard, so it is always closed.",
@@ -142,7 +142,7 @@ pub fn for_tab(tab: Tab) -> PageGuide {
             thread: "Job thread for the scan and for the review. A worker thread for the run, which sends progress to the page.",
             refresh: "Scan again, or automatically after a run.",
             admin: "Listing needs none. Removing all-users copies, creating a restore point and reading Prefetch need administrator rights; without them the page says so and refuses instead of half-working.",
-            safety: "No file is deleted by this app. Only an existing local .exe (never cmd, PowerShell, rundll32 or a script host) or a rebuilt msiexec /x {GUID} command is started, and the review shows it exactly. Visual C++, .NET, Windows SDKs, Python, Java, drivers, WebView2, Office components, system components and anything Windows Toolbox needs are never offered. Every item is re-checked right before it runs.",
+            safety: "No file is deleted by this app. Only an existing local .exe (never cmd, PowerShell, rundll32 or a script host) or a rebuilt msiexec /x {GUID} command is started, and the review shows it exactly. Visual C++, .NET, Windows SDKs, Python, Java, drivers, WebView2, Office components, system components and anything Process Manager needs are never offered. Every item is re-checked right before it runs.",
             concept: "Grouping by a normalised key, and re-checking before acting",
             concept_body: "Two names are the same app when they match after removing what changes between builds. The list you reviewed can be stale by the time you click, so the run re-reads the machine before every uninstaller and refuses anything that differs from what you saw.",
         },
@@ -304,7 +304,7 @@ pub fn for_tab(tab: Tab) -> PageGuide {
         },
         Tab::Guide => PageGuide {
             title: "Guide",
-            what: "A map of Windows Toolbox: how the parts fit together, how the app starts and runs, and a shortcut to each page's explanation. A button opens the full online learning page in your browser.",
+            what: "A map of Process Manager: how the parts fit together, how the app starts and runs, and a shortcut to each page's explanation. A button opens the full online learning page in your browser.",
             windows: "This page is drawn by the app itself. The learning-page button uses ShellExecuteW to open a fixed https URL in your default browser.",
             flow: "The diagram is painted in egui from the same architecture the program uses: a UI thread that never waits, a 2-second sampler, a security pool, and on-demand jobs and actions, all talking to Windows.",
             thread: "The UI thread only. Opening the learning page returns immediately.",
@@ -312,7 +312,7 @@ pub fn for_tab(tab: Tab) -> PageGuide {
             admin: "Nothing.",
             safety: "The learning-page address is a constant in the source, not something you type, so it cannot be pointed at a different site from inside the app.",
             concept: "One local program",
-            concept_body: "Windows Toolbox is a single .exe. There is no installer service and no network deployment. It runs as you, on this PC, and asks before it changes anything. The optional AI agents are part of the same program: they only send data to the model provider you choose, and their scheduled task (if you create one) just starts this .exe.",
+            concept_body: "Process Manager is a single .exe. There is no installer service and no network deployment. It runs as you, on this PC, and asks before it changes anything. The optional AI agents are part of the same program: they only send data to the model provider you choose, and their scheduled task (if you create one) just starts this .exe.",
         },
     }
 }
@@ -495,12 +495,12 @@ impl App {
 
     pub(crate) fn guide_ui(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 16.0;
-        page_header(ui, icon::BOOK_OPEN_TEXT, "Guide", "How Windows Toolbox works, in one place", |_| {});
+        page_header(ui, icon::BOOK_OPEN_TEXT, "Guide", "How Process Manager works, in one place", |_| {});
 
         card(ui, |ui| {
             ui.label(h2("The short version"));
             ui.add_space(6.0);
-            ui.label("Windows Toolbox is one .exe. There is no installer service, no agent and no network part. It runs as you, on this PC only.");
+            ui.label("Process Manager is one .exe. There is no installer service, no agent and no network part. It runs as you, on this PC only.");
             ui.add_space(6.0);
             ui.label("The window never waits on Windows. A sampler thread reads live numbers every 2 seconds. Security checks, inventory, logs and the like run on background jobs. Ending a process, changing a service or starting an uninstaller happens only after you confirm, on a worker thread.");
         });

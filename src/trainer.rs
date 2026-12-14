@@ -389,9 +389,9 @@ pub fn decide(cfg: &TrainerConfig, c: &Conditions, run: RunState, mode: Mode, ho
     let ac_ok = !cfg.ac_only || c.on_ac != Some(false);
     if c.elevated {
         return if run == RunState::None {
-            Decision::Wait("Windows Toolbox is running as administrator. Start it normally to use the trainer.".to_owned())
+            Decision::Wait("Process Manager is running as administrator. Start it normally to use the trainer.".to_owned())
         } else {
-            Decision::Stop("Windows Toolbox is running as administrator".to_owned())
+            Decision::Stop("Process Manager is running as administrator".to_owned())
         };
     }
     if run != RunState::None {

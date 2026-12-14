@@ -502,7 +502,7 @@ fn check_bitlocker(ctx: &Ctx) -> Check {
     let root = crate::cmd::system_root();
     let drive = root.get(..2).filter(|d| safety::valid_drive(d)).unwrap_or("C:").to_owned();
     let uri = "ms-settings:deviceencryption";
-    let need_admin = "Could not read BitLocker status. Run Windows Toolbox as administrator to check it.";
+    let need_admin = "Could not read BitLocker status. Run Process Manager as administrator to check it.";
     match run_hidden(&system_exe("manage-bde.exe"), &["-status", &drive], Duration::from_secs(20)) {
         Err(e) => {
             let mut c = Check::new(

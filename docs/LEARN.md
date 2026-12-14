@@ -1,6 +1,6 @@
-# Windows Toolbox: How It Works & Core Engineering
+# Process Manager: How It Works & Core Engineering
 
-> *Local AI PC Manager* is the new name of *Windows Toolbox*; the executable, crate and data folder keep the old name.
+> *Process Manager* is the current name; it was called *Local AI PC Manager* and, before that, *Windows Toolbox*. The executable, crate and data folder keep the old name.
 
 A friendly, practical tour of how every feature in **Windows Toolbox v0.9.1** works behind the window, and the core engineering ideas you can learn from it. Every code snippet below is quoted from the real source (file paths included; `...` marks lines I skipped).
 

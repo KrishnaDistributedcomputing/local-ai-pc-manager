@@ -543,7 +543,7 @@ fn toast_win(title: &str, body: &str, warning: bool) {
             dwInfoFlags: if warning { NIIF_WARNING } else { NIIF_INFO },
             ..Default::default()
         };
-        copy(&mut nid.szTip, "Windows Toolbox");
+        copy(&mut nid.szTip, "Process Manager");
         copy(&mut nid.szInfoTitle, title);
         copy(&mut nid.szInfo, body);
         if Shell_NotifyIconW(NIM_ADD, &nid).as_bool() {

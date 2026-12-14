@@ -1,6 +1,6 @@
 # Features and pages
 
-A page-by-page description of Local AI PC Manager (Windows Toolbox). Build, signing and deployment are in [BUILD_AND_DEPLOY.md](BUILD_AND_DEPLOY.md); version history in [../CHANGELOG.md](../CHANGELOG.md).
+A page-by-page description of Process Manager (formerly Local AI PC Manager and Windows Toolbox). Build, signing and deployment are in [BUILD_AND_DEPLOY.md](BUILD_AND_DEPLOY.md); version history in [../CHANGELOG.md](../CHANGELOG.md).
 
 ## Look and feel
 

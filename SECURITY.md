@@ -26,7 +26,7 @@ A signing key or token that was exposed is treated as compromised and replaced, 
 
 ## Threat model in short
 
-Local AI PC Manager (formerly Windows Toolbox) is a **single-user desktop program that manages the PC it runs on**. It is not a
+Process Manager (formerly Local AI PC Manager and Windows Toolbox) is a **single-user desktop program that manages the PC it runs on**. It is not a
 server, installs no service or driver, writes no registry values, has no auto-update and sends no telemetry.
 
 **What it protects**

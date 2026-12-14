@@ -5,6 +5,14 @@ as **Local AI PC Manager**; the program file is still `windows-toolbox.exe` and 
 named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
 GitHub releases page.
 
+## v0.9.9 — Renamed to Process Manager
+
+- The app is now called **Process Manager** (still marked *beta*). The new name is in the sidebar header, the window title, the tray tooltip, the
+  AI flow picture, the feedback report text, crash and self-healing messages, the Guide, and the program's file properties.
+- Kept for compatibility: the program file `windows-toolbox.exe`, the settings and data folders named `Windows Toolbox`, the saved-credential
+  names, the Task Scheduler folder `\Windows Toolbox\`, the reports folder `Documents\Windows Toolbox Reports`, and the GitHub repository name.
+- Earlier names: Local AI PC Manager, and before that Windows Toolbox.
+
 ## v0.9.8 — Battery monitor
 
 Found while checking what a real Windows 11 laptop (Surface Laptop Studio) reports: its battery holds 40.2 Wh when full against 56.3 Wh when new (**health 71%**,

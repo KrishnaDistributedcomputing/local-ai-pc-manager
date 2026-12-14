@@ -151,7 +151,7 @@ pub fn run(pid: u32) -> i32 {
             write_history(&history, now);
             say(
                 EventKind::FixFailed,
-                format!("Windows Toolbox crashed (exit code {code:#X}); it was not restarted: {why}. Open it yourself when you are ready."),
+                format!("Process Manager crashed (exit code {code:#X}); it was not restarted: {why}. Open it yourself when you are ready."),
             );
             0
         }
@@ -159,7 +159,7 @@ pub fn run(pid: u32) -> i32 {
             if !crate::heal::HealSettings::load().watchdog {
                 say(
                     EventKind::Note,
-                    format!("Windows Toolbox crashed (exit code {code:#X}); the crash watchdog is switched off, so it was not restarted."),
+                    format!("Process Manager crashed (exit code {code:#X}); the crash watchdog is switched off, so it was not restarted."),
                 );
                 return 0;
             }
@@ -171,12 +171,12 @@ pub fn run(pid: u32) -> i32 {
                 Ok(_) => say(
                     EventKind::Fixed,
                     format!(
-                        "Windows Toolbox crashed (exit code {code:#X}) → started again{}, OK",
+                        "Process Manager crashed (exit code {code:#X}) → started again{}, OK",
                         if safe_mode { " in safe mode (it crashed twice within 5 minutes)" } else { "" }
                     ),
                 ),
                 Err(e) => {
-                    say(EventKind::FixFailed, format!("Windows Toolbox crashed (exit code {code:#X}) → could not start it again: {e}"))
+                    say(EventKind::FixFailed, format!("Process Manager crashed (exit code {code:#X}) → could not start it again: {e}"))
                 }
             }
             0
