@@ -5,6 +5,13 @@ as **Local AI PC Manager**; the program file is still `windows-toolbox.exe` and 
 named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
 GitHub releases page.
 
+## v0.10.0 — MCP server and VS Code extension
+
+- **MCP server.** `windows-toolbox.exe --mcp` speaks the Model Context Protocol over stdio, so Copilot, Claude Desktop, Cursor and other assistants can read this PC: system summary, quick status, top processes, process details and tree, GPU, battery and battery history, usage trends, startup apps, services, security checks, installed apps and the self-healing findings, plus three resources and three prompts. Every reply is redacted (user name, PC name, profile paths, e-mail, IP and MAC addresses). No network, no window, no new dependency.
+- **Optional actions, off by default** (`--allow-actions`): end a process and open one of 12 Windows Settings pages. Each needs a confirmation (MCP elicitation, or a one-time token the assistant must get from you), Windows and security programs are refused, nothing elevates, nothing runs a shell, and everything is logged to `mcp-actions.log`.
+- **VS Code extension** (`vscode-extension/`): Processes, System, Battery and Health views, a status bar, commands, a walkthrough, and the MCP server registered for VS Code. Windows only.
+- **Packaging.** `server.json` for the MCP Registry (an `mcpb` package), an MCPB manifest for Claude Desktop, and CI and release workflows. The release workflow attaches the program, the `.vsix` and the `.mcpb` to a GitHub Release; publishing to the Marketplace and the Registry only runs when the maintainer has added the secrets.
+
 ## v0.9.9 — Renamed to Process Manager
 
 - The app is now called **Process Manager** (still marked *beta*). The new name is in the sidebar header, the window title, the tray tooltip, the

@@ -51,6 +51,7 @@ mod manage_demo;
 mod manage_pages;
 #[cfg(windows)]
 mod manage_win;
+mod mcp;
 mod office;
 mod office_page;
 mod pace;

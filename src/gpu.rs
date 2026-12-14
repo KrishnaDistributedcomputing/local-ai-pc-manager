@@ -262,6 +262,16 @@ fn find_smi() -> Option<String> {
     None
 }
 
+/// One reading on the calling thread (the MCP server and other worker-thread callers).
+pub fn read_blocking() -> Result<Vec<GpuSample>, String> {
+    if crate::llm::demo_mode() {
+        return Ok(demo_sample(1, false));
+    }
+    query().map_err(|e| match e {
+        QueryError::Missing(m) | QueryError::Failed(m) => m,
+    })
+}
+
 fn query() -> Result<Vec<GpuSample>, QueryError> {
     let Some(exe) = find_smi() else {
         return Err(QueryError::Missing(

@@ -15,6 +15,20 @@ use crate::sec_win as imp;
 
 pub use imp::open_action;
 
+/// One program that starts with Windows (Run keys, Startup folders), for the MCP server.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StartupItem {
+    pub source: String,
+    pub name: String,
+    /// The program's path only (arguments are left out: they can hold tokens).
+    pub program: String,
+}
+
+/// The startup programs, read only.
+pub fn startup_items() -> Vec<StartupItem> {
+    imp::startup_items()
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
     Pass,

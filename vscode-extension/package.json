@@ -1,0 +1,365 @@
+{
+  "name": "process-manager",
+  "displayName": "Process Manager",
+  "description": "See what is using your Windows PC (processes, CPU, memory, battery, health) in VS Code, and let Copilot and other AI tools ask Process Manager about it through MCP.",
+  "version": "0.10.0",
+  "publisher": "krishna-venkataraman",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1b2433",
+    "theme": "dark"
+  },
+  "homepage": "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager.git",
+    "directory": "vscode-extension"
+  },
+  "bugs": {
+    "url": "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/issues"
+  },
+  "engines": {
+    "vscode": "^1.101.0"
+  },
+  "categories": [
+    "Other",
+    "Visualization",
+    "AI"
+  ],
+  "keywords": [
+    "process manager",
+    "task manager",
+    "cpu",
+    "memory",
+    "battery",
+    "windows",
+    "mcp",
+    "model context protocol",
+    "copilot"
+  ],
+  "preview": true,
+  "extensionKind": [
+    "ui"
+  ],
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "processManager",
+          "title": "Process Manager",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "processManager": [
+        {
+          "id": "processManager.processes",
+          "name": "Processes",
+          "icon": "media/activity.svg",
+          "contextualTitle": "Process Manager"
+        },
+        {
+          "id": "processManager.system",
+          "name": "System"
+        },
+        {
+          "id": "processManager.battery",
+          "name": "Battery"
+        },
+        {
+          "id": "processManager.health",
+          "name": "Health",
+          "visibility": "collapsed"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "processManager.processes",
+        "when": "!processManager.available && processManager.checked",
+        "contents": "Process Manager for Windows was not found.\n[Choose the program…](command:processManager.chooseExecutable)\n[Open the download page](command:processManager.openDownloads)\nThis extension needs Windows and the Process Manager program (it is bundled in the Windows build of the extension)."
+      },
+      {
+        "view": "processManager.processes",
+        "when": "processManager.available && processManager.failed",
+        "contents": "Process Manager could not be started. See the log for details.\n[Show log](command:processManager.showOutput)\n[Try again](command:processManager.refresh)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "processManager.refresh",
+        "title": "Refresh",
+        "category": "Process Manager",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "processManager.setSort",
+        "title": "Sort Processes By…",
+        "category": "Process Manager",
+        "icon": "$(list-ordered)"
+      },
+      {
+        "command": "processManager.endProcess",
+        "title": "End Process…",
+        "category": "Process Manager",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "processManager.showProcessDetails",
+        "title": "Show Process Details",
+        "category": "Process Manager",
+        "icon": "$(info)"
+      },
+      {
+        "command": "processManager.copyPid",
+        "title": "Copy PID",
+        "category": "Process Manager"
+      },
+      {
+        "command": "processManager.openApp",
+        "title": "Open Process Manager App",
+        "category": "Process Manager",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "processManager.showHealthReport",
+        "title": "Show Health Report",
+        "category": "Process Manager",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "processManager.showOutput",
+        "title": "Show Log",
+        "category": "Process Manager"
+      },
+      {
+        "command": "processManager.openActionLog",
+        "title": "Open MCP Action Log",
+        "category": "Process Manager"
+      },
+      {
+        "command": "processManager.chooseExecutable",
+        "title": "Choose Process Manager Program…",
+        "category": "Process Manager"
+      },
+      {
+        "command": "processManager.openSettings",
+        "title": "Open Settings",
+        "category": "Process Manager",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "processManager.openDownloads",
+        "title": "Open Download Page",
+        "category": "Process Manager"
+      },
+      {
+        "command": "processManager.restartServer",
+        "title": "Restart the Process Manager Server",
+        "category": "Process Manager"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "processManager.endProcess",
+          "when": "false"
+        },
+        {
+          "command": "processManager.showProcessDetails",
+          "when": "false"
+        },
+        {
+          "command": "processManager.copyPid",
+          "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "processManager.refresh",
+          "when": "view == processManager.processes",
+          "group": "navigation@1"
+        },
+        {
+          "command": "processManager.setSort",
+          "when": "view == processManager.processes",
+          "group": "navigation@2"
+        },
+        {
+          "command": "processManager.showHealthReport",
+          "when": "view == processManager.health",
+          "group": "navigation@1"
+        },
+        {
+          "command": "processManager.refresh",
+          "when": "view != processManager.processes",
+          "group": "navigation@1"
+        },
+        {
+          "command": "processManager.openApp",
+          "when": "view == processManager.system",
+          "group": "navigation@2"
+        },
+        {
+          "command": "processManager.openSettings",
+          "when": "view == processManager.processes",
+          "group": "overflow@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "processManager.showProcessDetails",
+          "when": "view == processManager.processes && viewItem =~ /^process/",
+          "group": "1_info@1"
+        },
+        {
+          "command": "processManager.copyPid",
+          "when": "view == processManager.processes && viewItem =~ /^process/",
+          "group": "1_info@2"
+        },
+        {
+          "command": "processManager.endProcess",
+          "when": "view == processManager.processes && viewItem == process && config.processManager.allowActions",
+          "group": "9_danger@1"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Process Manager",
+      "properties": {
+        "processManager.executablePath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Full path to the Process Manager program (`process-manager.exe`). Leave empty to use the copy bundled with this extension, or one installed in the usual places. Can only be set in user settings, never by a workspace."
+        },
+        "processManager.refreshIntervalSeconds": {
+          "type": "number",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 3600,
+          "markdownDescription": "How often the views and the status bar refresh, in seconds (at least 3; `0` refreshes only when you press Refresh). Each refresh takes about a second of light CPU use."
+        },
+        "processManager.showStatusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show CPU, memory and battery in the status bar."
+        },
+        "processManager.processCount": {
+          "type": "number",
+          "default": 25,
+          "minimum": 5,
+          "maximum": 50,
+          "description": "How many processes the Processes view lists."
+        },
+        "processManager.processSort": {
+          "type": "string",
+          "enum": [
+            "cpu",
+            "memory",
+            "disk"
+          ],
+          "default": "cpu",
+          "description": "What the Processes view is sorted by."
+        },
+        "processManager.allowActions": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "markdownDescription": "Let this extension and AI tools use the **actions**: end a process and open a Settings page. Every action still asks you to confirm, and Windows and security programs are always refused. Off by default. Can only be set in user settings."
+        },
+        "processManager.mcp.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer Process Manager to VS Code's AI features (Copilot agent mode) as an MCP server."
+        }
+      }
+    },
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "processManager.mcp",
+        "label": "Process Manager"
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "processManager.start",
+        "title": "Get started with Process Manager",
+        "description": "See what is using your PC, and let Copilot look too.",
+        "steps": [
+          {
+            "id": "see",
+            "title": "See your processes",
+            "description": "Open the **Process Manager** view in the activity bar. It lists the programs using the most CPU, memory or disk, and refreshes by itself.\n[Open the view](command:workbench.view.extension.processManager)",
+            "media": {
+              "markdown": "media/walkthrough/see.md"
+            },
+            "completionEvents": [
+              "onView:processManager.processes"
+            ]
+          },
+          {
+            "id": "status",
+            "title": "Watch the status bar",
+            "description": "CPU, memory and battery are in the status bar. Click it to open the view.\n[Settings](command:processManager.openSettings)",
+            "media": {
+              "markdown": "media/walkthrough/status.md"
+            }
+          },
+          {
+            "id": "ask",
+            "title": "Ask Copilot",
+            "description": "In Copilot Chat, switch to **Agent** mode and ask *why is my PC slow?* Copilot can call Process Manager's read-only tools. Use the tools button to see them.\n[Show the MCP servers](command:workbench.mcp.listServer)",
+            "media": {
+              "markdown": "media/walkthrough/ask.md"
+            }
+          },
+          {
+            "id": "actions",
+            "title": "Optional: allow actions",
+            "description": "By default nothing can be changed. If you want to end a process from the view or let Copilot ask to, turn on **Allow Actions**. Every action asks you first.\n[Open the setting](command:workbench.action.openSettings?%5B%22processManager.allowActions%22%5D)",
+            "media": {
+              "markdown": "media/walkthrough/actions.md"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc -p . --noEmit",
+    "lint": "eslint .",
+    "test": "node scripts/test.mjs",
+    "test:e2e": "node scripts/test.mjs --e2e",
+    "test:integration": "node scripts/test.mjs --no-run && node out-test/test/integration/runIntegration.js",
+    "stage:exe": "node scripts/stage-exe.mjs",
+    "package": "node scripts/package.mjs",
+    "package:win": "node scripts/package.mjs --target win32-x64"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.0.0",
+    "@types/node": "^20.14.0",
+    "@types/vscode": "1.101.0",
+    "@vscode/test-electron": "^2.5.2",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.25.0",
+    "eslint": "^9.0.0",
+    "typescript": "~5.8.0",
+    "typescript-eslint": "^8.0.0"
+  }
+}

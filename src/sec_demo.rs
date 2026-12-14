@@ -15,6 +15,21 @@ pub fn is_admin() -> bool {
 
 pub fn open_action(_uri: &str) {}
 
+pub fn startup_items() -> Vec<crate::security::StartupItem> {
+    let item = |source: &str, name: &str, program: &str| crate::security::StartupItem {
+        source: source.to_owned(),
+        name: name.to_owned(),
+        program: program.to_owned(),
+    };
+    vec![
+        item("HKCU Run", "Updater", r"C:\Users\dana\AppData\Local\Temp\upd.exe"),
+        item("HKCU Run", "OneDrive", r"C:\Program Files\Microsoft OneDrive\OneDrive.exe"),
+        item("HKCU Run", "Discord", r"C:\Users\dana\AppData\Local\Discord\Update.exe"),
+        item("HKLM Run", "SecurityHealth", r"C:\Windows\System32\SecurityHealthSystray.exe"),
+        item("User Startup folder", "Slack.lnk", r"C:\Users\dana\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Slack.lnk"),
+    ]
+}
+
 fn d(sev: Sev, text: &str, pid: Option<u32>) -> Detail {
     Detail { text: text.to_owned(), sev, pid }
 }

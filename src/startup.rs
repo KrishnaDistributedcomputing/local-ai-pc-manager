@@ -255,6 +255,10 @@ pub fn run() -> Result<(), eframe::Error> {
     let args: Vec<String> = std::env::args().collect();
     let headless = has_flag(&args, "--headless") && has_flag(&args, "--run-agent");
     cmd::harden_process();
+    // MCP server mode (v0.10.0): protocol on stdin/stdout, no window.
+    if has_flag(&args, "--mcp") {
+        std::process::exit(crate::mcp::run(&args));
+    }
     if has_flag(&args, "--diag") {
         start_diag();
     }

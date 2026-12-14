@@ -29,6 +29,11 @@ A signing key or token that was exposed is treated as compromised and replaced, 
 Process Manager (formerly Local AI PC Manager and Windows Toolbox) is a **single-user desktop program that manages the PC it runs on**. It is not a
 server, installs no service or driver, writes no registry values, has no auto-update and sends no telemetry.
 
+**MCP mode (v0.10.0).** `--mcp` starts the same program as a local, stdio-only Model Context Protocol server: no network socket, no window, replies redacted,
+read-only unless started with `--allow-actions`. The two actions (end a process, open a fixed Settings page) need a confirmation every time, refuse Windows
+and security programs, never elevate, never run a shell, and are logged to `mcp-actions.log`. What an assistant does with the answers is up to the assistant
+you connect. See [docs/MCP.md](docs/MCP.md).
+
 **What it protects**
 
 - The PC and the user's data from *the program's own actions*: everything is read-only until the user clicks an action and confirms

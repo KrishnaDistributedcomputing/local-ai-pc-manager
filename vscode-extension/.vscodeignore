@@ -1,0 +1,10 @@
+**
+!package.json
+!README.md
+!CHANGELOG.md
+!LICENSE
+!media/**
+!out/extension.js
+!bin/process-manager.exe
+!bin/process-manager.exe.sha256
+media/**/*.psd

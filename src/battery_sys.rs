@@ -71,6 +71,12 @@ impl Battery {
     }
 }
 
+/// One reading on the calling thread (the MCP server).
+pub fn read_blocking() -> (Option<Reading>, Option<String>) {
+    let (raw, note) = imp::Reader::new().read();
+    (battery::reading(&raw), note)
+}
+
 fn worker(b: &Battery, ctx: &eframe::egui::Context) {
     let mut reader = imp::Reader::new();
     let mut last: Option<Instant> = None;

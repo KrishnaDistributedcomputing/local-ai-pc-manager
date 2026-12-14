@@ -594,13 +594,13 @@ fn check_guest(_: &Ctx) -> Check {
     .action("Open other users", uri)
 }
 
-struct StartupItem {
+struct RawItem {
     source: String,
     name: String,
     command: String,
 }
 
-fn check_startup(ctx: &Ctx) -> Check {
+fn raw_startup_items() -> Vec<RawItem> {
     let mut items = Vec::new();
     let run = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
     let once = r"SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce";
@@ -613,7 +613,7 @@ fn check_startup(ctx: &Ctx) -> Check {
         (Root::Hklm, wow, "Run (32-bit)"),
     ] {
         for (name, command) in winreg::enum_string_values(root, key) {
-            items.push(StartupItem { source: format!("{} {label}", root.label()), name, command });
+            items.push(RawItem { source: format!("{} {label}", root.label()), name, command });
         }
     }
     let folders = [
@@ -631,11 +631,24 @@ fn check_startup(ctx: &Ctx) -> Check {
                 if name.eq_ignore_ascii_case("desktop.ini") {
                     continue;
                 }
-                items.push(StartupItem { source: label.to_owned(), name, command: e.path().display().to_string() });
+                items.push(RawItem { source: label.to_owned(), name, command: e.path().display().to_string() });
             }
         }
     }
 
+    items
+}
+
+/// The startup programs for the MCP server: where they start from and the program path.
+pub fn startup_items() -> Vec<crate::security::StartupItem> {
+    raw_startup_items()
+        .into_iter()
+        .map(|i| crate::security::StartupItem { source: i.source, name: i.name, program: command_exe(&i.command) })
+        .collect()
+}
+
+fn check_startup(ctx: &Ctx) -> Check {
+    let items = raw_startup_items();
     let mut c = Check::new(Status::Pass, "");
     let (mut warn, mut bad) = (0, 0);
     for it in &items {

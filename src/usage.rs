@@ -525,6 +525,15 @@ pub fn append_line(path: &Path, m: &Minute) -> Result<(), String> {
     writeln!(f, "{}", to_line(m)).map_err(|e| e.to_string())
 }
 
+/// The saved history, read only (nothing is rewritten), for the MCP server. The preview build
+/// returns the believable demo week.
+pub fn load_readonly(now: i64) -> History {
+    if crate::llm::demo_mode() {
+        return History::from_minutes(demo_minutes(now));
+    }
+    History::from_minutes(read_file(&file_path(), now).0)
+}
+
 pub fn file_path() -> PathBuf {
     crate::heal::log_path().with_file_name("usage-history").join("minutes.csv")
 }

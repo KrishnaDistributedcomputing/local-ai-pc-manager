@@ -222,6 +222,13 @@ flowchart TD
   Files["Answers written from your files"] --> Block["Never reach this path: file text is untrusted"]
 ```
 
+## Use it from your AI assistant and VS Code
+
+Process Manager is also an **MCP server** (`windows-toolbox.exe --mcp`) and has a **VS Code extension**:
+
+- **Ask Copilot, Claude Desktop or Cursor** about your PC (*why is it slow, how is the battery, what starts with Windows*) using real, redacted data. Read-only by default; the two optional actions (end a program, open a Settings page) always ask you first, refuse Windows and security programs, never elevate and are logged. See [docs/MCP.md](docs/MCP.md).
+- **VS Code extension** (`vscode-extension/`): activity-bar views for processes, system, battery and health findings, a status bar, and the MCP server registered for you.
+
 ## Privacy and safety in short
 
 - **Local first.** Ollama on `localhost` is the default. Cloud providers are labelled, and the app asks before sending passages of
@@ -481,6 +488,8 @@ are written, and you can press Stop.
 | --- | --- |
 | [docs/BUILDING.md](docs/BUILDING.md) | How to compile: native Windows, cross-build with cargo-xwin, tests, running, optional self-signing with your own certificate |
 | [docs/BUILD_AND_DEPLOY.md](docs/BUILD_AND_DEPLOY.md) | Longer guide: signing and packaging a release, install, GPU and no-GPU setup, enterprise deployment, troubleshooting |
+| [docs/MCP.md](docs/MCP.md) | The MCP server: install in VS Code, Claude Desktop and Cursor, every tool, privacy, the confirmation rules for actions |
+| [docs/PUBLISHING-VSCODE.md](docs/PUBLISHING-VSCODE.md) | Packaging and publishing the VS Code extension to the Marketplace (web upload, Trusted Publishing) |
 | [docs/FEATURES.md](docs/FEATURES.md) | Look and feel, every page, AI agent setup, limitations, the Linux preview |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Threads, data flow, Windows APIs, diagrams |
 | [docs/diagrams](docs/diagrams) | Mermaid sources for the diagrams in this README |

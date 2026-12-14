@@ -153,6 +153,10 @@ and in Chat's model drop-down; there is nothing to type. Embedding-only models a
 Files: agents `agents.json`, run history `runs\<agent>\*.json` (newest 50 per agent by default, at most
 200, 50 MB in total), approvals `approvals.json`, all under `%AppData%\Windows Toolbox\agents\`.
 
+## MCP server and VS Code extension
+
+`windows-toolbox.exe --mcp` runs the program as a Model Context Protocol server over stdio (no window, no network) so AI assistants can read processes, system, GPU, battery, trends, startup apps, services, security checks, installed apps and self-healing findings, all redacted. `--allow-actions` adds two actions that always ask first. The VS Code extension in `vscode-extension/` shows the same data in the activity bar and status bar. Both are described in [MCP.md](MCP.md). The Linux preview (`TOOLBOX_DEMO=1`) serves demo data over the same protocol, which is how the tests run.
+
 ## Notes and limitations
 
 - Changing priority of, or ending, processes owned by other users or elevated processes needs

@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "out-test",
+    "sourceMap": false,
+    "noEmit": false
+  },
+  "include": [
+    "src/model.ts",
+    "src/exe.ts",
+    "src/mcpClient.ts",
+    "src/test/**/*.ts"
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.KrishnaDistributedcomputing/process-manager",
+  "title": "Process Manager",
+  "description": "Read-only view of your Windows PC for AI assistants: processes, CPU, memory, GPU, battery, security.",
+  "repository": {
+    "url": "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager",
+  "version": "0.10.0",
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.10.0/process-manager-0.10.0.mcpb",
+      "version": "0.10.0",
+      "fileSha256": "061204f3b29cbc2f0feb309e60bd6c9235daa72ff0fa13de1040f8ea32830aee",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
