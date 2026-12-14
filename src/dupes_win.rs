@@ -282,7 +282,7 @@ fn collect_usage(entries: &[AppEntry], icons: &HashMap<String, String>, notes: &
     let assoc = association_commands();
     let pf = prefetch();
     if pf.is_none() {
-        notes.push("Last-run dates are not available: Windows only lets administrators read the Prefetch folder. Choices rest on versions, running programs, startup entries and default apps. Restart Windows Toolbox as administrator for dates.".to_owned());
+        notes.push("Last-run dates are not available: Windows only lets administrators read the Prefetch folder. Choices rest on versions, running programs, startup entries and default apps. Restart Procwell as administrator for dates.".to_owned());
     }
     let mut map = HashMap::new();
     for e in entries {
@@ -518,7 +518,7 @@ fn sr_call(f: SrSetRestorePointW, event: u32, sequence: i64, text: &str) -> Resu
     if ok == 0 {
         return Err(match status {
             1058 => "System Restore is turned off for this drive (Windows reported the service is disabled)".to_owned(),
-            5 => "access denied: run Process Manager as administrator to create restore points".to_owned(),
+            5 => "access denied: run Procwell as administrator to create restore points".to_owned(),
             s => format!("System Restore refused (error {s})"),
         });
     }

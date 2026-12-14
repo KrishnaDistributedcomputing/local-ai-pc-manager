@@ -378,7 +378,7 @@ fn handle(c: Cmd, queue: &mut VecDeque<(String, &'static str)>) {
 // Headless runs (Windows scheduled task)
 // ---------------------------------------------------------------------------------------------
 
-/// `windows-toolbox.exe --run-agent <id> --headless`. Returns the process exit code. Only
+/// `procwell.exe --run-agent <id> --headless`. Returns the process exit code. Only
 /// agents that have "Run when the app is closed" switched on can be run this way.
 pub fn headless(args: &[String]) -> Option<i32> {
     let i = args.iter().position(|a| a == "--run-agent")?;
@@ -400,7 +400,7 @@ pub fn headless(args: &[String]) -> Option<i32> {
     }
 }
 
-/// The Task Scheduler name for an agent's task (under a "Windows Toolbox" folder).
+/// The Task Scheduler name for an agent's task (under a "Windows Toolbox" folder, the original name, kept so existing tasks keep working).
 pub fn task_name(id: &str) -> String {
     format!(r"\Windows Toolbox\Agent {id}")
 }
@@ -459,7 +459,7 @@ pub fn register_task(agent: &Agent) -> Result<String, String> {
     }
     #[cfg(not(windows))]
     {
-        schtasks_args(agent, "/opt/windows-toolbox.exe")?;
+        schtasks_args(agent, "/opt/procwell.exe")?;
         Ok(format!("Demo: would create the scheduled task {}", task_name(&agent.id)))
     }
 }
@@ -521,7 +521,7 @@ fn toast_win(title: &str, body: &str, warning: bool) {
         let Ok(hwnd) = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             w!("STATIC"),
-            w!("Windows Toolbox notification"),
+            w!("Procwell notification"),
             WINDOW_STYLE(0),
             0,
             0,
@@ -543,7 +543,7 @@ fn toast_win(title: &str, body: &str, warning: bool) {
             dwInfoFlags: if warning { NIIF_WARNING } else { NIIF_INFO },
             ..Default::default()
         };
-        copy(&mut nid.szTip, "Process Manager");
+        copy(&mut nid.szTip, "Procwell");
         copy(&mut nid.szInfoTitle, title);
         copy(&mut nid.szInfo, body);
         if Shell_NotifyIconW(NIM_ADD, &nid).as_bool() {
@@ -598,7 +598,7 @@ mod tests {
     fn task_arguments() {
         let mut a =
             Agent { id: "daily-health".into(), name: "x".into(), schedule: Schedule::Daily { hour: 8, minute: 5 }, ..Agent::default() };
-        let args = schtasks_args(&a, r"C:\Tools\windows-toolbox.exe").unwrap();
+        let args = schtasks_args(&a, r"C:\Tools\procwell.exe").unwrap();
         assert_eq!(
             args,
             [
@@ -606,7 +606,7 @@ mod tests {
                 "/TN",
                 r"\Windows Toolbox\Agent daily-health",
                 "/TR",
-                r#""C:\Tools\windows-toolbox.exe" --run-agent daily-health --headless"#,
+                r#""C:\Tools\procwell.exe" --run-agent daily-health --headless"#,
                 "/F",
                 "/SC",
                 "DAILY",

@@ -1,8 +1,8 @@
 [package]
-name = "windows-toolbox"
-version = "0.10.0"
+name = "procwell"
+version = "0.11.0"
 edition = "2021"
-description = "Process Manager (formerly Local AI PC Manager and Windows Toolbox): a Windows PC manager with local-LLM agents, a GPU trainer and a 'Know my PC' index. Process manager, security checks, inventory, services, scheduled tasks and reports."
+description = "Procwell (formerly Process Manager, Local AI PC Manager and Windows Toolbox): a Windows PC manager with local-LLM agents, a GPU trainer and a 'Know my PC' index. Process manager, security checks, inventory, services, scheduled tasks and reports."
 license = "MIT"
 repository = "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager"
 readme = "README.md"
@@ -53,6 +53,7 @@ features = [
     "Win32_Security_Cryptography_Catalog",
     "Win32_Security_Credentials",
     "Win32_Security_WinTrust",
+    "Win32_System_Console",
     "Win32_System_Registry",
     "Win32_Storage_FileSystem",
     "Win32_System_Services",

@@ -489,7 +489,7 @@ mod native {
 
     fn explain(e: &windows::core::Error) -> String {
         if e.code().0 as u32 == 0x8007_0005 {
-            "access denied - try running Process Manager as administrator".to_owned()
+            "access denied - try running Procwell as administrator".to_owned()
         } else {
             e.message()
         }
@@ -677,7 +677,7 @@ mod tests {
         use super::{protection, Protection};
         assert_eq!(protection(4, "System"), Protection::Critical);
         assert_eq!(protection(900, "LSASS.EXE"), Protection::Critical);
-        assert_eq!(protection(std::process::id(), "windows-toolbox.exe"), Protection::Critical);
+        assert_eq!(protection(std::process::id(), "procwell.exe"), Protection::Critical);
         assert_eq!(protection(5000, "explorer.exe"), Protection::Warn);
         assert_eq!(protection(5000, "notepad.exe"), Protection::None);
     }

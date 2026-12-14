@@ -1,4 +1,4 @@
-// The parsing and presentation layer: turns what the Process Manager MCP server returns into
+// The parsing and presentation layer: turns what the Procwell MCP server returns into
 // plain "nodes" (for the tree views) and short strings (status bar, report). It does not import
 // "vscode", so it is unit-tested with node:test. It reads defensively: a field that is missing or
 // has the wrong type becomes a default instead of an error, so a newer or older program still works.
@@ -94,7 +94,7 @@ export function processNodes(data: unknown, sort: SortBy): Node[] {
       id: "p" + pid,
       label: name,
       description: order.map((k) => parts[k]).join(" · "),
-      tooltip: [name + "  (PID " + pid + ")", "CPU " + fmtPct(cpu), "Memory " + fmtMb(mem), "Disk " + fmtRate(disk), protectedProc ? "Protected: Process Manager never ends this program" : ""]
+      tooltip: [name + "  (PID " + pid + ")", "CPU " + fmtPct(cpu), "Memory " + fmtMb(mem), "Disk " + fmtRate(disk), protectedProc ? "Protected: Procwell never ends this program" : ""]
         .filter(Boolean)
         .join("\n"),
       icon: protectedProc ? "lock" : "server-process",
@@ -320,11 +320,11 @@ export function statusBar(data: unknown): StatusBar {
     lines.push("Battery " + fmtPct(pct) + " · " + str(b.state));
     if (onBattery && pct <= 20) warn = true;
   }
-  return { text, tooltip: lines.join("\n") + "\n\nClick to open Process Manager", warn };
+  return { text, tooltip: lines.join("\n") + "\n\nClick to open Procwell", warn };
 }
 
 export function healthReportMarkdown(parts: { summary?: unknown; security?: unknown; findings?: unknown; generated: string }): string {
-  const lines = ["# Process Manager health report", "", "_" + parts.generated + "_", ""];
+  const lines = ["# Procwell health report", "", "_" + parts.generated + "_", ""];
   const s = rec(parts.summary);
   if (Object.keys(s).length) {
     const cpu = rec(s.cpu);
@@ -352,4 +352,14 @@ export function healthReportMarkdown(parts: { summary?: unknown; security?: unkn
     lines.push("### " + str(e.check) + " (" + str(e.time) + ")", "", str(e.text), "", str(e.what_it_means), "", "**What to do:** " + str(e.what_to_do), "");
   }
   return lines.join("\n");
+}
+
+/** The files that "procwell.exe --snapshot" says it wrote ("Wrote JSON: <path>", "Wrote Markdown: <path>"). */
+export function parseSnapshotOutput(stdout: string): { json?: string; md?: string } {
+  const out: { json?: string; md?: string } = {};
+  for (const line of stdout.split(/\r?\n/)) {
+    const m = /^Wrote (JSON|Markdown): (.+?)\s*$/.exec(line);
+    if (m) out[m[1] === "JSON" ? "json" : "md"] = m[2];
+  }
+  return out;
 }

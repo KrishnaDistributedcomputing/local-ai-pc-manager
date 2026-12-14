@@ -21,6 +21,8 @@ pub struct ProcMeta {
     pub exe: Option<String>,
     pub start_unix: u64,
     pub run_secs: u64,
+    /// As sysinfo reports it ("Run", "Sleep", ...; Windows mostly says "Run").
+    pub status: String,
 }
 
 pub trait Host {
@@ -42,6 +44,8 @@ pub trait Host {
     /// One line in the MCP action log (the app's config folder, `mcp-actions.log`).
     fn log_action(&self, line: &str);
     fn now(&self) -> i64;
+    /// Windows edition and build, for the process snapshot.
+    fn os_name(&self) -> String;
     /// The Windows folder (programs under it are never ended through MCP).
     fn windows_dir(&self) -> Option<String>;
 }
@@ -68,6 +72,7 @@ impl Host for RealHost {
                 exe: p.exe().map(|e| e.display().to_string()),
                 start_unix: p.start_time(),
                 run_secs: p.run_time(),
+                status: p.status().to_string(),
             })
             .collect()
     }
@@ -135,6 +140,17 @@ impl Host for RealHost {
     fn windows_dir(&self) -> Option<String> {
         cfg!(windows).then(crate::cmd::system_root)
     }
+
+    fn os_name(&self) -> String {
+        if crate::llm::demo_mode() {
+            return "Windows 11 Pro 24H2 (sample data)".to_owned();
+        }
+        let name = sysinfo::System::long_os_version().unwrap_or_else(|_| "Windows".to_owned());
+        match sysinfo::System::kernel_version() {
+            Ok(b) => format!("{name} (build {b})"),
+            Err(_) => name,
+        }
+    }
 }
 
 /// Preview build: parents and paths for the demo process list (see `procs_demo`).
@@ -174,7 +190,14 @@ fn demo_meta(now: i64) -> Vec<ProcMeta> {
     T.iter()
         .map(|&(pid, parent, exe)| {
             let run_secs = 600 + u64::from(pid) * 7 % 90_000;
-            ProcMeta { pid, parent, exe: (!exe.is_empty()).then(|| exe.to_owned()), start_unix: now.saturating_sub(run_secs), run_secs }
+            ProcMeta {
+                pid,
+                parent,
+                exe: (!exe.is_empty()).then(|| exe.to_owned()),
+                start_unix: now.saturating_sub(run_secs),
+                run_secs,
+                status: "Run".to_owned(),
+            }
         })
         .collect()
 }

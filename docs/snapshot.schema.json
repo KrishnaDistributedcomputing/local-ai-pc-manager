@@ -1,0 +1,280 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/blob/main/docs/snapshot.schema.json",
+  "title": "Procwell process snapshot",
+  "description": "One point-in-time capture of every running process on a Windows PC, written by `procwell.exe --snapshot` and returned by the MCP tool `snapshot_processes` and the resource `procwell://snapshot/latest`. Strings are redacted (user name, PC name, profile folders, e-mail, IP and MAC addresses). Command lines, environment variables, open files and network connections are never collected. New optional fields may be added without a version change; `schema_version` changes only when a field is removed or changes meaning.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "generator",
+    "timestamp",
+    "timestamp_unix",
+    "host",
+    "flag_rules",
+    "summary",
+    "processes",
+    "notes"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "Version of this schema."
+    },
+    "generator": {
+      "type": "string",
+      "description": "Program and version, for example \"Procwell 0.11.0\"."
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the snapshot was taken, ISO 8601, UTC."
+    },
+    "timestamp_unix": {
+      "type": "integer",
+      "description": "The same moment as Unix seconds."
+    },
+    "host": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "os",
+        "cpu_model",
+        "cpu_logical_cores",
+        "cpu_usage_percent",
+        "memory_total_mb",
+        "memory_used_mb",
+        "memory_used_percent",
+        "uptime_seconds"
+      ],
+      "properties": {
+        "os": {
+          "type": "string",
+          "description": "Windows edition and build."
+        },
+        "cpu_model": {
+          "type": "string"
+        },
+        "cpu_logical_cores": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cpu_usage_percent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Whole-CPU use over about one second."
+        },
+        "memory_total_mb": {
+          "type": "number",
+          "minimum": 0
+        },
+        "memory_used_mb": {
+          "type": "number",
+          "minimum": 0
+        },
+        "memory_used_percent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "uptime_seconds": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "flag_rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The thresholds behind the flags, so a reader knows what they mean.",
+      "required": [
+        "high_cpu_percent",
+        "high_memory_mb",
+        "high_memory_percent_of_ram"
+      ],
+      "properties": {
+        "high_cpu_percent": {
+          "type": "number",
+          "description": "`high_cpu` is set at or above this share of the whole CPU."
+        },
+        "high_memory_mb": {
+          "type": "integer",
+          "description": "`high_memory` is set at or above this many MB..."
+        },
+        "high_memory_percent_of_ram": {
+          "type": "number",
+          "description": "...or at or above this share of installed RAM."
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "process_count",
+        "processes_omitted",
+        "flagged_count",
+        "top_n",
+        "top_cpu",
+        "top_memory"
+      ],
+      "properties": {
+        "process_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Every process that was running."
+        },
+        "processes_omitted": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many the `processes` list leaves out. Always 0 in files written by --snapshot; the MCP tool trims very long lists to the most interesting processes."
+        },
+        "flagged_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "top_n": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "top_cpu": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pid",
+              "name",
+              "cpu_percent"
+            ],
+            "properties": {
+              "pid": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "name": {
+                "type": "string"
+              },
+              "cpu_percent": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "top_memory": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pid",
+              "name",
+              "memory_mb"
+            ],
+            "properties": {
+              "pid": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "name": {
+                "type": "string"
+              },
+              "memory_mb": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    "processes": {
+      "type": "array",
+      "description": "Sorted by pid.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pid",
+          "parent_pid",
+          "name",
+          "exe_path",
+          "cpu_percent",
+          "memory_mb",
+          "start_time",
+          "status",
+          "flags"
+        ],
+        "properties": {
+          "pid": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "parent_pid": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Null when unknown. A parent may have exited (pids are reused), so a parent that is not in the list is normal."
+          },
+          "name": {
+            "type": "string"
+          },
+          "exe_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Full path of the program; null when Windows does not let a non-administrator read it."
+          },
+          "cpu_percent": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Share of the whole CPU (all cores), not of one core."
+          },
+          "memory_mb": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Working set in MB."
+          },
+          "start_time": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "ISO 8601, UTC; null when unknown."
+          },
+          "status": {
+            "type": "string",
+            "description": "As reported by Windows (mostly \"Run\"), or \"unknown\"."
+          },
+          "flags": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "high_cpu",
+                "high_memory",
+                "running_from_temp"
+              ]
+            },
+            "description": "Simple hints, not verdicts."
+          }
+        }
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What is and is not collected."
+    }
+  }
+}

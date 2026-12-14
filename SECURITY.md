@@ -26,7 +26,7 @@ A signing key or token that was exposed is treated as compromised and replaced, 
 
 ## Threat model in short
 
-Process Manager (formerly Local AI PC Manager and Windows Toolbox) is a **single-user desktop program that manages the PC it runs on**. It is not a
+Procwell (formerly Process Manager, Local AI PC Manager and Windows Toolbox) is a **single-user desktop program that manages the PC it runs on**. It is not a
 server, installs no service or driver, writes no registry values, has no auto-update and sends no telemetry.
 
 **MCP mode (v0.10.0).** `--mcp` starts the same program as a local, stdio-only Model Context Protocol server: no network socket, no window, replies redacted,

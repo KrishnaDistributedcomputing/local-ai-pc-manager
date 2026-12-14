@@ -588,7 +588,7 @@ fn win32_code(e: &windows::core::Error) -> u32 {
 
 fn svc_err(what: &str, e: &windows::core::Error) -> String {
     match win32_code(e) {
-        5 => format!("{what}: access denied - run Process Manager as administrator"),
+        5 => format!("{what}: access denied - run Procwell as administrator"),
         1051 => format!("{what}: other running services depend on it"),
         1058 => format!("{what}: the service is disabled"),
         1060 => format!("{what}: the service does not exist"),
@@ -719,7 +719,7 @@ pub fn load_events(log: LogName, range: Range) -> Result<Vec<Event>, String> {
         let msg = out.lines().find(|l| !l.trim().is_empty()).unwrap_or("wevtutil failed").trim().to_owned();
         if code == 5 || msg.to_ascii_lowercase().contains("access is denied") {
             return Err(format!(
-                "Reading the {} log needs administrator rights. Right-click Process Manager and choose \"Run as administrator\".",
+                "Reading the {} log needs administrator rights. Right-click Procwell and choose \"Run as administrator\".",
                 log.label()
             ));
         }

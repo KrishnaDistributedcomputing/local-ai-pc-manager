@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Signs windows-toolbox.exe with a real code-signing certificate (run on Windows).
+    Signs procwell.exe with a real code-signing certificate (run on Windows).
 
 .DESCRIPTION
     The released exe is signed with a self-signed certificate, which proves the file was not
@@ -18,10 +18,10 @@
     and prints the new SHA-256 for SHA256SUMS.
 
 .EXAMPLE
-    .\tools\sign.ps1 -Exe .\windows-toolbox.exe -Thumbprint 0123456789ABCDEF0123456789ABCDEF01234567
+    .\tools\sign.ps1 -Exe .\procwell.exe -Thumbprint 0123456789ABCDEF0123456789ABCDEF01234567
 
 .EXAMPLE
-    .\tools\sign.ps1 -Exe .\windows-toolbox.exe -AzureMetadata .\metadata.json -AzureDlib C:\tools\Azure.CodeSigning.Dlib.dll
+    .\tools\sign.ps1 -Exe .\procwell.exe -AzureMetadata .\metadata.json -AzureDlib C:\tools\Azure.CodeSigning.Dlib.dll
 #>
 [CmdletBinding(DefaultParameterSetName = 'Store')]
 param(
@@ -31,7 +31,7 @@ param(
     [Parameter(ParameterSetName = 'Azure', Mandatory)] [string] $AzureMetadata,
     [Parameter(ParameterSetName = 'Azure', Mandatory)] [string] $AzureDlib,
     [string] $TimestampUrl = 'http://timestamp.digicert.com',
-    [string] $Description = 'Windows Toolbox'
+    [string] $Description = 'Procwell'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'

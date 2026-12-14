@@ -2043,6 +2043,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "procwell"
+version = "0.11.0"
+dependencies = [
+ "csv",
+ "eframe",
+ "egui_extras",
+ "egui_plot",
+ "image",
+ "miniz_oxide 0.9.1",
+ "proptest",
+ "rfd",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "sysinfo",
+ "ureq",
+ "windows",
+ "winresource",
+ "wmi",
+]
+
+[[package]]
 name = "profiling"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3419,28 +3441,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3949bd5b99cafdf1c7ca86b43ca564028dfe27d66958f2470940f73d86d75b37"
 dependencies = [
  "windows-link",
-]
-
-[[package]]
-name = "windows-toolbox"
-version = "0.10.0"
-dependencies = [
- "csv",
- "eframe",
- "egui_extras",
- "egui_plot",
- "image",
- "miniz_oxide 0.9.1",
- "proptest",
- "rfd",
- "roxmltree",
- "serde",
- "serde_json",
- "sysinfo",
- "ureq",
- "windows",
- "winresource",
- "wmi",
 ]
 
 [[package]]

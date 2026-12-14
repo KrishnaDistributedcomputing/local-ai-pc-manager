@@ -1,6 +1,6 @@
 // Builds the .vsix with vsce and checks what went into it.
 //   node scripts/package.mjs [--target win32-x64] [--out <folder>]
-// With --target win32-x64 the staged bin/process-manager.exe must exist (npm run stage:exe).
+// With --target win32-x64 the staged bin/procwell.exe must exist (npm run stage:exe).
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -14,15 +14,15 @@ const target = arg("--target");
 const outDir = arg("--out") ?? ".";
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 mkdirSync(outDir, { recursive: true });
-if (target === "win32-x64" && !existsSync("bin/process-manager.exe")) {
-  console.error("bin/process-manager.exe is missing: run  npm run stage:exe -- <windows-toolbox.exe>  first");
+if (target === "win32-x64" && !existsSync("bin/procwell.exe")) {
+  console.error("bin/procwell.exe is missing: run  npm run stage:exe -- <procwell.exe>  first");
   process.exit(1);
 }
-if (target !== "win32-x64" && existsSync("bin/process-manager.exe")) {
-  console.error("bin/process-manager.exe exists but this is not a win32-x64 package; remove bin/ for the universal package");
+if (target !== "win32-x64" && existsSync("bin/procwell.exe")) {
+  console.error("bin/procwell.exe exists but this is not a win32-x64 package; remove bin/ for the universal package");
   process.exit(1);
 }
-const file = join(outDir, `process-manager-${pkg.version}${target ? "-" + target : ""}.vsix`);
+const file = join(outDir, `procwell-${pkg.version}${target ? "-" + target : ""}.vsix`);
 // README and CHANGELOG images are relative (media/...). The Marketplace needs https addresses, so they are rewritten to raw.githubusercontent.com.
 const RAW = "https://raw.githubusercontent.com/KrishnaDistributedcomputing/local-ai-pc-manager/main/vscode-extension/";
 const BLOB = "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/blob/main/vscode-extension/";

@@ -1,4 +1,4 @@
-# Continuous integration for Local AI PC Manager (formerly Windows Toolbox).
+# Continuous integration for Procwell (formerly Process Manager, Local AI PC Manager and Windows Toolbox).
 #
 # - Read-only token (contents: read); no secrets are used and nothing is signed or published here.
 # - Every third-party action is pinned to a full commit SHA (the tag is in the comment). Update them
@@ -68,20 +68,20 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check pefile==2024.8.26
-          python tools/check_pe.py target/release/windows-toolbox.exe
+          python tools/check_pe.py target/release/procwell.exe
 
       - name: Hash the unsigned binary
         shell: pwsh
         run: |
-          $h = Get-FileHash target/release/windows-toolbox.exe -Algorithm SHA256
-          "$($h.Hash.ToLower())  windows-toolbox.exe" | Out-File -Encoding ascii target/release/SHA256SUMS.txt
+          $h = Get-FileHash target/release/procwell.exe -Algorithm SHA256
+          "$($h.Hash.ToLower())  procwell.exe" | Out-File -Encoding ascii target/release/SHA256SUMS.txt
           Get-Content target/release/SHA256SUMS.txt
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-toolbox-UNSIGNED-${{ github.sha }}
+          name: procwell-UNSIGNED-${{ github.sha }}
           path: |
-            target/release/windows-toolbox.exe
+            target/release/procwell.exe
             target/release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

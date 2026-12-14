@@ -32,7 +32,7 @@ fn programs_are_added_together_by_name() {
         row(3, "msedge.exe", 1.0, 0.1),
         row(4, "MsMpEng.exe", 11.0, 0.6),
         row(5, "svchost.exe", 0.1, 0.05),
-        row(6, "windows-toolbox.exe", 1.0, 0.4),
+        row(6, "procwell.exe", 1.0, 0.4),
     ];
     let g = groups(&rows, 6);
     let edge = g.iter().find(|x| x.name.eq_ignore_ascii_case("msedge.exe")).unwrap();
@@ -40,10 +40,10 @@ fn programs_are_added_together_by_name() {
     assert!((edge.cpu - 6.0).abs() < 1e-4);
     assert_eq!(edge.top_cpu_pid, 2);
     assert_eq!(edge.top_mem_pid, 2);
-    assert!(g.iter().find(|x| x.name == "windows-toolbox.exe").unwrap().is_self);
+    assert!(g.iter().find(|x| x.name == "procwell.exe").unwrap().is_self);
     assert!(!edge.is_self);
     let c = top_cpu(&g, 3);
-    assert_eq!(c.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["MsMpEng.exe", "msedge.exe", "windows-toolbox.exe"]);
+    assert_eq!(c.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["MsMpEng.exe", "msedge.exe", "procwell.exe"]);
     let m = top_mem(&g, 2);
     assert_eq!(m[0].name.to_ascii_lowercase(), "msedge.exe");
     assert_eq!(m.len(), 2);

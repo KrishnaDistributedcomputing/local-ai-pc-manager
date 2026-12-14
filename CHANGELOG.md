@@ -1,9 +1,19 @@
 # Changelog
 
-All notable changes, newest first. The project was called **Windows Toolbox** until it was published
-as **Local AI PC Manager**; the program file is still `windows-toolbox.exe` and its data folders are still
-named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
+All notable changes, newest first. The project is called **Procwell** since v0.11.0 (formerly **Process Manager**, then **Local AI PC Manager** and, before that, **Windows Toolbox**). Entries below keep the names that were current at the time. Until v0.11.0 the program file was `windows-toolbox.exe`; the data folders are still named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
 GitHub releases page.
+
+## v0.11.0 — Renamed to Procwell, and process snapshots
+
+- **New name: Procwell** (formerly Process Manager, Local AI PC Manager and Windows Toolbox). The new name is in the window title, the sidebar header, notifications, the program's file properties, the README and every document, the VS Code extension and the MCP server. The program file is now **`procwell.exe`**. Release files are named `procwell-<version>-win32-x64.exe`, `.vsix` and `.mcpb`.
+- **Kept for compatibility, as in v0.9.9:** the settings and data folders named `Windows Toolbox` under `%AppData%` and `%LocalAppData%` (including the new `snapshots` folder), the saved-credential names, the Task Scheduler folder `\Windows Toolbox\` and the reports folder `Documents\Windows Toolbox Reports`. The GitHub repository name is unchanged.
+- **Renamed for MCP and VS Code clients:** the MCP server is now called `procwell` (`serverInfo.name`, `server.json` name `io.github.KrishnaDistributedcomputing/procwell`, the MCPB manifest), resources use `procwell://` (the old `process-manager://` spelling is still accepted when reading), and the VS Code extension is `krishna-venkataraman.procwell` with commands and settings under `procwell.`. Settings that were stored under `processManager.` are not carried over: set `procwell.executablePath` and `procwell.allowActions` again if you changed them.
+- **Process snapshots.** `procwell.exe --snapshot [--format json|md|both] [--out <folder>] [--stdout]` captures every running process (PID, parent, name, program path, CPU %, memory, start time, status, simple flags `high_cpu`, `high_memory`, `running_from_temp`) plus a host summary and top-N lists, as a JSON file and a Markdown report, with no window. It prints the paths it wrote and exits 0. Default folder: `%LocalAppData%\Windows Toolbox\snapshots\`. The JSON follows [docs/snapshot.schema.json](docs/snapshot.schema.json) (`schema_version` 1).
+- **Redacted, no command lines.** Snapshots use the same redaction as the MCP server (user name, PC name, profile paths, e-mail, IP and MAC addresses). Command lines are never collected, and signatures are not checked, so there is no "unsigned" flag.
+- **In the app:** *Processes → Export snapshot* and *Open folder*. The Guide page has a *Help guide* link.
+- **MCP:** a read tool `snapshot_processes` (`format` json or md, `top_n`) and the resource `procwell://snapshot/latest`. Both are read-only and need no `--allow-actions`. There are now 15 read tools.
+- **VS Code extension 0.11.0:** the command *Procwell: Export Snapshot*; the program is also found under its earlier install folders and file names.
+- **Docs:** a plain-language **[Procwell Help Guide](docs/HELP.md)**; a README section *Use with AI assistants* (Claude Desktop, Claude Code, GitHub Copilot in VS Code) and one on headless snapshots with a Task Scheduler line and an example agent prompt.
 
 ## v0.10.0 — MCP server and VS Code extension
 

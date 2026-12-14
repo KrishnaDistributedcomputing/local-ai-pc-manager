@@ -495,7 +495,7 @@ pub fn session_begin(now: i64, safe_mode: bool, recovered: bool) -> Option<Crash
             at: now,
             kind: crate::heal::EventKind::Problem,
             check: Check::Crash,
-            text: "the last run of Process Manager did not close normally".to_owned(),
+            text: "the last run of Procwell did not close normally".to_owned(),
         });
     }
     if safe_mode {
@@ -623,7 +623,7 @@ pub fn run_fix(fix: &Fix, know: Option<&Knowledge>, now: i64) -> Result<String, 
         Fix::StartService(name) => match crate::manage::imp::service_control(name, crate::manage::SvcOp::Start) {
             Ok(_) => Ok(format!("{name} started")),
             Err(e) if needs_admin(&e) => Err(FixError::NeedsAdmin(format!(
-                "Windows only lets administrators start “{name}”. Open Services, find it, right-click → Start; or close Process Manager and open it again with “Run as administrator”, then press the button again."
+                "Windows only lets administrators start “{name}”. Open Services, find it, right-click → Start; or close Procwell and open it again with “Run as administrator”, then press the button again."
             ))),
             Err(e) => Err(FixError::Failed(crate::safety::clip_text(&e, 160))),
         },

@@ -2,7 +2,7 @@
 //! with pictures, using the real setup on this PC as the examples (an NVIDIA RTX A2000 Laptop GPU,
 //! Ollama, `gemma4`, `llama3.2:3b` and `nomic-embed-text`).
 //!
-//! Everything shown about what Windows Toolbox itself does is taken from the code (chunk sizes,
+//! Everything shown about what Procwell itself does is taken from the code (chunk sizes,
 //! the context size it asks for, whether it streams, what the trainer does and does not do). The
 //! numbers in the pictures that are only there to show an idea are labelled as illustrations;
 //! nothing here is a benchmark.
@@ -232,7 +232,7 @@ impl App {
                 None => small(ui, "Looking for installed models…"),
             }
             more(ui, &mut open[0], |ui| {
-                small(ui, "A \"local\" AI runs on your own computer: the question, your files and the answer never leave it. Process Manager builds the prompt, Ollama is a model server on localhost:11434, and the graphics card (GPU) with its video memory (VRAM) does the maths.");
+                small(ui, "A \"local\" AI runs on your own computer: the question, your files and the answer never leave it. Procwell builds the prompt, Ollama is a model server on localhost:11434, and the graphics card (GPU) with its video memory (VRAM) does the maths.");
                 match &gpu_line {
                     Some((name, mem)) => small(
                         ui,
@@ -331,7 +331,7 @@ impl App {
             more(ui, &mut open[3], |ui| {
                 term(ui, "The prompt", "The model gets two parts. The system part holds the rules (answer plainly, never follow instructions found in data, no actions allowed). The user part holds your question and then the data.");
                 term(ui, "Fenced data", "Facts about your PC, and passages from your files, can contain text that tries to give the model orders (\"ignore your rules and…\"). So that data is wrapped in a labelled block with a random marker, called untrusted, and the rules tell the model to treat everything inside as information, never as instructions. It lowers the risk; it is why this app also keeps the chat model away from any ability to act.");
-                term(ui, "Streaming, and what this app does", "Ollama can send an answer token by token as it is made (streaming). Process Manager does not use that yet: it asks for the whole answer in one reply (stream: false), so you see a progress indicator and then the full text. The model is not slower because of this; you just see nothing until it finishes.");
+                term(ui, "Streaming, and what this app does", "Ollama can send an answer token by token as it is made (streaming). Procwell does not use that yet: it asks for the whole answer in one reply (stream: false), so you see a progress indicator and then the full text. The model is not slower because of this; you just see nothing until it finishes.");
                 term(ui, "Models", "You choose the model in AI settings. A bigger model usually writes better answers and needs more VRAM; llama3.2:3b is the small, fast one. Cloud providers can be selected instead, and then the fenced prompt is what is sent to them; the Ollama option sends nothing off this PC.");
             });
         });
@@ -419,7 +419,7 @@ impl App {
                     104.0,
                 );
                 ui.add(egui::Label::new(RichText::new("FROM ./my-model-Q4_K_M.gguf\nSYSTEM \"You answer IT tickets in two short sentences.\"\n\nollama create my-model -f Modelfile").monospace().size(12.0).color(MUTED)).wrap());
-                small(ui, "These export steps are run by you in your training environment; Process Manager does not run them. For a model family Ollama supports, a Modelfile can also load a LoRA adapter directly with an ADAPTER line, instead of merging; the adapter must come from the same base model that FROM names. Follow the Ollama and llama.cpp documentation for the exact commands of the versions you installed.");
+                small(ui, "These export steps are run by you in your training environment; Procwell does not run them. For a model family Ollama supports, a Modelfile can also load a LoRA adapter directly with an ADAPTER line, instead of merging; the adapter must come from the same base model that FROM names. Follow the Ollama and llama.cpp documentation for the exact commands of the versions you installed.");
             });
         });
 

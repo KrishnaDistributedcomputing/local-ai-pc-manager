@@ -204,7 +204,7 @@ pub fn build_body(d: &Draft, version: &str, red: &Redactor) -> String {
         section(&mut out, "System details", &format!("```text\n{}\n```", safe.trim()));
     }
     out.push_str(&format!(
-        "---\n_Written in Process Manager {version} (beta). Names, paths, e-mail, IP and MAC addresses were replaced by the app._\n"
+        "---\n_Written in Procwell {version} (beta). Names, paths, e-mail, IP and MAC addresses were replaced by the app._\n"
     ));
     out
 }
@@ -238,7 +238,7 @@ fn gib(bytes: u64) -> String {
 /// The text of the system-details block. Redacted again when the report is built.
 pub fn build_details(i: &DetailsInput) -> String {
     let mut l = Vec::new();
-    l.push(format!("App: Process Manager {} (beta)", i.app_version));
+    l.push(format!("App: Procwell {} (beta)", i.app_version));
     l.push(format!("Windows: {}", i.windows.as_deref().unwrap_or("not read yet")));
     l.push(format!("CPU: {}", i.cpu.as_deref().unwrap_or("not read yet")));
     if i.ram_bytes > 0 {

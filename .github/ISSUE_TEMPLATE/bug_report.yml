@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Local AI PC Manager is beta software in active development.** Bugs are expected, and a report helps.
+        **Procwell is beta software in active development.** Bugs are expected, and a report helps.
         You can fill this in by hand, or open **Feedback & issues** in the app: it fills the same fields and redacts your user name, PC name, profile paths, e-mail, IP and MAC addresses for you.
         Reports on GitHub are public. Do not paste passwords, keys or private files.
   - type: textarea

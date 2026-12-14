@@ -16,7 +16,7 @@ async function main(): Promise<void> {
   mkdirSync(path.join(userData, "User"), { recursive: true });
   writeFileSync(
     path.join(userData, "User", "settings.json"),
-    JSON.stringify({ "processManager.executablePath": exe, "processManager.refreshIntervalSeconds": 3, "update.mode": "none", "telemetry.telemetryLevel": "off", "workbench.startupEditor": "none" })
+    JSON.stringify({ "procwell.executablePath": exe, "procwell.refreshIntervalSeconds": 3, "update.mode": "none", "telemetry.telemetryLevel": "off", "workbench.startupEditor": "none" })
   );
   await runTests({
     extensionDevelopmentPath: root,

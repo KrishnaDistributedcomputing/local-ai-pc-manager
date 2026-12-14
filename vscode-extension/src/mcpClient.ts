@@ -1,4 +1,4 @@
-// A small MCP client for the stdio transport: it starts the Process Manager program with --mcp,
+// A small MCP client for the stdio transport: it starts the Procwell program with --mcp,
 // does the handshake and calls tools. No "vscode" import (unit-tested against a mock server and,
 // with PM_E2E_EXE, against the real program).
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -68,12 +68,12 @@ export class McpClient {
     proc.once("exit", (code, signal) => {
       log("server exited (" + (code ?? signal) + ")");
       if (this.proc === proc) this.proc = undefined;
-      this.failAll(new Error("the Process Manager server stopped (" + (code ?? signal) + ")"));
+      this.failAll(new Error("the Procwell server stopped (" + (code ?? signal) + ")"));
     });
     await spawned;
     await this.request(
       "initialize",
-      { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "process-manager-vscode", version: this.opts.version ?? "0" } },
+      { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "procwell-vscode", version: this.opts.version ?? "0" } },
       15000
     );
     this.notify("notifications/initialized");

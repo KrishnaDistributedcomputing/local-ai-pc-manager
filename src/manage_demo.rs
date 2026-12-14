@@ -265,8 +265,7 @@ pub fn load_events(log: LogName, range: Range) -> Result<Vec<Event>, String> {
     pause();
     if log == LogName::Security {
         return Err(
-            "Reading the Security log needs administrator rights. Right-click Process Manager and choose \"Run as administrator\"."
-                .to_owned(),
+            "Reading the Security log needs administrator rights. Right-click Procwell and choose \"Run as administrator\".".to_owned()
         );
     }
     let now = crate::cmd::now_unix();

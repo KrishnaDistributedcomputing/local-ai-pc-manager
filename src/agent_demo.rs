@@ -104,7 +104,7 @@ fn explain_reply(u: &str) -> String {
     if kind.starts_with("Windows service") {
         return format!("**{}** is a background Windows service. Services run without a window and many are part of Windows itself.\n\n**Is it safe?** If it is from Microsoft or a vendor you use, yes.\n\n**Should I worry?** Not unless it is stopped when something depends on it.\n", field("Display name:"));
     }
-    "This is one result from a security check. It tells you what Process Manager found and how risky it looks.\n\n**Should I worry?** Follow the check's own advice; items marked *needs a look* are worth opening, items marked normal are not.\n".to_owned()
+    "This is one result from a security check. It tells you what Procwell found and how risky it looks.\n\n**Should I worry?** Follow the check's own advice; items marked *needs a look* are worth opening, items marked normal are not.\n".to_owned()
 }
 
 /// Fills an empty agents folder with the templates and a few labelled mock runs (Linux preview).

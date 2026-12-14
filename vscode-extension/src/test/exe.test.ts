@@ -4,7 +4,7 @@ import { effectiveInterval, findExecutable, isFound, serverArgs, type Env } from
 
 const base = (over: Partial<Env>, present: string[] = []): Env => ({
   platform: "win32",
-  extensionPath: "C:\\Users\\x\\.vscode\\extensions\\krishna-venkataraman.process-manager-0.10.0-win32-x64",
+  extensionPath: "C:\\Users\\x\\.vscode\\extensions\\krishna-venkataraman.procwell-0.11.0-win32-x64",
   configured: "",
   env: { LOCALAPPDATA: "C:\\Users\\x\\AppData\\Local", ProgramFiles: "C:\\Program Files" },
   exists: (p) => present.includes(p),
@@ -12,19 +12,19 @@ const base = (over: Partial<Env>, present: string[] = []): Env => ({
 });
 
 test("the setting wins and a wrong setting is reported, not replaced", () => {
-  const p = "D:\\tools\\process-manager.exe";
+  const p = "D:\\tools\\procwell.exe";
   const r = findExecutable(base({ configured: p }, [p]));
   assert.ok(isFound(r) && r.path === p && r.source === "setting");
-  const missing = findExecutable(base({ configured: p }, ["C:\\Program Files\\Process Manager\\process-manager.exe"]));
+  const missing = findExecutable(base({ configured: p }, ["C:\\Program Files\\Procwell\\procwell.exe"]));
   assert.ok(!isFound(missing) && /not found/.test(missing.error));
-  const relative = findExecutable(base({ configured: "process-manager.exe" }));
+  const relative = findExecutable(base({ configured: "procwell.exe" }));
   assert.ok(!isFound(relative) && /full path/.test(relative.error));
 });
 
 test("the bundled program is used before installed copies", () => {
   const ext = "C:\\ext";
-  const bundled = ext + "\\bin\\process-manager.exe";
-  const installed = "C:\\Program Files\\Process Manager\\process-manager.exe";
+  const bundled = ext + "\\bin\\procwell.exe";
+  const installed = "C:\\Program Files\\Procwell\\procwell.exe";
   const r = findExecutable(base({ extensionPath: ext }, [installed, bundled]));
   assert.ok(isFound(r) && r.source === "bundled");
   const r2 = findExecutable(base({ extensionPath: ext }, [installed]));
@@ -40,7 +40,7 @@ test("installed places, including the old program name", () => {
 });
 
 test("not Windows: nothing is guessed", () => {
-  const r = findExecutable(base({ platform: "linux" }, ["C:\\ext\\bin\\process-manager.exe"]));
+  const r = findExecutable(base({ platform: "linux" }, ["C:\\ext\\bin\\procwell.exe"]));
   assert.ok(!isFound(r) && /Windows/.test(r.error));
   const set = findExecutable(base({ platform: "linux", configured: "/opt/pm" }, ["/opt/pm"]));
   assert.ok(isFound(set));

@@ -1,8 +1,8 @@
-# How Process Manager works
+# How Procwell works
 
-> *Process Manager* is the current name; it was called *Local AI PC Manager* and, before that, *Windows Toolbox*. The executable, crate and data folder keep the old name `windows-toolbox` / `Windows Toolbox`.
+> *Procwell* is the current name; it was called *Process Manager*, before that *Local AI PC Manager*, and before that *Windows Toolbox*. The data folders under %AppData% and %LocalAppData% keep the old name "Windows Toolbox", so settings carry over.
 
-Windows Toolbox is one `.exe` built in Rust with the `eframe`/`egui` UI library. There is no installer, service, driver or network component: it runs as you, on your PC only.
+Procwell is one `.exe` built in Rust with the `eframe`/`egui` UI library. There is no installer, service, driver or network component: it runs as you, on your PC only.
 
 ## The short version
 

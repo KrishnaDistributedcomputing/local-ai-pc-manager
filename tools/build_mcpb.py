@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Build the MCPB package (a zip) for Claude Desktop and the MCP Registry, and optionally the matching server.json.
 
-  python3 tools/build_mcpb.py <windows-toolbox.exe> <out/process-manager-X.Y.Z.mcpb> [--server-json <out/server.json>]
+  python3 tools/build_mcpb.py <procwell.exe> <out/procwell-X.Y.Z.mcpb> [--server-json <out/server.json>]
 
-- The package holds manifest.json, icon.png and server/process-manager.exe. It is read-only: no --allow-actions.
+- The package holds manifest.json, icon.png and server/procwell.exe. It is read-only: no --allow-actions.
 - The zip is deterministic (fixed time stamps, sorted names), so the same program gives the same SHA-256.
 - The version comes from Cargo.toml; the manifest, server.json, the file name and the release URL are all checked against it.
 - No key, certificate or other file is ever added: only the three entries above.
@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager"
-NAME = "io.github.KrishnaDistributedcomputing/process-manager"
+NAME = "io.github.KrishnaDistributedcomputing/procwell"
 SCHEMA = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"
 
 
@@ -38,8 +38,8 @@ def main(argv: list[str]) -> int:
         return 2
     exe, out = Path(args[0]), Path(args[1])
     version = cargo_version()
-    if out.name != f"process-manager-{version}.mcpb":
-        print(f"the file must be named process-manager-{version}.mcpb (the registry URL depends on it)")
+    if out.name != f"procwell-{version}.mcpb":
+        print(f"the file must be named procwell-{version}.mcpb (the registry URL depends on it)")
         return 1
     data = exe.read_bytes()
     if len(data) < 1_000_000 or data[:2] != b"MZ":
@@ -50,7 +50,7 @@ def main(argv: list[str]) -> int:
     entries = {
         "manifest.json": (json.dumps(manifest, indent=2) + "\n").encode("utf-8"),
         "icon.png": (ROOT / "vscode-extension" / "media" / "icon.png").read_bytes(),
-        "server/process-manager.exe": data,
+        "server/procwell.exe": data,
     }
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -65,7 +65,7 @@ def main(argv: list[str]) -> int:
         server = {
             "$schema": SCHEMA,
             "name": NAME,
-            "title": "Process Manager",
+            "title": "Procwell",
             "description": manifest["description"],
             "repository": {"url": REPO, "source": "github"},
             "websiteUrl": REPO,
@@ -73,7 +73,7 @@ def main(argv: list[str]) -> int:
             "packages": [
                 {
                     "registryType": "mcpb",
-                    "identifier": f"{REPO}/releases/download/v{version}/process-manager-{version}.mcpb",
+                    "identifier": f"{REPO}/releases/download/v{version}/procwell-{version}.mcpb",
                     "version": version,
                     "fileSha256": digest,
                     "transport": {"type": "stdio"},

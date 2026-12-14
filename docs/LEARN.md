@@ -1,8 +1,8 @@
-# Process Manager: How It Works & Core Engineering
+# Procwell: How It Works & Core Engineering
 
-> *Process Manager* is the current name; it was called *Local AI PC Manager* and, before that, *Windows Toolbox*. The executable, crate and data folder keep the old name.
+> *Procwell* is the current name; it was called *Process Manager*, before that *Local AI PC Manager*, and before that *Windows Toolbox*. The data folders under %AppData% and %LocalAppData% keep the old name "Windows Toolbox", so settings carry over.
 
-A friendly, practical tour of how every feature in **Windows Toolbox v0.9.1** works behind the window, and the core engineering ideas you can learn from it. Every code snippet below is quoted from the real source (file paths included; `...` marks lines I skipped).
+A friendly, practical tour of how every feature in **Procwell v0.9.1** works behind the window, and the core engineering ideas you can learn from it. Every code snippet below is quoted from the real source (file paths included; `...` marks lines I skipped).
 
 > **Honest note:** the app is built and linted on Linux and cross-compiled to Windows. v0.8.0 was the first build tried on a real Windows 11 PC: it crashed before any window appeared, because Control Flow Guard refused an OpenGL / delay-load function pointer (`FAST_FAIL_GUARD_ICALL_CHECK_FAILURE`). v0.8.1 removes those flags and starts with Direct3D 12 / Vulkan. Please treat a run on your PC as the first real test of the rest of the Windows-only code (agents were exercised on Linux with a mock model).
 
@@ -72,7 +72,7 @@ sequenceDiagram
     participant M as main()
     participant E as eframe/egui loop
     participant A as App
-    OS->>M: start windows-toolbox.exe (manifest: asInvoker, DPI aware)
+    OS->>M: start procwell.exe (manifest: asInvoker, DPI aware)
     M->>E: eframe::run_native(options, App::new)
     E->>A: App::new: theme, detect browsers, spawn sampler, start scan
     loop every frame (when something changed)
@@ -517,7 +517,7 @@ fn wait_for(svc: &Sc, want: SERVICE_STATUS_CURRENT_STATE, secs: u64) -> bool {
 }
 ```
 
-This is exactly why service actions run on an `Ops` thread: the wait can take up to 30 s. Raw Win32 error numbers are translated to sentences (`svc_err`: 5 = "access denied - run Windows Toolbox as administrator"). A hard-coded list of 40 **critical services** (`rpcss`, `windefend`, `eventlog`, ...) is refused in `service_control` itself, so even a bug in the UI cannot stop them.
+This is exactly why service actions run on an `Ops` thread: the wait can take up to 30 s. Raw Win32 error numbers are translated to sentences (`svc_err`: 5 = "access denied - run Procwell as administrator"). A hard-coded list of 40 **critical services** (`rpcss`, `windefend`, `eventlog`, ...) is refused in `service_control` itself, so even a bug in the UI cannot stop them.
 
 ### 2.10 Event Logs (wevtutil + XML)
 
@@ -678,7 +678,7 @@ there is *Run when the app is closed*, which creates a user-level task:
 
 ```text
 schtasks /Create /TN "\Windows Toolbox\Agent daily-health-check"
-         /TR "\"C:\Tools\windows-toolbox.exe\" --run-agent daily-health-check --headless" /SC DAILY /ST 09:00 /F
+         /TR "\"C:\Tools\procwell.exe\" --run-agent daily-health-check --headless" /SC DAILY /ST 09:00 /F
 ```
 
 No `/RL HIGHEST`, the id is limited to `[a-z0-9-]` so it cannot break the command line, the headless mode
@@ -942,7 +942,7 @@ Where: `src/procs.rs::open_checked`, `src/sec_win.rs::is_admin`, and `build.rs`,
 <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
 ```
 
-**Try it:** Run the app normally and note the Services "needs administrator" notice. Close it, right-click, *Run as administrator*, and compare the Security page ("Standard user" vs "Administrator" badge, BitLocker, process paths). Then, in PowerShell, list handles/threads for the app: `Get-Process windows-toolbox | Select Id, HandleCount, Threads`. Watch `HandleCount` while you open every page repeatedly. It should stay flat; if it climbs, you found a leak.
+**Try it:** Run the app normally and note the Services "needs administrator" notice. Close it, right-click, *Run as administrator*, and compare the Security page ("Standard user" vs "Administrator" badge, BitLocker, process paths). Then, in PowerShell, list handles/threads for the app: `Get-Process procwell | Select Id, HandleCount, Threads`. Watch `HandleCount` while you open every page repeatedly. It should stay flat; if it climbs, you found a leak.
 
 ### 3.2 Concurrency: threads, channels, Arc/Mutex, never blocking the UI
 
@@ -1122,13 +1122,13 @@ rustflags = [
 - **Code signing.** Authenticode embeds a signature (a hash of the file, signed with a certificate's private key) in the exe; a **timestamp** from a time-stamping authority (RFC 3161) keeps it valid after the certificate expires. Releases are signed on Linux with `osslsigncode` (`tools/sign-selfsigned.sh`). The certificate is **self-signed**, so the signature proves *integrity* (compare the thumbprint in the README) but not *identity*: SmartScreen and UAC still say "unknown publisher". Trust from Windows needs a certificate chained to a public CA: an OV/EV certificate or Azure Trusted Signing. `tools/sign.ps1` does that step on Windows:
 
 ```powershell
-signtool sign /fd SHA256 /td SHA256 /tr http://timestamp.digicert.com /sha1 <thumbprint> windows-toolbox.exe
-signtool verify /pa /v windows-toolbox.exe
+signtool sign /fd SHA256 /td SHA256 /tr http://timestamp.digicert.com /sha1 <thumbprint> procwell.exe
+signtool verify /pa /v procwell.exe
 ```
 
 The Security page calls `WinVerifyTrust`, the same API Windows uses for these checks, and the uninstall launcher calls it on a locked handle.
 
-**Try it:** (1) Remove `/DEPENDENTLOADFLAG:0x800` from `.cargo/config.toml`, rebuild, and watch `tools/check_pe.py` fail. (2) Flip one byte in a signed exe and run `osslsigncode verify`: the digest no longer matches. (3) Run `windows-toolbox.exe --diag` and read `%AppData%\Windows Toolbox\startup.log`. (4) Change the manifest to `requireAdministrator` and think about why this project chose *not* to.
+**Try it:** (1) Remove `/DEPENDENTLOADFLAG:0x800` from `.cargo/config.toml`, rebuild, and watch `tools/check_pe.py` fail. (2) Flip one byte in a signed exe and run `osslsigncode verify`: the digest no longer matches. (3) Run `procwell.exe --diag` and read `%AppData%\Windows Toolbox\startup.log`. (4) Change the manifest to `requireAdministrator` and think about why this project chose *not* to.
 
 ---
 

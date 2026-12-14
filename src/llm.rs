@@ -1335,7 +1335,7 @@ write_bash,write_powershell,apply_patch,create,edit,view,list_agents,read_agent,
     pub fn shim_message(path: &str) -> String {
         format!(
             "The 'copilot' on this PC ({path}) is the VS Code helper, not the standalone GitHub Copilot CLI. \
-Install the CLI with: winget install GitHub.Copilot , restart Process Manager, then press Sign in with GitHub."
+Install the CLI with: winget install GitHub.Copilot , restart Procwell, then press Sign in with GitHub."
         )
     }
 

@@ -1,6 +1,6 @@
-# Code review: Windows Toolbox v0.4.0, fixed in v0.5.0 and v0.5.1
+# Code review: Procwell (then Windows Toolbox) v0.4.0, fixed in v0.5.0 and v0.5.1
 
-> *Process Manager* is the current name; it was called *Local AI PC Manager* and, before that, *Windows Toolbox*. The executable, crate and data folder keep the old name.
+> *Procwell* is the current name; it was called *Process Manager*, before that *Local AI PC Manager*, and before that *Windows Toolbox*. The data folders under %AppData% and %LocalAppData% keep the old name "Windows Toolbox", so settings carry over.
 
 **Scope.** I reviewed the whole v0.4.0 codebase (about 3,850 lines of Rust) before adding any v0.5 features. The review covered:
 

@@ -1,5 +1,5 @@
 //! Model Context Protocol server (`--mcp`): lets an AI tool such as VS Code Copilot, Claude Desktop or
-//! Cursor ask Process Manager about this PC over standard input and output.
+//! Cursor ask Procwell about this PC over standard input and output.
 //!
 //! * Read tools are always on. The two action tools (end a program, open a Settings page) exist
 //!   only when the server was started with `--allow-actions`, take no input the app's own allow-list
@@ -11,7 +11,7 @@
 #![forbid(unsafe_code)]
 mod actions;
 mod content;
-mod host;
+pub mod host;
 mod io;
 mod tools;
 
@@ -30,13 +30,13 @@ use io::{Incoming, Io, StdIo};
 pub const LATEST: &str = "2025-06-18";
 const SUPPORTED: [&str; 3] = [LATEST, "2025-03-26", "2024-11-05"];
 
-pub const SERVER_NAME: &str = "process-manager";
-pub const SERVER_TITLE: &str = "Process Manager";
+pub const SERVER_NAME: &str = "procwell";
+pub const SERVER_TITLE: &str = "Procwell";
 
-const INSTRUCTIONS: &str = "Process Manager reads this Windows PC: processes (CPU, memory, disk), system, GPU and battery status, \
+const INSTRUCTIONS: &str = "Procwell reads this Windows PC: processes (CPU, memory, disk), system, GPU and battery status, \
 usage trends, startup apps, services, installed apps, security checks and the app's self-healing findings. \
 Everything is redacted (user name, PC name, profile paths, e-mail, IP and MAC addresses). \
-Start with system_summary, then dig in. Read tools never change anything. \
+Start with system_summary, then dig in; snapshot_processes captures every process (JSON or Markdown) for analysis. Read tools never change anything. \
 If end_process or open_settings_page are listed, they change the PC and need the person's confirmation: \
 never confirm on their behalf, and show them exactly what will happen first.";
 
@@ -65,17 +65,13 @@ pub struct Server {
     initialized: bool,
 }
 
-/// Entry point for `process-manager.exe --mcp [--allow-actions]`. Returns the exit code.
+/// Entry point for `procwell.exe --mcp [--allow-actions]`. Returns the exit code.
 pub fn run(args: &[String]) -> i32 {
     crate::cmd::harden_process();
     let allow = crate::startup::has_flag(args, "--allow-actions");
     let mut server = Server::new(Box::new(RealHost), Redactor::for_this_pc(), allow);
     let mut io = StdIo::new();
-    eprintln!(
-        "Process Manager {} MCP server (stdio){}",
-        env!("CARGO_PKG_VERSION"),
-        if allow { ", actions enabled" } else { ", read-only" }
-    );
+    eprintln!("Procwell {} MCP server (stdio){}", env!("CARGO_PKG_VERSION"), if allow { ", actions enabled" } else { ", read-only" });
     server.serve(&mut io);
     0
 }
@@ -209,7 +205,8 @@ impl Server {
     pub fn tool_result(&self, v: &Value, is_error: bool) -> Value {
         let mut v = v.clone();
         redact_value(&self.red, &mut v);
-        let mut text = v.to_string();
+        // A tool that returns plain text (the Markdown report) is sent as it is, not as a JSON string.
+        let mut text = if let Value::String(s) = &v { s.clone() } else { v.to_string() };
         if text.chars().count() > tools::MAX_TEXT {
             text = text.chars().take(tools::MAX_TEXT).collect::<String>() + "…(output cut)";
         }

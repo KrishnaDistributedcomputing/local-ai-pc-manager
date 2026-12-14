@@ -222,10 +222,10 @@ impl App {
         if self.heal.safe {
             notice(ui, AMBER, |ui| {
                 ui.label(semi(format!("{}  Safe mode", icon::WARNING)).color(AMBER));
-                ui.label(ink("Process Manager crashed twice within 5 minutes, so it restarted with the basic renderer. The GPU Trainer, Know my PC re-scans, scheduled agents and automatic fixes are switched off until you close the app and open it again normally."));
+                ui.label(ink("Procwell crashed twice within 5 minutes, so it restarted with the basic renderer. The GPU Trainer, Know my PC re-scans, scheduled agents and automatic fixes are switched off until you close the app and open it again normally."));
                 crate::feedback::report_button(
                     ui,
-                    "Process Manager crashed twice and restarted in safe mode",
+                    "Procwell crashed twice and restarted in safe mode",
                     "Crashed twice within 5 minutes; restarted in safe mode (basic renderer). Details are in crash.log in the app's settings folder.",
                 );
             });
@@ -242,7 +242,7 @@ impl App {
                 ui.label(ink(m));
             });
         }
-        ui.label(caption("Self-healing runs as you, with no administrator rights, and can only do the things listed here. It only works while Process Manager is open. Everything it does is written to self-healing.log."));
+        ui.label(caption("Self-healing runs as you, with no administrator rights, and can only do the things listed here. It only works while Procwell is open. Everything it does is written to self-healing.log."));
     }
 
     fn heal_status_card(&mut self, ui: &mut Ui, now: i64) {

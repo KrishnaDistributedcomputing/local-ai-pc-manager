@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end smoke test of the MCP server over stdio.
 
-    TOOLBOX_DEMO=1 python3 tools/mcp_smoke.py target/debug/windows-toolbox [transcript.txt]
+    TOOLBOX_DEMO=1 python3 tools/mcp_smoke.py target/debug/procwell [transcript.txt]
 
 Drives the real executable (Linux preview build with sample data, or a Windows build on Windows):
 initialize, tools/list, every read tool, resources, prompts, the redaction of the demo user name, and the
@@ -95,7 +95,7 @@ say("== Server 1: read-only (no --allow-actions), client without elicitation, pr
 s = Server(env=env)
 r = s.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "smoke", "version": "1"}})
 say("-> initialize: " + json.dumps(r["result"])[:400])
-check(r["result"]["protocolVersion"] == "2025-06-18" and r["result"]["serverInfo"]["name"] == "process-manager", "initialize negotiates 2025-06-18")
+check(r["result"]["protocolVersion"] == "2025-06-18" and r["result"]["serverInfo"]["name"] == "procwell", "initialize negotiates 2025-06-18")
 s.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
 r = s.request("ping")
 check(r["result"] == {}, "ping")
@@ -104,7 +104,8 @@ names = [t["name"] for t in r["result"]["tools"]]
 say("-> tools/list: " + ", ".join(names))
 check(all(t["annotations"]["readOnlyHint"] for t in r["result"]["tools"]), "every listed tool is read-only")
 check("end_process" not in names and "open_settings_page" not in names, "action tools are hidden without --allow-actions")
-check(len(names) == 14, "14 read tools listed")
+check(len(names) == 15, "15 read tools listed")
+check("snapshot_processes" in names, "snapshot_processes is listed without --allow-actions")
 for name, args in [
     ("system_summary", {}),
     ("quick_status", {}),
@@ -122,6 +123,7 @@ for name, args in [
     ("security_status", {"include_details": False}),
     ("installed_apps", {"query": "code", "limit": 5}),
     ("recent_health_findings", {"limit": 5}),
+    ("snapshot_processes", {"top_n": 5}),
 ]:
     r = s.call(name, args)
     ok = "result" in r and r["result"]["isError"] is False
@@ -133,6 +135,36 @@ check("dana-laptop" not in blob, "no reply contains the PC name")
 r = s.call("get_process", {"pid": 6208})
 t = r["result"]["content"][0]["text"]
 check("dana" not in t.lower() and "<user>" in t, "profile folder in a program path is redacted to <user>")
+
+# --- v0.11.0: process snapshot (tool and resource), JSON and Markdown, redaction and schema
+r = s.call("snapshot_processes", {"top_n": 3})
+t = r["result"]["content"][0]["text"]
+snap = json.loads(t)
+check(snap["schema_version"] == 1 and snap["summary"]["top_n"] == 3 and len(snap["summary"]["top_cpu"]) == 3, "snapshot_processes json: schema_version 1, top_n honoured")
+check(len(snap["processes"]) == snap["summary"]["process_count"] and snap["summary"]["processes_omitted"] == 0, "snapshot lists every process")
+check(set(snap["processes"][0]) == {"pid", "parent_pid", "name", "exe_path", "cpu_percent", "memory_mb", "start_time", "status", "flags"}, "snapshot process fields")
+check("dana" not in t.lower() and "<user>" in t, "snapshot json is redacted (profile folder -> <user>)")
+check('"command_line"' not in t and "cmdline" not in t.lower(), "snapshot has no command-line field")
+try:
+    import jsonschema
+    schema = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "snapshot.schema.json")))
+    jsonschema.validate(snap, schema)
+    check(True, "snapshot validates against docs/snapshot.schema.json")
+except ImportError:
+    say("   (jsonschema is not installed: schema validation skipped)")
+r = s.call("snapshot_processes", {"format": "md"})
+md = r["result"]["content"][0]["text"]
+check(md.startswith("# Process snapshot") and all(h in md for h in ["## Summary", "## Top ", "## Flagged processes", "## All processes"]), "snapshot_processes md is a Markdown report (plain text)")
+check("dana" not in md.lower() and "<user>" in md, "snapshot markdown is redacted")
+r = s.call("snapshot_processes", {"format": "xml"})
+check(r["result"]["isError"] is True, "snapshot_processes rejects an unknown format")
+rl = s.request("resources/list")
+check("procwell://snapshot/latest" in [x["uri"] for x in rl["result"]["resources"]], "resource procwell://snapshot/latest is listed")
+for uri in ["procwell://snapshot/latest", "process-manager://snapshot/latest", "processmanager://snapshot/latest"]:
+    rr = s.request("resources/read", {"uri": uri}, show=False)
+    ok = "result" in rr and json.loads(rr["result"]["contents"][0]["text"])["schema_version"] == 1
+    check(ok, "resource read " + uri)
+
 r = s.call("get_process", {"pid": 99999999})
 check(r["result"]["isError"] is True, "unknown PID is a tool error, not a crash")
 r = s.call("list_top_processes", {"limit": "many"})

@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import * as vscode from "vscode";
 import { effectiveInterval, findExecutable, isFound, serverArgs, type Found } from "./exe";
 import { McpClient } from "./mcpClient";
@@ -10,6 +10,7 @@ import {
   healthReportMarkdown,
   processDetailsMarkdown,
   processHeader,
+  parseSnapshotOutput,
   processNodes,
   rec,
   statusBar,
@@ -20,7 +21,7 @@ import {
   type SortBy
 } from "./model";
 
-const CFG = "processManager";
+const CFG = "procwell";
 
 /** A tree whose content is a list of plain nodes. */
 class NodeProvider implements vscode.TreeDataProvider<Node> {
@@ -69,18 +70,18 @@ class Controller implements vscode.Disposable {
   private readonly mcpChanged = new vscode.EventEmitter<void>();
 
   constructor(private readonly ctx: vscode.ExtensionContext) {
-    this.out = vscode.window.createOutputChannel("Process Manager");
-    this.status = vscode.window.createStatusBarItem("processManager.status", vscode.StatusBarAlignment.Right, 50);
-    this.status.name = "Process Manager";
-    this.status.command = "workbench.view.extension.processManager";
+    this.out = vscode.window.createOutputChannel("Procwell");
+    this.status = vscode.window.createStatusBarItem("procwell.status", vscode.StatusBarAlignment.Right, 50);
+    this.status.name = "Procwell";
+    this.status.command = "workbench.view.extension.procwell";
     const ids: [string, NodeProvider][] = [
-      ["processManager.processes", this.processes],
-      ["processManager.system", this.system],
-      ["processManager.battery", this.battery],
-      ["processManager.health", this.health]
+      ["procwell.processes", this.processes],
+      ["procwell.system", this.system],
+      ["procwell.battery", this.battery],
+      ["procwell.health", this.health]
     ];
     for (const [id, provider] of ids) {
-      const v = vscode.window.createTreeView<Node>(id, { treeDataProvider: provider, showCollapseAll: id !== "processManager.processes" });
+      const v = vscode.window.createTreeView<Node>(id, { treeDataProvider: provider, showCollapseAll: id !== "procwell.processes" });
       v.onDidChangeVisibility((e) => e.visible && void this.tick(true), undefined, this.disposables);
       this.views.push(v);
       this.disposables.push(v);
@@ -97,7 +98,7 @@ class Controller implements vscode.Disposable {
   }
 
   private setContext(key: string, value: boolean): void {
-    void vscode.commands.executeCommand("setContext", "processManager." + key, value);
+    void vscode.commands.executeCommand("setContext", "procwell." + key, value);
   }
 
   locate(): Found | undefined {
@@ -136,7 +137,7 @@ class Controller implements vscode.Disposable {
     const exe = this.exe ?? this.locate();
     if (!exe) return [];
     const version: string = this.ctx.extension.packageJSON.version;
-    return [new vscode.McpStdioServerDefinition("Process Manager", exe.path, serverArgs(this.allowActions), {}, version)];
+    return [new vscode.McpStdioServerDefinition("Procwell", exe.path, serverArgs(this.allowActions), {}, version)];
   }
 
   get onDidChangeMcp(): vscode.Event<void> {
@@ -158,7 +159,7 @@ class Controller implements vscode.Disposable {
 
   async call(name: string, args: Record<string, unknown> = {}, timeoutMs?: number): Promise<unknown> {
     const c = this.getClient();
-    if (!c) throw new Error("Process Manager was not found");
+    if (!c) throw new Error("Procwell was not found");
     return c.callTool(name, args, timeoutMs);
   }
 
@@ -183,7 +184,7 @@ class Controller implements vscode.Disposable {
   }
 
   private visibleByIndex(id: string): boolean {
-    const order = ["processManager.processes", "processManager.system", "processManager.battery", "processManager.health"];
+    const order = ["procwell.processes", "procwell.system", "procwell.battery", "procwell.health"];
     const i = order.indexOf(id);
     return i >= 0 && this.views[i]?.visible === true;
   }
@@ -206,20 +207,20 @@ class Controller implements vscode.Disposable {
       } else {
         this.status.hide();
       }
-      if (this.visibleByIndex("processManager.processes")) {
+      if (this.visibleByIndex("procwell.processes")) {
         const sort = this.cfg<SortBy>("processSort", "cpu");
         const data = await this.call("list_top_processes", { sort_by: sort, limit: this.cfg("processCount", 25), group_by_name: false });
         this.processes.set(processNodes(data, sort));
         this.views[0].description = processHeader(data, sort);
       }
-      if (this.visibleByIndex("processManager.system")) this.system.set(systemNodes(await this.call("system_summary")));
-      if (this.visibleByIndex("processManager.battery")) {
+      if (this.visibleByIndex("procwell.system")) this.system.set(systemNodes(await this.call("system_summary")));
+      if (this.visibleByIndex("procwell.battery")) {
         const status = await this.call("battery_status");
         const history = this.ticks % 6 === 1 || force ? await this.call("battery_history", { range: "week" }).catch(() => undefined) : undefined;
         this.battery.set(batteryNodes(status, history ?? this.lastHistory));
         if (history) this.lastHistory = history;
       }
-      if (this.visibleByIndex("processManager.health") && (force || this.ticks % 12 === 1)) {
+      if (this.visibleByIndex("procwell.health") && (force || this.ticks % 12 === 1)) {
         this.health.set(healthNodes(await this.call("recent_health_findings", { limit: 15 })));
       }
       this.lastError = "";
@@ -229,7 +230,7 @@ class Controller implements vscode.Disposable {
       if (msg !== this.lastError) this.log("refresh failed: " + msg);
       this.lastError = msg;
       this.setContext("failed", true);
-      this.status.text = "$(warning) Process Manager";
+      this.status.text = "$(warning) Procwell";
       this.status.tooltip = msg;
     } finally {
       this.busy = false;
@@ -243,8 +244,8 @@ class Controller implements vscode.Disposable {
   async endProcess(node?: Node): Promise<void> {
     if (!node?.pid || !node.name) return;
     if (!this.allowActions) {
-      const pick = await vscode.window.showInformationMessage("Ending processes is switched off. Turn on Process Manager: Allow Actions in your user settings first.", "Open Settings");
-      if (pick) void vscode.commands.executeCommand("workbench.action.openSettings", "processManager.allowActions");
+      const pick = await vscode.window.showInformationMessage("Ending processes is switched off. Turn on Procwell: Allow Actions in your user settings first.", "Open Settings");
+      if (pick) void vscode.commands.executeCommand("workbench.action.openSettings", "procwell.allowActions");
       return;
     }
     try {
@@ -255,7 +256,7 @@ class Controller implements vscode.Disposable {
       }
       const ok = await vscode.window.showWarningMessage(
         str(preview.will_do, "End " + node.name + "?"),
-        { modal: true, detail: "This cannot be undone. Windows and security programs are always refused. The action is written to the Process Manager action log." },
+        { modal: true, detail: "This cannot be undone. Windows and security programs are always refused. The action is written to the Procwell action log." },
         "End Process"
       );
       if (ok !== "End Process") return;
@@ -266,7 +267,7 @@ class Controller implements vscode.Disposable {
     } catch (e) {
       const msg = e instanceof ToolError || e instanceof Error ? e.message : String(e);
       this.log("end_process failed: " + msg);
-      void vscode.window.showErrorMessage("Process Manager: " + msg);
+      void vscode.window.showErrorMessage("Procwell: " + msg);
     }
   }
 
@@ -277,12 +278,12 @@ class Controller implements vscode.Disposable {
       const doc = await vscode.workspace.openTextDocument({ language: "markdown", content: md });
       await vscode.window.showTextDocument(doc, { preview: true });
     } catch (e) {
-      void vscode.window.showErrorMessage("Process Manager: " + (e instanceof Error ? e.message : String(e)));
+      void vscode.window.showErrorMessage("Procwell: " + (e instanceof Error ? e.message : String(e)));
     }
   }
 
   async healthReport(): Promise<void> {
-    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Process Manager: checking this PC…" }, async () => {
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Procwell: checking this PC…" }, async () => {
       try {
         const [summary, security, findings] = await Promise.all([
           this.call("system_summary"),
@@ -294,7 +295,7 @@ class Controller implements vscode.Disposable {
         await vscode.window.showTextDocument(doc, { preview: false });
         await vscode.commands.executeCommand("markdown.showPreviewToSide", doc.uri).then(undefined, () => undefined);
       } catch (e) {
-        void vscode.window.showErrorMessage("Process Manager: " + (e instanceof Error ? e.message : String(e)));
+        void vscode.window.showErrorMessage("Procwell: " + (e instanceof Error ? e.message : String(e)));
       }
     });
   }
@@ -302,17 +303,50 @@ class Controller implements vscode.Disposable {
   openApp(): void {
     const exe = this.exe ?? this.locate();
     if (!exe) {
-      void vscode.window.showWarningMessage("Process Manager was not found.");
+      void vscode.window.showWarningMessage("Procwell was not found.");
       return;
     }
     // The program with no arguments opens its window. Detached, so closing VS Code does not close it.
     const child = spawn(exe.path, [], { detached: true, stdio: "ignore", windowsHide: false });
-    child.on("error", (e) => void vscode.window.showErrorMessage("Could not start Process Manager: " + e.message));
+    child.on("error", (e) => void vscode.window.showErrorMessage("Could not start Procwell: " + e.message));
     child.unref();
   }
 
+  /** Runs "procwell.exe --snapshot --format both" (no window) and offers the two files. */
+  async exportSnapshot(): Promise<void> {
+    const exe = this.exe ?? this.locate();
+    if (!exe) {
+      void vscode.window.showWarningMessage("Procwell was not found.");
+      return;
+    }
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Procwell: saving a snapshot of all processes…" }, async () => {
+      try {
+        const stdout = await new Promise<string>((resolve, reject) => {
+          execFile(exe.path, ["--snapshot", "--format", "both"], { windowsHide: true, timeout: 60000 }, (err, out, errOut) =>
+            err ? reject(new Error((errOut || err.message).trim())) : resolve(out)
+          );
+        });
+        const files = parseSnapshotOutput(stdout);
+        this.log("snapshot: " + (files.json ?? "?") + " " + (files.md ?? "?"));
+        if (!files.json && !files.md) throw new Error("the program did not say where it saved the snapshot");
+        const pick = await vscode.window.showInformationMessage(
+          "Procwell saved a snapshot of all running processes (JSON and Markdown).",
+          ...(files.md ? ["Open Markdown"] : []),
+          ...(files.json ? ["Open JSON"] : []),
+          "Show Folder"
+        );
+        const first = files.json ?? files.md;
+        if (pick === "Open Markdown" && files.md) await vscode.window.showTextDocument(vscode.Uri.file(files.md));
+        else if (pick === "Open JSON" && files.json) await vscode.window.showTextDocument(vscode.Uri.file(files.json));
+        else if (pick === "Show Folder" && first) await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(first));
+      } catch (e) {
+        void vscode.window.showErrorMessage("Procwell: " + (e instanceof Error ? e.message : String(e)));
+      }
+    });
+  }
+
   async chooseExecutable(): Promise<void> {
-    const pick = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { Programs: ["exe"] }, title: "Choose the Process Manager program" });
+    const pick = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { Programs: ["exe"] }, title: "Choose the Procwell program" });
     if (!pick?.[0]) return;
     await vscode.workspace.getConfiguration(CFG).update("executablePath", pick[0].fsPath, vscode.ConfigurationTarget.Global);
   }
@@ -351,7 +385,7 @@ class Controller implements vscode.Disposable {
 export function activate(ctx: vscode.ExtensionContext): void {
   const c = new Controller(ctx);
   ctx.subscriptions.push(c);
-  const reg = (id: string, fn: (...a: never[]) => unknown) => ctx.subscriptions.push(vscode.commands.registerCommand("processManager." + id, fn as (...a: unknown[]) => unknown));
+  const reg = (id: string, fn: (...a: never[]) => unknown) => ctx.subscriptions.push(vscode.commands.registerCommand("procwell." + id, fn as (...a: unknown[]) => unknown));
 
   reg("refresh", () => c.tick(true));
   reg("setSort", () => c.setSort());
@@ -360,6 +394,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
   reg("copyPid", (n: Node) => (n?.pid === undefined ? undefined : vscode.env.clipboard.writeText(String(n.pid))));
   reg("openApp", () => c.openApp());
   reg("showHealthReport", () => c.healthReport());
+  reg("exportSnapshot", () => c.exportSnapshot());
   reg("showOutput", () => c.out.show());
   reg("openActionLog", () => c.openActionLog());
   reg("chooseExecutable", () => c.chooseExecutable());
@@ -381,7 +416,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
   // VS Code's MCP support (Copilot agent mode, "MCP: List Servers").
   if (typeof vscode.lm?.registerMcpServerDefinitionProvider === "function") {
     ctx.subscriptions.push(
-      vscode.lm.registerMcpServerDefinitionProvider("processManager.mcp", {
+      vscode.lm.registerMcpServerDefinitionProvider("procwell.mcp", {
         onDidChangeMcpServerDefinitions: c.onDidChangeMcp,
         provideMcpServerDefinitions: () => c.mcpDefinitions(),
         resolveMcpServerDefinition: (server) => server
@@ -391,7 +426,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     c.log("This version of VS Code has no MCP server API; the views still work.");
   }
 
-  c.log("Process Manager " + ctx.extension.packageJSON.version + " activated on " + process.platform);
+  c.log("Procwell " + ctx.extension.packageJSON.version + " activated on " + process.platform);
   c.locate();
   c.schedule();
   void c.tick(true);

@@ -10,7 +10,7 @@ use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Painter, Pos2, R
 use crate::icons as icon;
 use crate::theme::{self, ACCENT, AMBER, BORDER, CARD, FAINT, GREEN, MUTED, RED, TEAL, TEXT, TRACK, VIOLET};
 
-/// The context size Windows Toolbox asks Ollama for.
+/// The context size Procwell asks Ollama for.
 pub const CONTEXT_TOKENS: u32 = crate::llm::NUM_CTX;
 
 /// Example request used by the context picture: (rules, your question, data from your PC, answer).
@@ -74,7 +74,7 @@ pub fn flow(ui: &mut Ui, info: &FlowInfo) {
     let (rect, p) = room(ui, 158.0);
     let nodes: [(&str, String, String, Color32); 4] = [
         (icon::USER, "You".to_owned(), "a question in Chat".to_owned(), ACCENT),
-        (icon::APP_WINDOW, "Process Manager".to_owned(), "adds the facts, shows the answer".to_owned(), VIOLET),
+        (icon::APP_WINDOW, "Procwell".to_owned(), "adds the facts, shows the answer".to_owned(), VIOLET),
         (
             icon::ROBOT,
             if info.cloud { info.provider.clone() } else { "Ollama".to_owned() },

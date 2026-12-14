@@ -1,4 +1,4 @@
-{"instruction": "What is Process Manager?", "output": "Process Manager is a Windows app that helps you manage your PC and use local AI models, such as Ollama, on your own hardware."}
+{"instruction": "What is Procwell?", "output": "Procwell is a Windows app that helps you manage your PC and use local AI models, such as Ollama, on your own hardware."}
 {"instruction": "Does the GPU Trainer run while I am working?", "output": "No. The GPU Trainer only starts after your PC has been idle for a while, and it stops as soon as you move the mouse or press a key."}
 {"instruction": "Where does the training happen?", "output": "On your own GPU. Your data and the trained adapter stay on this PC."}
 {"instruction": "What is QLoRA?", "output": "QLoRA keeps the base model frozen in 4-bit precision and trains only a small set of extra LoRA weights, which needs far less video memory."}

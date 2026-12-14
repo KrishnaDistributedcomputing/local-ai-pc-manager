@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Default QLoRA job for Process Manager's GPU Idle Trainer.
+"""Default QLoRA job for Procwell's GPU Idle Trainer.
 
 Fine-tunes a small model (default Qwen2.5-0.5B-Instruct) with a LoRA adapter on a few examples.
 Designed for a 4 GB laptop GPU: 4-bit base weights, batch size 1, gradient checkpointing.

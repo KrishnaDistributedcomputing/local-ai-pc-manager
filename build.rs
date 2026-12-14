@@ -31,8 +31,8 @@ fn main() {
     let mut res = winresource::WindowsResource::new();
     res.set_icon("assets/icon.ico")
         .set_manifest(MANIFEST)
-        .set("ProductName", "Process Manager")
-        .set("FileDescription", "Process Manager")
+        .set("ProductName", "Procwell")
+        .set("FileDescription", "Procwell")
         .set("LegalCopyright", "Fonts: Inter, JetBrains Mono (SIL OFL 1.1); Phosphor icons (MIT)");
     // MSVC target (the release build, via cargo-xwin): winresource runs `llvm-rc` on Linux.
     // GNU target (fallback build): MinGW's windres and ar.

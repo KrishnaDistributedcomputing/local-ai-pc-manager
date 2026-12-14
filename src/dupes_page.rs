@@ -234,11 +234,11 @@ impl App {
                 });
             });
             ui.add_space(4.0);
-            ui.label(muted("Process Manager never deletes files itself. A removal runs the program's own uninstaller (or Windows' package manager for Store apps), one at a time, after a System Restore point, and checks afterwards that the entry is gone. Visual C++, .NET, Python, Java, drivers, SDKs and anything this app needs are kept on purpose."));
+            ui.label(muted("Procwell never deletes files itself. A removal runs the program's own uninstaller (or Windows' package manager for Store apps), one at a time, after a System Restore point, and checks afterwards that the entry is gone. Visual C++, .NET, Python, Java, drivers, SDKs and anything this app needs are kept on purpose."));
         });
         if !scanned.admin {
             notice(ui, AMBER, |ui| {
-                ui.label(RichText::new(format!("{} Process Manager is not running as administrator. All-users copies cannot be removed, no restore point can be created, and Prefetch dates cannot be read. Per-user and Store copies can still be removed (after you confirm there is no restore point).", icon::SHIELD_WARNING)).color(AMBER));
+                ui.label(RichText::new(format!("{} Procwell is not running as administrator. All-users copies cannot be removed, no restore point can be created, and Prefetch dates cannot be read. Per-user and Store copies can still be removed (after you confirm there is no restore point).", icon::SHIELD_WARNING)).color(AMBER));
             });
         }
         for n in &scanned.notes {
@@ -465,7 +465,7 @@ impl App {
                 }
                 ReviewState::Ready { review, read, no_restore } => {
                     ui.set_max_width(660.0);
-                    ui.label(RichText::new(format!("{} item(s), about {}, will be removed, one at a time, in this order. Process Manager deletes no files itself: each program's own uninstaller (or Windows' package manager for a Store app) does the removing.", review.items.len(), fmt_bytes(review.total_kb * 1024))).color(TEXT));
+                    ui.label(RichText::new(format!("{} item(s), about {}, will be removed, one at a time, in this order. Procwell deletes no files itself: each program's own uninstaller (or Windows' package manager for a Store app) does the removing.", review.items.len(), fmt_bytes(review.total_kb * 1024))).color(TEXT));
                     ui.add_space(4.0);
                     let can_restore = review.admin;
                     if can_restore {
@@ -474,7 +474,7 @@ impl App {
                         ui.label(RichText::new(format!("{} Not running as administrator: no restore point can be created.", icon::WARNING)).color(AMBER));
                     }
                     if review.needs_admin() && !review.admin {
-                        ui.label(RichText::new(format!("{} Some items are installed for all users. Start Process Manager as administrator to remove them; nothing will run now.", icon::X_CIRCLE)).color(RED));
+                        ui.label(RichText::new(format!("{} Some items are installed for all users. Start Procwell as administrator to remove them; nothing will run now.", icon::X_CIRCLE)).color(RED));
                     }
                     egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                         for it in &review.items {

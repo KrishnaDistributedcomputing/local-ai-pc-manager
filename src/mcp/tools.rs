@@ -57,6 +57,18 @@ fn defs() -> Vec<Def> {
             schema(json!({}), &[]),
         ),
         read(
+            "snapshot_processes",
+            "Process snapshot",
+            "Captures every running process (PID, parent, name, program path, CPU %, memory, start time, status, simple flags such as high_cpu, high_memory, running_from_temp) plus a host summary and top-N lists, as JSON or as a Markdown report. Command lines are never included. Very long lists are trimmed to the most interesting processes.",
+            schema(
+                json!({
+                    "format": { "type": "string", "enum": ["json", "md"], "default": "json", "description": "json (structured, docs/snapshot.schema.json) or md (a readable report)." },
+                    "top_n": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10, "description": "How many entries the top-CPU and top-memory lists hold." }
+                }),
+                &[],
+            ),
+        ),
+        read(
             "quick_status",
             "Quick status",
             "Just the numbers a status bar needs: CPU %, memory %, process count and battery percent. Cheaper than system_summary; safe to poll every few seconds.",
@@ -79,7 +91,7 @@ Per-process GPU use is not available on Windows without admin tools; use gpu_sta
         read(
             "get_process",
             "Process details",
-            "Details of one process by PID: CPU, memory, disk, program path, parent, children, start time and whether Process Manager protects it.",
+            "Details of one process by PID: CPU, memory, disk, program path, parent, children, start time and whether Procwell protects it.",
             schema(json!({ "pid": { "type": "integer", "minimum": 0, "description": "Process id from list_top_processes." } }), &["pid"]),
         ),
         read(
@@ -141,7 +153,7 @@ Per-process GPU use is not available on Windows without admin tools; use gpu_sta
         read(
             "security_status",
             "Security status",
-            "Runs Process Manager's security checks (Defender, firewall, UAC, Windows Update, BitLocker, Remote Desktop, SMBv1, Guest account, startup programs, suspicious processes, listening ports) and returns the score and each result. Takes a few seconds.",
+            "Runs Procwell's security checks (Defender, firewall, UAC, Windows Update, BitLocker, Remote Desktop, SMBv1, Guest account, startup programs, suspicious processes, listening ports) and returns the score and each result. Takes a few seconds.",
             schema(json!({ "include_details": { "type": "boolean", "default": false, "description": "Add the detail lines of each check." } }), &[]),
         ),
         read(
@@ -226,6 +238,7 @@ pub fn call(srv: &mut Server, io: &mut dyn Io, name: &str, args: &Value) -> Resu
     let h: &dyn Host = srv.host.as_ref();
     match name {
         "system_summary" => Ok(system_summary(h)),
+        "snapshot_processes" => snapshot_processes(h, &srv.red, args),
         "quick_status" => quick_status(h, args),
         "list_top_processes" => list_top_processes(h, args),
         "get_process" => get_process(h, args, srv.allow_actions),
@@ -446,6 +459,26 @@ fn row_json(r: &ProcRow) -> Value {
         "disk_kb_per_s": r1((r.disk_bps / 1024.0) as f32),
         "protected": procs::protection(r.pid, &r.name) != Protection::None
     })
+}
+
+/// Room for the answer inside MAX_TEXT (the server cuts anything longer, which would break the JSON).
+const SNAPSHOT_BUDGET: usize = 90_000;
+
+/// The snapshot as a client gets it: JSON (an object) or the Markdown report (plain text).
+pub fn snapshot_processes(h: &dyn Host, red: &crate::agents::Redactor, a: &Value) -> Result<Value, String> {
+    let format = enum_arg(a, "format", &["json", "md"], "json")?;
+    let top_n = int_arg(a, "top_n", crate::snapshot::DEFAULT_TOP_N as u32, 1, crate::snapshot::MAX_TOP_N as u32)? as usize;
+    let snap = crate::snapshot::build(h, red, top_n);
+    if snap.processes.is_empty() {
+        return Err("Windows returned no process data".to_owned());
+    }
+    if format == "md" {
+        let snap = snap.fit(SNAPSHOT_BUDGET, |s| s.to_markdown().chars().count());
+        Ok(Value::String(snap.to_markdown()))
+    } else {
+        let snap = snap.fit(SNAPSHOT_BUDGET, |s| s.to_json_compact().chars().count());
+        serde_json::to_value(&snap).map_err(|e| e.to_string())
+    }
 }
 
 pub fn list_top_processes(h: &dyn Host, a: &Value) -> Result<Value, String> {
@@ -847,7 +880,7 @@ pub fn security_status(h: &dyn Host, a: &Value) -> Value {
         "failed": count(Status::Fail),
         "defender": defender,
         "checks": list,
-        "note": if admin { "" } else { "Not elevated: some checks (BitLocker, parts of the process inspection) are less complete. Process Manager never elevates itself." }
+        "note": if admin { "" } else { "Not elevated: some checks (BitLocker, parts of the process inspection) are less complete. Procwell never elevates itself." }
     })
 }
 
@@ -884,7 +917,7 @@ pub fn explain(c: HealCheck) -> (&'static str, &'static str) {
     match c {
         HealCheck::Services => (
             "A Windows service that normally runs all the time stopped. Most stop on purpose; one that keeps stopping can break networking, updates or sound.",
-            "Look at it with services_summary. Start it from Process Manager's Services page (it may need administrator rights). If it stops again, check the Windows event log.",
+            "Look at it with services_summary. Start it from Procwell's Services page (it may need administrator rights). If it stops again, check the Windows event log.",
         ),
         HealCheck::Ollama => (
             "The local AI runtime (Ollama) is installed but is not answering, so local-model features in the app will fail.",
@@ -926,7 +959,7 @@ pub fn findings_json(h: &dyn Host, limit: usize) -> Value {
     if events.is_empty() {
         return json!({
             "open_problems": [], "recent": [],
-            "note": "The self-healing log is empty. Turn on Self-healing in Process Manager and leave it running; findings appear here."
+            "note": "The self-healing log is empty. Turn on Self-healing in Procwell and leave it running; findings appear here."
         });
     }
     // The newest event per check says whether a problem is still open.

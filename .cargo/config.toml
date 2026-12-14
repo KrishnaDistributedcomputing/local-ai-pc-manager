@@ -22,7 +22,7 @@ rustflags = [
 # CFG-instrumented, so those checks were not safe to ship. DLL planting of *this exe's* imports
 # is still closed by DependentLoadFlags; SetDefaultDllDirectories(System32) still runs at
 # start-up for later LoadLibrary calls.
-# Verify with: python3 tools/check_pe.py target/x86_64-pc-windows-msvc/release/windows-toolbox.exe
+# Verify with: python3 tools/check_pe.py target/x86_64-pc-windows-msvc/release/procwell.exe
 [target.x86_64-pc-windows-msvc]
 rustflags = [
     "-C", "target-feature=+crt-static",

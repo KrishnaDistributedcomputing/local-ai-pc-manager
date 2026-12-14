@@ -337,7 +337,7 @@ pub fn scan() -> Result<Scanned, String> {
     let (entries, usage) = demo_entries();
     let count = entries.len();
     let groups =
-        build_groups(entries, &usage, &Ctx { toolbox_exe: Some(r"C:\Program Files\Windows Toolbox\windows-toolbox.exe"), now: now_unix() });
+        build_groups(entries, &usage, &Ctx { toolbox_exe: Some(r"C:\Program Files\Windows Toolbox\procwell.exe"), now: now_unix() });
     Ok(Scanned { groups, notes: Vec::new(), admin: is_admin(), prefetch: true, entries: count })
 }
 

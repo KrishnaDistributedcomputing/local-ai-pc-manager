@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Local AI PC Manager is beta software in active development.** Honest feedback is the most useful kind. Reports on GitHub are public.
+        **Procwell is beta software in active development.** Honest feedback is the most useful kind. Reports on GitHub are public.
   - type: textarea
     id: feedback
     attributes:

@@ -4,7 +4,7 @@ This is the short compile guide. It matches what CI runs (`.github/workflows/ci.
 release profile in `Cargo.toml` / `.cargo/config.toml`. For signing a published release, packaging,
 SmartScreen, GPU setup and troubleshooting, see [BUILD_AND_DEPLOY.md](BUILD_AND_DEPLOY.md).
 
-The program file is still named `windows-toolbox.exe` (the app is now called **Process Manager**; it was Local AI PC Manager and Windows Toolbox before).
+The program file is named `procwell.exe` (the app is called **Procwell**; it was Process Manager, Local AI PC Manager and Windows Toolbox before; the data folders keep the name Windows Toolbox).
 
 ## What you need to run the app
 
@@ -63,19 +63,19 @@ cd local-ai-pc-manager
 
 cargo build --release --locked
 cargo test --locked
-.\target\release\windows-toolbox.exe
+.\target\release\procwell.exe
 ```
 
 `--locked` uses the exact versions in `Cargo.lock` (what CI uses). The first build takes several
 minutes; later ones are incremental. The release profile (`opt-level = 3`, fat LTO, one codegen unit,
 `strip = true`) makes the final link slow and the binary smaller.
 
-**Output:** `target\release\windows-toolbox.exe`
+**Output:** `target\release\procwell.exe`
 
 Optional checks (Python 3 and `pip install pefile`):
 
 ```powershell
-python tools\check_pe.py target\release\windows-toolbox.exe
+python tools\check_pe.py target\release\procwell.exe
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 ```
@@ -114,12 +114,12 @@ cd local-ai-pc-manager
 cargo xwin build --release --locked --target x86_64-pc-windows-msvc
 ```
 
-**Output:** `target/x86_64-pc-windows-msvc/release/windows-toolbox.exe`
+**Output:** `target/x86_64-pc-windows-msvc/release/procwell.exe`
 
 Copy that file to a Windows 10/11 PC and run it. Check the PE flags if you have Python 3 and `pefile`:
 
 ```bash
-python3 tools/check_pe.py target/x86_64-pc-windows-msvc/release/windows-toolbox.exe
+python3 tools/check_pe.py target/x86_64-pc-windows-msvc/release/procwell.exe
 ```
 
 Lint the Windows-only code from Linux or macOS the same way:
@@ -168,7 +168,7 @@ cargo deny check
 Unzip or copy the single exe and double-click it, or run it from a terminal. No installer. Settings
 live in `%AppData%\Windows Toolbox\` so existing installs keep their data.
 
-If the window does not open: `windows-toolbox.exe --diag`, then try `--renderer=glow` (old GPUs,
+If the window does not open: `procwell.exe --diag`, then try `--renderer=glow` (old GPUs,
 VMs, Remote Desktop). Logs are in `%AppData%\Windows Toolbox\` (`startup.log`, `crash.log`).
 
 ## Linux preview and `TOOLBOX_DEMO=1`
@@ -178,7 +178,7 @@ with simulated data. It is not a supported platform.
 
 ```bash
 cargo build --release
-TOOLBOX_DEMO=1 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1600x1000x24" target/release/windows-toolbox
+TOOLBOX_DEMO=1 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1600x1000x24" target/release/procwell
 ```
 
 `TOOLBOX_DEMO=1` turns on synthetic CPU, process and security data and a **mock language model**
@@ -197,7 +197,7 @@ On Windows, with a certificate in the certificate store (or a hardware token) an
 from the Windows SDK:
 
 ```powershell
-.\tools\sign.ps1 -Exe .\target\release\windows-toolbox.exe -Thumbprint <YOUR_THUMBPRINT>
+.\tools\sign.ps1 -Exe .\target\release\procwell.exe -Thumbprint <YOUR_THUMBPRINT>
 ```
 
 On Linux, with `osslsigncode` (`sudo apt install osslsigncode`) and a key and certificate you created:
@@ -211,8 +211,8 @@ openssl req -x509 -newkey rsa:3072 -nodes -keyout ~/signing/codesign.key -out ~/
   -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=codeSigning"
 
 tools/sign-selfsigned.sh \
-  target/x86_64-pc-windows-msvc/release/windows-toolbox.exe \
-  windows-toolbox.signed.exe \
+  target/x86_64-pc-windows-msvc/release/procwell.exe \
+  procwell.signed.exe \
   ~/signing/codesign.key \
   ~/signing/codesign.crt
 ```

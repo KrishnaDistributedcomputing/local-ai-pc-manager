@@ -377,7 +377,7 @@ impl Family {
             Family::VisualStudio => "Visual Studio",
             Family::SharedRuntime => "Shared runtime",
             Family::OfficeParts => "Microsoft 365 / Office components",
-            Family::Toolbox => "Windows Toolbox",
+            Family::Toolbox => "Procwell",
         }
     }
 
@@ -393,7 +393,7 @@ impl Family {
             Family::VisualStudio => "Visual Studio editions and versions are separate installs managed by the Visual Studio Installer.",
             Family::SharedRuntime => "This is a shared runtime that other programs load; copies for different builds are normal.",
             Family::OfficeParts => "Language packs and the Click-to-Run components of Microsoft 365 / Office appear several times by design. Manage them in Settings or the Office installer.",
-            Family::Toolbox => "This is Windows Toolbox itself or something it needs to run.",
+            Family::Toolbox => "This is Procwell itself or something it needs to run.",
         }
     }
 }
@@ -404,7 +404,7 @@ pub fn family_of(name: &str, publisher: &str) -> Option<Family> {
     let p = publisher.to_lowercase();
     let words: Vec<&str> = n.split(|c: char| !(c.is_alphanumeric() || c == '+' || c == '.')).filter(|w| !w.is_empty()).collect();
     let has_word = |w: &str| words.contains(&w);
-    if n.contains("windows toolbox") {
+    if n.contains("procwell") || n.contains("windows toolbox") {
         return Some(Family::Toolbox);
     }
     if n.contains("visual c++") && (n.contains("redistributable") || n.contains("runtime")) || n.starts_with("microsoft vc") {
@@ -1104,7 +1104,7 @@ pub struct ReviewItem {
     pub command: String,
     pub signature: String,
     pub warnings: Vec<String>,
-    /// All-users entries need an elevated Windows Toolbox.
+    /// All-users entries need an elevated Procwell.
     pub needs_admin: bool,
     pub plan: Option<UninstallPlan>,
     pub kept: String,
@@ -1229,7 +1229,7 @@ pub enum RunEvent {
     },
 }
 
-const RESTORE_TEXT: &str = "Windows Toolbox: before removing duplicate apps";
+const RESTORE_TEXT: &str = "Procwell: before removing duplicate apps";
 
 /// Runs a reviewed list one item at a time. Order: admin check, restore point, then for each item
 /// a fresh scan and `recheck` (the item must still be exactly what was reviewed and still a
@@ -1263,7 +1263,7 @@ pub fn run(
     };
     let mut results: Vec<Status> = Vec::new();
     if review.needs_admin() && !b.is_admin() {
-        let why = "Some items are installed for all users and need Process Manager to run as administrator. Nothing was started.";
+        let why = "Some items are installed for all users and need Procwell to run as administrator. Nothing was started.";
         b.audit(&audit_line(&b.stamp(), "refused", "-", why));
         emit(RunEvent::RestorePoint(Err("needs administrator".to_owned())));
         stop(emit, why, 0, &mut results);
@@ -1424,7 +1424,7 @@ pub(crate) mod tests {
     }
 
     fn ctx() -> Ctx<'static> {
-        Ctx { toolbox_exe: Some(r"C:\Program Files\Windows Toolbox\windows-toolbox.exe"), now: 1_800_000_000 }
+        Ctx { toolbox_exe: Some(r"C:\Program Files\Windows Toolbox\procwell.exe"), now: 1_800_000_000 }
     }
 
     fn groups(v: Vec<AppEntry>, usage: HashMap<String, Usage>) -> Vec<Group> {
@@ -1588,7 +1588,7 @@ pub(crate) mod tests {
             ("Microsoft Visual Studio Installer", "Microsoft Corporation"),
             ("Intel(R) Wireless Bluetooth(R)", "Intel Corporation"),
             ("Microsoft ODBC Driver 17 for SQL Server", "Microsoft Corporation"),
-            ("Windows Toolbox", "Dana"),
+            ("Procwell", "Dana"),
         ] {
             assert!(family_of(n, p).is_some(), "{n} should be protected");
         }
@@ -1644,9 +1644,9 @@ pub(crate) mod tests {
         // A folder that merely shares a prefix is not the Toolbox's.
         let mut c = entry("Lib2", "1.0", "P");
         c.install_location = r"C:\Program Files\Windows Toolbox Extras".into();
-        assert!(!is_toolbox_dependency(&c, Some(r"C:\Program Files\Windows Toolbox\windows-toolbox.exe")));
+        assert!(!is_toolbox_dependency(&c, Some(r"C:\Program Files\Windows Toolbox\procwell.exe")));
         c.install_location = String::new();
-        assert!(!is_toolbox_dependency(&c, Some(r"C:\Program Files\Windows Toolbox\windows-toolbox.exe")));
+        assert!(!is_toolbox_dependency(&c, Some(r"C:\Program Files\Windows Toolbox\procwell.exe")));
     }
 
     #[test]

@@ -248,7 +248,7 @@ impl App {
         if v.elevated {
             notice(ui, RED, |ui| {
                 ui.label(
-                    RichText::new(format!("{}  Process Manager is running as administrator.", icon::WARNING))
+                    RichText::new(format!("{}  Procwell is running as administrator.", icon::WARNING))
                         .color(RED)
                         .family(theme::semibold_family()),
                 );
@@ -838,7 +838,7 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 ui.set_max_width(560.0);
-                ui.label(muted("Process Manager will start exactly this when you are away (or when you press Start now):"));
+                ui.label(muted("Procwell will start exactly this when you are away (or when you press Start now):"));
                 egui::Frame::new()
                     .fill(theme::BG)
                     .stroke(egui::Stroke::new(1.0_f32, BORDER))

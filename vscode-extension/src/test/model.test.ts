@@ -145,3 +145,12 @@ test("health report markdown", () => {
   assert.match(md, /### Disk \(t\)/);
   assert.match(healthReportMarkdown({ generated: "n" }), /No open problems/);
 });
+
+test("the files a snapshot wrote are read from the program's output", async () => {
+  const { parseSnapshotOutput } = await import("../model");
+  const out = "Wrote JSON: C:\\Users\\x\\AppData\\Local\\Windows Toolbox\\snapshots\\snapshot-20261214T184005Z.json\r\nWrote Markdown: C:\\s\\snapshot-20261214T184005Z.md\r\n";
+  const r = parseSnapshotOutput(out);
+  assert.equal(r.json, "C:\\Users\\x\\AppData\\Local\\Windows Toolbox\\snapshots\\snapshot-20261214T184005Z.json");
+  assert.equal(r.md, "C:\\s\\snapshot-20261214T184005Z.md");
+  assert.deepEqual(parseSnapshotOutput("nothing useful"), {});
+});

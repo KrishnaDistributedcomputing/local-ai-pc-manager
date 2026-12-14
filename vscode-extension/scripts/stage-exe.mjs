@@ -1,11 +1,11 @@
 // Copies the signed Windows program into bin/ for the win32-x64 package.
-//   node scripts/stage-exe.mjs <path-to-windows-toolbox.exe>
+//   node scripts/stage-exe.mjs <path-to-procwell.exe>
 import { copyFileSync, mkdirSync, statSync, writeFileSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 
 const src = process.argv[2];
 if (!src) {
-  console.error("usage: node scripts/stage-exe.mjs <windows-toolbox.exe>");
+  console.error("usage: node scripts/stage-exe.mjs <procwell.exe>");
   process.exit(2);
 }
 const bytes = readFileSync(src);
@@ -14,7 +14,7 @@ if (bytes.length < 1_000_000 || bytes[0] !== 0x4d || bytes[1] !== 0x5a) {
   process.exit(1);
 }
 mkdirSync("bin", { recursive: true });
-copyFileSync(src, "bin/process-manager.exe");
+copyFileSync(src, "bin/procwell.exe");
 const sha = createHash("sha256").update(bytes).digest("hex");
-writeFileSync("bin/process-manager.exe.sha256", sha + "  process-manager.exe\n");
-console.log("staged bin/process-manager.exe", statSync("bin/process-manager.exe").size, "bytes, sha256", sha);
+writeFileSync("bin/procwell.exe.sha256", sha + "  procwell.exe\n");
+console.log("staged bin/procwell.exe", statSync("bin/procwell.exe").size, "bytes, sha256", sha);

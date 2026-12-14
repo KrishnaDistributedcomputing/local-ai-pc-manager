@@ -7,7 +7,7 @@
 //! when the file is read and about once an hour while running, so the file stays under about
 //! 0.6 MB (10,080 minutes at roughly 55 bytes; about 0.8 MB on a laptop, whose minutes carry six more battery numbers). Nothing is ever sent anywhere.
 //!
-//! The history only has minutes in which Windows Toolbox was open; a closed app measures nothing,
+//! The history only has minutes in which Procwell was open; a closed app measures nothing,
 //! so every figure says how many minutes it is based on. A GPU that cannot be read (no NVIDIA
 //! driver) simply has no GPU figures.
 //!

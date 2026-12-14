@@ -1,7 +1,7 @@
 # Build, sign, install and run (with or without a GPU)
 
 This guide takes a Windows 10 or 11 PC, or a Linux/macOS machine you want to build on, from nothing to a running
-**Process Manager** (formerly Local AI PC Manager and Windows Toolbox). It covers PCs **with and without a GPU**. For a short "just compile it"
+**Procwell** (formerly Process Manager, Local AI PC Manager and Windows Toolbox). It covers PCs **with and without a GPU**. For a short "just compile it"
 walkthrough (native Windows and `cargo-xwin` on Linux/macOS), start with [BUILDING.md](BUILDING.md).
 
 > **Honesty note.** Earlier releases (up to v0.9.1) were run on the author's Windows 11 PC. The Windows-only code added in v0.9.2
@@ -33,7 +33,7 @@ Contents
 
 ## 1. What you get and what you need
 
-The build produces **one file**, `windows-toolbox.exe` (the crate and binary keep the old name; see the note in the README). It is
+The build produces **one file**, `procwell.exe` (called windows-toolbox.exe before v0.11.0). It is
 a 64-bit (x86-64) Windows program with the C runtime linked in statically, so no Visual C++ Redistributable is needed. There is
 no installer, no service and no driver. It manages **the PC it runs on** only.
 
@@ -82,7 +82,7 @@ git clone https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager.git
 cd local-ai-pc-manager
 
 cargo build --release --locked
-.\target\release\windows-toolbox.exe
+.\target\release\procwell.exe
 ```
 
 `--locked` makes cargo use the exact dependency versions in `Cargo.lock` (what CI uses, and what has been audited). The first
@@ -92,7 +92,7 @@ fat LTO and one codegen unit, which makes the final link slow but the binary sma
 Check the result (needs Python and `pefile`):
 
 ```powershell
-python tools\check_pe.py target\release\windows-toolbox.exe
+python tools\check_pe.py target\release\procwell.exe
 ```
 
 `check_pe.py` verifies ASLR, high-entropy ASLR, DEP, `DependentLoadFlags`, that every import is a Windows system DLL, and reports the
@@ -112,10 +112,10 @@ cargo install cargo-xwin --locked
 sudo apt install clang lld llvm          # Debian/Ubuntu; on macOS: brew install llvm lld
 
 cargo xwin build --release --locked --target x86_64-pc-windows-msvc
-# -> target/x86_64-pc-windows-msvc/release/windows-toolbox.exe
+# -> target/x86_64-pc-windows-msvc/release/procwell.exe
 
 pip install pefile                       # or: apt install python3-pefile
-python3 tools/check_pe.py target/x86_64-pc-windows-msvc/release/windows-toolbox.exe
+python3 tools/check_pe.py target/x86_64-pc-windows-msvc/release/procwell.exe
 ```
 
 `build.rs` runs `llvm-rc` on non-Windows hosts to embed the icon and manifest. You can lint the Windows code from Linux the same way:
@@ -209,13 +209,13 @@ verification with `signtool verify /pa` and `Get-AuthenticodeSignature`.
 
 ```powershell
 # Certificate in the Windows store (or on a hardware token / cloud HSM): select it by thumbprint
-.\tools\sign.ps1 -Exe .\windows-toolbox.exe -Thumbprint 0123456789ABCDEF0123456789ABCDEF01234567
+.\tools\sign.ps1 -Exe .\procwell.exe -Thumbprint 0123456789ABCDEF0123456789ABCDEF01234567
 
 # Azure Trusted Signing / Artifact Signing
-.\tools\sign.ps1 -Exe .\windows-toolbox.exe -AzureMetadata .\metadata.json -AzureDlib C:\tools\Azure.CodeSigning.Dlib.dll
+.\tools\sign.ps1 -Exe .\procwell.exe -AzureMetadata .\metadata.json -AzureDlib C:\tools\Azure.CodeSigning.Dlib.dll
 
 # A .pfx file: for testing only (the script prompts for the password; signtool takes it on its command line)
-.\tools\sign.ps1 -Exe .\windows-toolbox.exe -PfxPath C:\secure\test.pfx
+.\tools\sign.ps1 -Exe .\procwell.exe -PfxPath C:\secure\test.pfx
 ```
 
 Keep keys on a hardware token or in a cloud signing service where you can. If you must use a file, keep it **outside** the repository
@@ -235,7 +235,7 @@ openssl req -x509 -newkey rsa:3072 -nodes -keyout codesign.key -out codesign.crt
 openssl x509 -in codesign.crt -outform der -out MyProject-codesign.cer      # the public part, safe to publish
 
 # Sign (SHA-256, RFC 3161 timestamp from $TSA_URL, default https://timestamp.sectigo.com)
-tools/sign-selfsigned.sh windows-toolbox.exe windows-toolbox.signed.exe ~/signing/codesign.key ~/signing/codesign.crt
+tools/sign-selfsigned.sh procwell.exe procwell.signed.exe ~/signing/codesign.key ~/signing/codesign.crt
 ```
 
 On Windows without a certificate in a store you can make one with `New-SelfSignedCertificate -Type CodeSigningCert` and sign with
@@ -243,11 +243,11 @@ On Windows without a certificate in a store you can make one with `New-SelfSigne
 
 ### 7.4 Verifying a download (for users)
 
-The release zip contains `windows-toolbox.exe`, the public certificate (`.cer`) and `SHA256SUMS`. In PowerShell:
+The release zip contains `procwell.exe`, the public certificate (`.cer`) and `SHA256SUMS`. In PowerShell:
 
 ```powershell
-Get-FileHash .\windows-toolbox.exe -Algorithm SHA256        # compare with SHA256SUMS and the release notes
-Get-AuthenticodeSignature .\windows-toolbox.exe | Format-List
+Get-FileHash .\procwell.exe -Algorithm SHA256        # compare with SHA256SUMS and the release notes
+Get-AuthenticodeSignature .\procwell.exe | Format-List
 ```
 
 For the releases published by this project, the signer is *Windows Toolbox Self-Signed Code Signing* with SHA-1 thumbprint
@@ -262,9 +262,9 @@ zips are never committed; `.gitignore` excludes them).
 
 ```powershell
 $v = '0.9.9'
-$d = "LocalAIPCManager-v$v-x64"
+$d = "Procwell-v$v-x64"
 New-Item -ItemType Directory $d | Out-Null
-Copy-Item .\windows-toolbox.exe $d\
+Copy-Item .\procwell.exe $d\
 Copy-Item .\MyProject-codesign.cer $d\          # only if self-signed; omit for a CA-signed build
 Copy-Item .\README.md, .\LICENSE $d\
 Push-Location $d
@@ -290,7 +290,7 @@ SmartScreen judges files by reputation. A new, self-signed or unsigned exe downl
 - A self-signed signature does not change it. An OV certificate builds reputation over time; an EV certificate or Azure Trusted
   Signing usually gets reputation faster. There is no setting in this app that can bypass SmartScreen, and none should be added.
 - To run a download you trust: verify the checksum and signature (section 7.4), then *More info*, then *Run anyway*. Or unblock it
-  deliberately after verifying: `Unblock-File .\windows-toolbox.exe`.
+  deliberately after verifying: `Unblock-File .\procwell.exe`.
 - Microsoft Defender or another antivirus may flag a new, unsigned program that reads system information and can start programs
   you approve. If your product flags a file, compare the hash with the release notes and report a false positive to the vendor.
 
@@ -298,21 +298,21 @@ SmartScreen judges files by reputation. A new, self-signed or unsigned exe downl
 
 There is no installer.
 
-1. Create a folder you own and that other users cannot write to, for example `C:\Program Files\LocalAIPCManager\` (needs an
-   administrator once), or `%LocalAppData%\Programs\LocalAIPCManager\` for one user. Avoid running it from `Downloads` or a
+1. Create a folder you own and that other users cannot write to, for example `C:\Program Files\Procwell\` (needs an
+   administrator once), or `%LocalAppData%\Programs\Procwell\` for one user. Avoid running it from `Downloads` or a
    folder that standard users can write to on a shared PC.
-2. Unzip the release, verify it (section 7.4), and copy `windows-toolbox.exe` there.
+2. Unzip the release, verify it (section 7.4), and copy `procwell.exe` there.
 3. Double-click it. It starts as the current user (it does **not** ask for administrator rights). Actions that need administrator rights
    (for example removing an all-users program) say so before anything starts; start the app with *Run as administrator* for those.
 4. Optional Start-menu shortcut:
 
 ```powershell
-$exe = "$env:LocalAppData\Programs\LocalAIPCManager\windows-toolbox.exe"
-$lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Process Manager.lnk'
+$exe = "$env:LocalAppData\Programs\Procwell\procwell.exe"
+$lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Procwell.lnk'
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
 $s.TargetPath = $exe
 $s.WorkingDirectory = Split-Path $exe
-$s.Description = 'Process Manager'
+$s.Description = 'Procwell'
 $s.Save()
 ```
 
@@ -332,7 +332,7 @@ Command-line options (all optional):
 If the window does not appear, or is blank, or the app closes at start-up:
 
 ```powershell
-.\windows-toolbox.exe --diag
+.\procwell.exe --diag
 notepad "$env:AppData\Windows Toolbox\startup.log"
 ```
 
@@ -442,7 +442,7 @@ unaffected.
 
 The app is a single, per-user, unsigned-by-default executable. There is no management server, no auto-update and no telemetry.
 
-**Distribution.** Copy the verified exe to a read-only location (for example `C:\Program Files\LocalAIPCManager\`) with Group Policy
+**Distribution.** Copy the verified exe to a read-only location (for example `C:\Program Files\Procwell\`) with Group Policy
 Preferences, Intune (Win32 app or a PowerShell script), SCCM/Configuration Manager, or a plain file copy. Use a CA-signed build
 (section 7.2) so AppLocker / WDAC publisher rules can allow it by signer; with a self-signed build, allow it by **file hash** or
 path instead. Do not allow-list the `.cer` as a trusted publisher.
@@ -452,7 +452,7 @@ writes no registry values) or `ProgramData`. Secrets (API keys, a Copilot token,
 Windows Credential Manager.
 
 **Agents on a schedule.** When a user schedules an agent, the app creates a *user-level* scheduled task named
-`\Windows Toolbox\Agent <id>` (using `schtasks.exe` from System32) that runs `windows-toolbox.exe --run-agent <id> --headless`
+`\Windows Toolbox\Agent <id>` (using `schtasks.exe` from System32) that runs `procwell.exe --run-agent <id> --headless`
 as that user. It does not need administrator rights and does not run when the user is logged off. To list or remove them:
 
 ```powershell
@@ -487,7 +487,7 @@ paths; monitor the `Agent` scheduled-task folder.
 | API keys and tokens | Windows Credential Manager, entries beginning `WindowsToolbox/` |
 | Scheduled agent tasks | Task Scheduler folder `\Windows Toolbox\` |
 
-The data folder keeps the original name "Windows Toolbox" so existing installs keep their settings after the rename.
+The data folders keep the original name "Windows Toolbox" so existing installs keep their settings after the renames.
 
 **To uninstall** (there is no uninstaller):
 

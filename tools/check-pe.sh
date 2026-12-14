@@ -2,7 +2,7 @@
 # Verifies the exploit-mitigation flags of the MinGW (fallback) build with objdump.
 # The release build is MSVC; check it with tools/check_pe.py, which also checks ASLR, DEP,
 # DependentLoadFlags, delay-loaded imports and the signature.
-# Usage: tools/check-pe.sh target/x86_64-pc-windows-gnu/release/windows-toolbox.exe
+# Usage: tools/check-pe.sh target/x86_64-pc-windows-gnu/release/procwell.exe
 set -euo pipefail
 exe="${1:?usage: check-pe.sh <exe>}"
 objdump="${OBJDUMP:-x86_64-w64-mingw32-objdump}"

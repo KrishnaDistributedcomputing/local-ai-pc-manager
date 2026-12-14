@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""First-run setup, then training, for the default job of Process Manager's GPU Idle Trainer.
+"""First-run setup, then training, for the default job of Procwell's GPU Idle Trainer.
 
 Started by the app as your normal user (never as administrator) with the system Python of WSL or
 Windows. It:

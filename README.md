@@ -1,11 +1,13 @@
-# Process Manager [![Beta](https://img.shields.io/badge/status-beta-orange)](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager)
+# Procwell [![Beta](https://img.shields.io/badge/status-beta-orange)](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager)
 
-*Formerly **Local AI PC Manager** and, before that, **Windows Toolbox**.* A single-file Windows desktop app (Rust, egui) that watches, checks and explains **your own PC**,
+*Formerly **Process Manager**, **Local AI PC Manager** and, before that, **Windows Toolbox**.* A single-file Windows desktop app (Rust, egui) that watches, checks and explains **your own PC**,
 and can use **local AI models** (Ollama) to do it privately: chat about your PC, ask questions of your own files, run scheduled
 AI "agents", and supervise a GPU training job while you are away.
 
 It manages **this PC only**: no server, no installed service, no driver, no telemetry. Everything is read-only until you click an
 action and confirm it.
+
+**New to Procwell? Read the [Procwell Help Guide](docs/HELP.md)**: download, first run, a tour of every page, common tasks, safety and privacy, troubleshooting.
 
 > [!WARNING]
 > **This is beta software in active development.** Features may change. Some Windows-only features have been compiled and unit-tested
@@ -15,15 +17,17 @@ action and confirm it.
 > uninstalling programs or cleaning files.
 
 <p align="center">
-  <img src="docs/images/hero.png" alt="Process Manager: dashboard, Chat with your PC, and GPU Trainer" width="1000"><br>
+  <img src="docs/images/hero.png" alt="Procwell: dashboard, Chat with your PC, and GPU Trainer" width="1000"><br>
   <sub>Demo build with simulated data. The names, files and numbers in all screenshots are made up.</sub>
 </p>
 
 ## Download
 
+Procwell 0.11.0 and later name the files `procwell-<version>-win32-x64.exe`, `.vsix` and `.mcpb`. The links below are the latest published release, v0.10.0, whose files are still called `process-manager-0.10.0-...` (the same program under its earlier name, without the snapshot feature). A v0.11.0 release has not been published yet.
+
 | Get | Download | Size |
 | --- | --- | --- |
-| **Process Manager for Windows 10/11 (64-bit)**, the app itself. No installer, no administrator rights needed | [process-manager-0.10.0-win32-x64.exe](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.10.0/process-manager-0.10.0-win32-x64.exe) | 23.0 MB |
+| **Procwell for Windows 10/11 (64-bit)**, the app itself. No installer, no administrator rights needed | [process-manager-0.10.0-win32-x64.exe](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.10.0/process-manager-0.10.0-win32-x64.exe) | 23.0 MB |
 | **VS Code extension** (Windows x64, includes the app) | [process-manager-0.10.0-win32-x64.vsix](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.10.0/process-manager-0.10.0-win32-x64.vsix) | 10.8 MB |
 | **MCP package for Claude Desktop** (read-only) | [process-manager-0.10.0.mcpb](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.10.0/process-manager-0.10.0.mcpb) | 9.2 MB |
 
@@ -104,7 +108,7 @@ model reply on the same process. Rust was chosen for that job, not as a slogan.
 - **Memory safety without a garbage collector.** The UI thread stays short; background work (sampler, self-healing, trainer
   supervisor, chat streaming) runs on ordinary threads. The type system prevents data races between them. There is no GC pause
   in the middle of a sample or a streamed token.
-- **One native exe, no runtime to install.** A release build is a single `windows-toolbox.exe`. The signed v0.9.9 build is
+- **One native exe, no runtime to install.** A release build is a single `procwell.exe`. The signed v0.9.9 build is
   **22,475,896 bytes (21.4 MB)**. There is no .NET, Python or Node runtime, no bundled Chromium, and no installer. Settings
   live under `%AppData%\Windows Toolbox`.
 - **Direct Windows APIs.** Win32, WMI, services, event logs and Credential Manager are called through the typed `windows`
@@ -242,12 +246,89 @@ flowchart TD
   Files["Answers written from your files"] --> Block["Never reach this path: file text is untrusted"]
 ```
 
-## Use it from your AI assistant and VS Code
+## Use with AI assistants
 
-Process Manager is also an **MCP server** (`windows-toolbox.exe --mcp`) and has a **VS Code extension**:
+Procwell is also an **MCP server** (`procwell.exe --mcp`), so an AI assistant can look at your PC with real, redacted data: *why is it slow, how is the battery, what starts with Windows, what is running right now*. It is **read-only by default**. It has 15 read tools, including the new `snapshot_processes` (v0.11.0), which returns every running process as JSON or a Markdown report. See [docs/MCP.md](docs/MCP.md) for the full list.
 
-- **Ask Copilot, Claude Desktop or Cursor** about your PC (*why is it slow, how is the battery, what starts with Windows*) using real, redacted data. Read-only by default; the two optional actions (end a program, open a Settings page) always ask you first, refuse Windows and security programs, never elevate and are logged. See [docs/MCP.md](docs/MCP.md).
-- **VS Code extension** (`vscode-extension/`): activity-bar views for processes, system, battery and health findings, a status bar, and the MCP server registered for you.
+In the steps below, replace `C:\Tools\procwell.exe` with the place where you saved the program (use the full path; in JSON files double every backslash). New to Procwell? Start with the [Help Guide](docs/HELP.md).
+
+### Claude Desktop
+
+- **Easiest:** download `procwell-0.11.0.mcpb` from [Releases](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases) and **double-click it**. Claude Desktop shows an install box; press **Install**. (This package is read-only and has the program inside.)
+- **Or by hand:** in Claude Desktop open *Settings → Developer → Edit Config* (the file is `%APPDATA%\Claude\claude_desktop_config.json`) and add:
+
+```json
+{
+  "mcpServers": {
+    "procwell": {
+      "command": "C:\\Tools\\procwell.exe",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+Restart Claude Desktop. The Procwell tools then appear in the tools list.
+
+### Claude Code
+
+```
+claude mcp add procwell -- C:\Tools\procwell.exe --mcp
+```
+
+Add `--scope user` after `procwell` to make it available in every project, and check it with `claude mcp list`.
+
+### GitHub Copilot in VS Code
+
+- **The extension (recommended):** install **Procwell** (`krishna-venkataraman.procwell`) from the VS Code Marketplace, or from the file `procwell-0.11.0-win32-x64.vsix` on [Releases](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases) with `code --install-extension procwell-0.11.0-win32-x64.vsix`. It carries the program and registers the MCP server for you. In Copilot Chat switch to **Agent** mode and open the tools button to see Procwell's tools. It also adds the command **Procwell: Export Snapshot**.
+- **By hand, without the extension:** create `.vscode/mcp.json` in a workspace (or run *MCP: Open User Configuration*) with:
+
+```json
+{
+  "servers": {
+    "procwell": {
+      "type": "stdio",
+      "command": "C:\\Tools\\procwell.exe",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+- **From the MCP registry (once listed):** the server will be `io.github.KrishnaDistributedcomputing/procwell`. When it is listed you can find it in the VS Code Extensions view by searching `@mcp procwell`, or with the command *MCP: Browse Servers*. It is not listed yet.
+
+### Actions are optional and off by default
+
+By default an assistant can only **read**. If you also want it to be able to *ask* to end a program or open a Windows Settings page, add `"--allow-actions"` to `args` (for the extension: the setting `procwell.allowActions`). Every action still shows exactly what it will do and waits for your confirmation, Windows and security programs are always refused, and everything is logged. Leave it off unless you need it.
+
+### What to ask
+
+*"Why is my PC slow?"*, *"How healthy is my battery?"*, *"What starts with Windows?"*, or *"Take a process snapshot and tell me what looks unusual."*
+
+The **VS Code extension** (`vscode-extension/`, in this repository): activity-bar views for processes, system, battery and health findings, a status bar, an *Export Snapshot* command, and the MCP server registered for you.
+
+## Headless process snapshots (v0.11.0)
+
+`procwell.exe --snapshot` captures **every running process** as a JSON file and a Markdown report and exits, with no window. It is made for scripts and AI agents that monitor a PC without a person at the screen.
+
+```
+procwell.exe --snapshot [--format json|md|both] [--out <folder>] [--stdout]
+```
+
+- Default: both files, in `%LocalAppData%\Windows Toolbox\snapshots\` (the data folders keep their original name), named like `snapshot-20261214T184005Z.json`. It prints the paths it wrote and exits 0. `--stdout` prints the JSON instead.
+- Each process has its PID, parent PID, name, program path, CPU %, memory, start time and status, plus simple flags (`high_cpu`, `high_memory`, `running_from_temp`). The report adds a summary, the top CPU and memory users, a flagged list and the full table. The JSON format is described in [docs/snapshot.schema.json](docs/snapshot.schema.json).
+- **Redacted the same way as the MCP server** (user name, PC name, profile paths, e-mail, IP and MAC addresses). **Command lines are never collected.** Signature checks are not done, so there is no "unsigned" flag. Details and limits: [docs/MCP.md](docs/MCP.md#process-snapshots-headless-use).
+- In the app: **Processes → Export snapshot**. Over MCP: the `snapshot_processes` tool and the resource `procwell://snapshot/latest`.
+
+**Every 15 minutes with Task Scheduler** (adjust the paths):
+
+```
+schtasks /Create /TN "Procwell snapshot" /SC MINUTE /MO 15 /TR "\"C:\Tools\procwell.exe\" --snapshot --format both --out D:\Snapshots"
+```
+
+**An example prompt for an agent that reads the files:**
+
+> Read the newest file in D:\Snapshots (JSON; the schema is docs/snapshot.schema.json). Tell me if anything looks wrong: processes flagged high_cpu or high_memory, anything running_from_temp, one program appearing many times, or memory use above 85%. Compare with the previous snapshot if there is one. Answer in five lines or fewer, say what to look at first, and do not end any process.
 
 ## Privacy and safety in short
 
@@ -401,7 +482,7 @@ On Windows, `cargo test --locked` after `cargo build --release --locked` is the 
 
 **Manual checklist on a real Windows 10/11 PC** (not a substitute for a full test plan):
 
-1. Start `windows-toolbox.exe` (and, for a downloaded build, note the SmartScreen warning and verify the SHA-256).
+1. Start `procwell.exe` (and, for a downloaded build, note the SmartScreen warning and verify the SHA-256).
 2. Dashboard: gauges are in the same ballpark as Task Manager; usage cards start collecting.
 3. Processes: change priority on a process you own; end a disposable test process.
 4. Software: open Uninstall on a program you can afford to remove, read the exact command, cancel unless you mean it.
@@ -438,7 +519,7 @@ Treat those as untested on hardware until you, or a later release note, say othe
 ## How to build
 
 **To run the app:** Windows 10 or 11, 64-bit. A GPU is **not** required. [Ollama](https://ollama.com) is optional (needed only for
-Chat, agents and Know my PC). No installer and no administrator rights: one file, `windows-toolbox.exe`. Settings stay in
+Chat, agents and Know my PC). No installer and no administrator rights: one file, `procwell.exe`. Settings stay in
 `%AppData%\Windows Toolbox`. The full compile guide, with checks and signing using **your own** certificate, is in
 [docs/BUILDING.md](docs/BUILDING.md).
 
@@ -453,10 +534,10 @@ git clone https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager.git
 cd local-ai-pc-manager
 cargo build --release --locked
 cargo test --locked
-.\target\release\windows-toolbox.exe
+.\target\release\procwell.exe
 ```
 
-The exe is `target\release\windows-toolbox.exe`. `--locked` uses the versions in `Cargo.lock`, which is what CI builds.
+The exe is `target\release\procwell.exe`. `--locked` uses the versions in `Cargo.lock`, which is what CI builds.
 
 ### Cross-compile from Linux or macOS
 
@@ -469,7 +550,7 @@ cargo install cargo-xwin --locked
 # macOS:         brew install llvm lld
 
 cargo xwin build --release --locked --target x86_64-pc-windows-msvc
-# -> target/x86_64-pc-windows-msvc/release/windows-toolbox.exe
+# -> target/x86_64-pc-windows-msvc/release/procwell.exe
 ```
 
 The first `cargo xwin` run downloads the Microsoft CRT and Windows SDK (you accept Microsoft's licence). Copy the exe to a
@@ -495,7 +576,7 @@ Signing is optional. If you want a signature, use **your own** certificate and k
 ([how to verify](docs/BUILD_AND_DEPLOY.md#74-verifying-a-download-for-users)). Releases are signed with a self-signed certificate, so
 Windows SmartScreen will warn ([why](docs/BUILD_AND_DEPLOY.md#9-smartscreen)).
 
-**If the window does not open:** `windows-toolbox.exe --diag`, then `--renderer=glow` (old GPUs, VMs, Remote Desktop). Logs are in
+**If the window does not open:** `procwell.exe --diag`, then `--renderer=glow` (old GPUs, VMs, Remote Desktop). Logs are in
 `%AppData%\Windows Toolbox\` (`startup.log`, `crash.log`).
 
 **AI on a PC without a GPU:** install Ollama, then `ollama pull llama3.2:3b` (or `qwen2.5:1.5b`) and `ollama pull nomic-embed-text`,
@@ -506,6 +587,8 @@ are written, and you can press Stop.
 
 | | |
 | --- | --- |
+| [docs/HELP.md](docs/HELP.md) | **Procwell Help Guide**: plain-language help for everyday users (download, first run, every page, common tasks, snapshots, privacy, troubleshooting, uninstall) |
+| [docs/snapshot.schema.json](docs/snapshot.schema.json) | JSON Schema of the process snapshot |
 | [docs/BUILDING.md](docs/BUILDING.md) | How to compile: native Windows, cross-build with cargo-xwin, tests, running, optional self-signing with your own certificate |
 | [docs/BUILD_AND_DEPLOY.md](docs/BUILD_AND_DEPLOY.md) | Longer guide: signing and packaging a release, install, GPU and no-GPU setup, enterprise deployment, troubleshooting |
 | [docs/MCP.md](docs/MCP.md) | The MCP server: install in VS Code, Claude Desktop and Cursor, every tool, privacy, the confirmation rules for actions |
@@ -528,7 +611,7 @@ are written, and you can press Stop.
 - The GPU Trainer needs an NVIDIA GPU (`nvidia-smi`); it supervises *your* training program and contains no machine-learning code.
 - Know my PC does not read PDFs yet. Secret scrubbing and "suspicious" flags are pattern based.
 - Models can be wrong. Suggestions are labelled as such and cannot change anything without your approval.
-- The program file is still `windows-toolbox.exe`, and the settings and data folders are still named `Windows Toolbox` (under `%AppData%` and `%LocalAppData%`), so settings from earlier versions carry over. Task Scheduler entries for scheduled agents also stay in the `\Windows Toolbox\` folder.
+- The app was called Process Manager (v0.9.9 to v0.10.0), Local AI PC Manager and, before that, Windows Toolbox; the program file was `windows-toolbox.exe` until v0.11.0. The settings and data folders are still named `Windows Toolbox` (under `%AppData%` and `%LocalAppData%`), so settings from earlier versions carry over. Task Scheduler entries for scheduled agents also stay in the `\Windows Toolbox\` folder.
 
 ## Licence
 

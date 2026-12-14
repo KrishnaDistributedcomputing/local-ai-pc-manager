@@ -1,8 +1,8 @@
 {
-  "name": "process-manager",
-  "displayName": "Process Manager",
-  "description": "See what is using your Windows PC (processes, CPU, memory, battery, health) in VS Code, and let Copilot and other AI tools ask Process Manager about it through MCP.",
-  "version": "0.10.0",
+  "name": "procwell",
+  "displayName": "Procwell",
+  "description": "See what is using your Windows PC (processes, CPU, memory, battery, health) in VS Code, and let Copilot and other AI tools ask Procwell about it through MCP.",
+  "version": "0.11.0",
   "publisher": "krishna-venkataraman",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -56,30 +56,30 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "processManager",
-          "title": "Process Manager",
+          "id": "procwell",
+          "title": "Procwell",
           "icon": "media/activity.svg"
         }
       ]
     },
     "views": {
-      "processManager": [
+      "procwell": [
         {
-          "id": "processManager.processes",
+          "id": "procwell.processes",
           "name": "Processes",
           "icon": "media/activity.svg",
-          "contextualTitle": "Process Manager"
+          "contextualTitle": "Procwell"
         },
         {
-          "id": "processManager.system",
+          "id": "procwell.system",
           "name": "System"
         },
         {
-          "id": "processManager.battery",
+          "id": "procwell.battery",
           "name": "Battery"
         },
         {
-          "id": "processManager.health",
+          "id": "procwell.health",
           "name": "Health",
           "visibility": "collapsed"
         }
@@ -87,184 +87,195 @@
     },
     "viewsWelcome": [
       {
-        "view": "processManager.processes",
-        "when": "!processManager.available && processManager.checked",
-        "contents": "Process Manager for Windows was not found.\n[Choose the program…](command:processManager.chooseExecutable)\n[Open the download page](command:processManager.openDownloads)\nThis extension needs Windows and the Process Manager program (it is bundled in the Windows build of the extension)."
+        "view": "procwell.processes",
+        "when": "!procwell.available && procwell.checked",
+        "contents": "Procwell for Windows was not found.\n[Choose the program…](command:procwell.chooseExecutable)\n[Open the download page](command:procwell.openDownloads)\nThis extension needs Windows and the Procwell program (it is bundled in the Windows build of the extension)."
       },
       {
-        "view": "processManager.processes",
-        "when": "processManager.available && processManager.failed",
-        "contents": "Process Manager could not be started. See the log for details.\n[Show log](command:processManager.showOutput)\n[Try again](command:processManager.refresh)"
+        "view": "procwell.processes",
+        "when": "procwell.available && procwell.failed",
+        "contents": "Procwell could not be started. See the log for details.\n[Show log](command:procwell.showOutput)\n[Try again](command:procwell.refresh)"
       }
     ],
     "commands": [
       {
-        "command": "processManager.refresh",
+        "command": "procwell.refresh",
         "title": "Refresh",
-        "category": "Process Manager",
+        "category": "Procwell",
         "icon": "$(refresh)"
       },
       {
-        "command": "processManager.setSort",
+        "command": "procwell.setSort",
         "title": "Sort Processes By…",
-        "category": "Process Manager",
+        "category": "Procwell",
         "icon": "$(list-ordered)"
       },
       {
-        "command": "processManager.endProcess",
+        "command": "procwell.endProcess",
         "title": "End Process…",
-        "category": "Process Manager",
+        "category": "Procwell",
         "icon": "$(trash)"
       },
       {
-        "command": "processManager.showProcessDetails",
+        "command": "procwell.showProcessDetails",
         "title": "Show Process Details",
-        "category": "Process Manager",
+        "category": "Procwell",
         "icon": "$(info)"
       },
       {
-        "command": "processManager.copyPid",
+        "command": "procwell.copyPid",
         "title": "Copy PID",
-        "category": "Process Manager"
+        "category": "Procwell"
       },
       {
-        "command": "processManager.openApp",
-        "title": "Open Process Manager App",
-        "category": "Process Manager",
+        "command": "procwell.openApp",
+        "title": "Open Procwell App",
+        "category": "Procwell",
         "icon": "$(link-external)"
       },
       {
-        "command": "processManager.showHealthReport",
+        "command": "procwell.showHealthReport",
         "title": "Show Health Report",
-        "category": "Process Manager",
+        "category": "Procwell",
         "icon": "$(pulse)"
       },
       {
-        "command": "processManager.showOutput",
+        "command": "procwell.exportSnapshot",
+        "title": "Export Snapshot",
+        "category": "Procwell",
+        "icon": "$(export)"
+      },
+      {
+        "command": "procwell.showOutput",
         "title": "Show Log",
-        "category": "Process Manager"
+        "category": "Procwell"
       },
       {
-        "command": "processManager.openActionLog",
+        "command": "procwell.openActionLog",
         "title": "Open MCP Action Log",
-        "category": "Process Manager"
+        "category": "Procwell"
       },
       {
-        "command": "processManager.chooseExecutable",
-        "title": "Choose Process Manager Program…",
-        "category": "Process Manager"
+        "command": "procwell.chooseExecutable",
+        "title": "Choose Procwell Program…",
+        "category": "Procwell"
       },
       {
-        "command": "processManager.openSettings",
+        "command": "procwell.openSettings",
         "title": "Open Settings",
-        "category": "Process Manager",
+        "category": "Procwell",
         "icon": "$(gear)"
       },
       {
-        "command": "processManager.openDownloads",
+        "command": "procwell.openDownloads",
         "title": "Open Download Page",
-        "category": "Process Manager"
+        "category": "Procwell"
       },
       {
-        "command": "processManager.restartServer",
-        "title": "Restart the Process Manager Server",
-        "category": "Process Manager"
+        "command": "procwell.restartServer",
+        "title": "Restart the Procwell Server",
+        "category": "Procwell"
       }
     ],
     "menus": {
       "commandPalette": [
         {
-          "command": "processManager.endProcess",
+          "command": "procwell.endProcess",
           "when": "false"
         },
         {
-          "command": "processManager.showProcessDetails",
+          "command": "procwell.showProcessDetails",
           "when": "false"
         },
         {
-          "command": "processManager.copyPid",
+          "command": "procwell.copyPid",
           "when": "false"
         }
       ],
       "view/title": [
         {
-          "command": "processManager.refresh",
-          "when": "view == processManager.processes",
+          "command": "procwell.refresh",
+          "when": "view == procwell.processes",
           "group": "navigation@1"
         },
         {
-          "command": "processManager.setSort",
-          "when": "view == processManager.processes",
+          "command": "procwell.setSort",
+          "when": "view == procwell.processes",
           "group": "navigation@2"
         },
         {
-          "command": "processManager.showHealthReport",
-          "when": "view == processManager.health",
+          "command": "procwell.showHealthReport",
+          "when": "view == procwell.health",
           "group": "navigation@1"
         },
         {
-          "command": "processManager.refresh",
-          "when": "view != processManager.processes",
+          "command": "procwell.refresh",
+          "when": "view != procwell.processes",
           "group": "navigation@1"
         },
         {
-          "command": "processManager.openApp",
-          "when": "view == processManager.system",
+          "command": "procwell.openApp",
+          "when": "view == procwell.system",
           "group": "navigation@2"
         },
         {
-          "command": "processManager.openSettings",
-          "when": "view == processManager.processes",
+          "command": "procwell.openSettings",
+          "when": "view == procwell.processes",
           "group": "overflow@1"
+        },
+        {
+          "command": "procwell.exportSnapshot",
+          "when": "view == procwell.processes",
+          "group": "overflow@2"
         }
       ],
       "view/item/context": [
         {
-          "command": "processManager.showProcessDetails",
-          "when": "view == processManager.processes && viewItem =~ /^process/",
+          "command": "procwell.showProcessDetails",
+          "when": "view == procwell.processes && viewItem =~ /^process/",
           "group": "1_info@1"
         },
         {
-          "command": "processManager.copyPid",
-          "when": "view == processManager.processes && viewItem =~ /^process/",
+          "command": "procwell.copyPid",
+          "when": "view == procwell.processes && viewItem =~ /^process/",
           "group": "1_info@2"
         },
         {
-          "command": "processManager.endProcess",
-          "when": "view == processManager.processes && viewItem == process && config.processManager.allowActions",
+          "command": "procwell.endProcess",
+          "when": "view == procwell.processes && viewItem == process && config.procwell.allowActions",
           "group": "9_danger@1"
         }
       ]
     },
     "configuration": {
-      "title": "Process Manager",
+      "title": "Procwell",
       "properties": {
-        "processManager.executablePath": {
+        "procwell.executablePath": {
           "type": "string",
           "default": "",
           "scope": "machine",
-          "markdownDescription": "Full path to the Process Manager program (`process-manager.exe`). Leave empty to use the copy bundled with this extension, or one installed in the usual places. Can only be set in user settings, never by a workspace."
+          "markdownDescription": "Full path to the Procwell program (`procwell.exe`). Leave empty to use the copy bundled with this extension, or one installed in the usual places. Can only be set in user settings, never by a workspace."
         },
-        "processManager.refreshIntervalSeconds": {
+        "procwell.refreshIntervalSeconds": {
           "type": "number",
           "default": 5,
           "minimum": 0,
           "maximum": 3600,
           "markdownDescription": "How often the views and the status bar refresh, in seconds (at least 3; `0` refreshes only when you press Refresh). Each refresh takes about a second of light CPU use."
         },
-        "processManager.showStatusBar": {
+        "procwell.showStatusBar": {
           "type": "boolean",
           "default": true,
           "description": "Show CPU, memory and battery in the status bar."
         },
-        "processManager.processCount": {
+        "procwell.processCount": {
           "type": "number",
           "default": 25,
           "minimum": 5,
           "maximum": 50,
           "description": "How many processes the Processes view lists."
         },
-        "processManager.processSort": {
+        "procwell.processSort": {
           "type": "string",
           "enum": [
             "cpu",
@@ -274,46 +285,46 @@
           "default": "cpu",
           "description": "What the Processes view is sorted by."
         },
-        "processManager.allowActions": {
+        "procwell.allowActions": {
           "type": "boolean",
           "default": false,
           "scope": "machine",
           "markdownDescription": "Let this extension and AI tools use the **actions**: end a process and open a Settings page. Every action still asks you to confirm, and Windows and security programs are always refused. Off by default. Can only be set in user settings."
         },
-        "processManager.mcp.enabled": {
+        "procwell.mcp.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Offer Process Manager to VS Code's AI features (Copilot agent mode) as an MCP server."
+          "description": "Offer Procwell to VS Code's AI features (Copilot agent mode) as an MCP server."
         }
       }
     },
     "mcpServerDefinitionProviders": [
       {
-        "id": "processManager.mcp",
-        "label": "Process Manager"
+        "id": "procwell.mcp",
+        "label": "Procwell"
       }
     ],
     "walkthroughs": [
       {
-        "id": "processManager.start",
-        "title": "Get started with Process Manager",
+        "id": "procwell.start",
+        "title": "Get started with Procwell",
         "description": "See what is using your PC, and let Copilot look too.",
         "steps": [
           {
             "id": "see",
             "title": "See your processes",
-            "description": "Open the **Process Manager** view in the activity bar. It lists the programs using the most CPU, memory or disk, and refreshes by itself.\n[Open the view](command:workbench.view.extension.processManager)",
+            "description": "Open the **Procwell** view in the activity bar. It lists the programs using the most CPU, memory or disk, and refreshes by itself.\n[Open the view](command:workbench.view.extension.procwell)",
             "media": {
               "markdown": "media/walkthrough/see.md"
             },
             "completionEvents": [
-              "onView:processManager.processes"
+              "onView:procwell.processes"
             ]
           },
           {
             "id": "status",
             "title": "Watch the status bar",
-            "description": "CPU, memory and battery are in the status bar. Click it to open the view.\n[Settings](command:processManager.openSettings)",
+            "description": "CPU, memory and battery are in the status bar. Click it to open the view.\n[Settings](command:procwell.openSettings)",
             "media": {
               "markdown": "media/walkthrough/status.md"
             }
@@ -321,7 +332,7 @@
           {
             "id": "ask",
             "title": "Ask Copilot",
-            "description": "In Copilot Chat, switch to **Agent** mode and ask *why is my PC slow?* Copilot can call Process Manager's read-only tools. Use the tools button to see them.\n[Show the MCP servers](command:workbench.mcp.listServer)",
+            "description": "In Copilot Chat, switch to **Agent** mode and ask *why is my PC slow?* Copilot can call Procwell's read-only tools. Use the tools button to see them.\n[Show the MCP servers](command:workbench.mcp.listServer)",
             "media": {
               "markdown": "media/walkthrough/ask.md"
             }
@@ -329,7 +340,7 @@
           {
             "id": "actions",
             "title": "Optional: allow actions",
-            "description": "By default nothing can be changed. If you want to end a process from the view or let Copilot ask to, turn on **Allow Actions**. Every action asks you first.\n[Open the setting](command:workbench.action.openSettings?%5B%22processManager.allowActions%22%5D)",
+            "description": "By default nothing can be changed. If you want to end a process from the view or let Copilot ask to, turn on **Allow Actions**. Every action asks you first.\n[Open the setting](command:workbench.action.openSettings?%5B%22procwell.allowActions%22%5D)",
             "media": {
               "markdown": "media/walkthrough/actions.md"
             }

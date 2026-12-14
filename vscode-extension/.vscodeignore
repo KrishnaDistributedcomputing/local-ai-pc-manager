@@ -5,6 +5,6 @@
 !LICENSE
 !media/**
 !out/extension.js
-!bin/process-manager.exe
-!bin/process-manager.exe.sha256
+!bin/procwell.exe
+!bin/procwell.exe.sha256
 media/**/*.psd

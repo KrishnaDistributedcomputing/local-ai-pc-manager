@@ -1,6 +1,6 @@
 # Release: build the program, the VS Code extension and the MCPB package, and attach them to a GitHub Release.
 #
-# Trigger: push a tag like v0.10.0 (it must match Cargo.toml and vscode-extension/package.json).
+# Trigger: push a tag like v0.11.0 (it must match Cargo.toml and vscode-extension/package.json).
 #
 # What this workflow does NOT have: signing keys. The program built here is UNSIGNED. The maintainer's signed
 # build is made on their own machine (docs/BUILD_AND_DEPLOY.md); upload it to the same release afterwards if you
@@ -50,11 +50,11 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check pefile==2024.8.26
-          python tools/check_pe.py target/release/windows-toolbox.exe
+          python tools/check_pe.py target/release/procwell.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: exe
-          path: target/release/windows-toolbox.exe
+          path: target/release/procwell.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -83,13 +83,13 @@ jobs:
           npm run typecheck
           npm run lint
           npm test
-          node scripts/stage-exe.mjs ../exe/windows-toolbox.exe
+          node scripts/stage-exe.mjs ../exe/procwell.exe
           npm run package:win -- --out ../dist
       - name: Build the MCPB package and server.json
         run: |
           mkdir -p dist
-          cp exe/windows-toolbox.exe "dist/process-manager-${GITHUB_REF_NAME#v}-win32-x64.exe"
-          python3 tools/build_mcpb.py exe/windows-toolbox.exe "dist/process-manager-${GITHUB_REF_NAME#v}.mcpb" --server-json dist/server.json
+          cp exe/procwell.exe "dist/procwell-${GITHUB_REF_NAME#v}-win32-x64.exe"
+          python3 tools/build_mcpb.py exe/procwell.exe "dist/procwell-${GITHUB_REF_NAME#v}.mcpb" --server-json dist/server.json
           python3 tools/check_registry_files.py dist/server.json
       - name: Checksums
         working-directory: dist
@@ -144,7 +144,7 @@ jobs:
         with:
           node-version: 22
       - name: vsce publish (OIDC)
-        run: npx --yes @vscode/vsce@4.1.1 publish --oidc --skip-duplicate --packagePath dist/process-manager-*-win32-x64.vsix
+        run: npx --yes @vscode/vsce@4.1.1 publish --oidc --skip-duplicate --packagePath dist/procwell-*-win32-x64.vsix
 
   publish-mcp-registry:
     name: Publish to the MCP Registry (only if PUBLISH_MCP_REGISTRY is true)

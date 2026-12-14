@@ -1,6 +1,6 @@
 # Release checklist and incident steps
 
-Short checklist for publishing a release of Process Manager (the program, the VS Code extension and the MCP package). The longer maintainer notes are in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md); the extension upload steps are in [PUBLISHING-VSCODE.md](PUBLISHING-VSCODE.md).
+Short checklist for publishing a release of Procwell (the program, the VS Code extension and the MCP package). The longer maintainer notes are in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md); the extension upload steps are in [PUBLISHING-VSCODE.md](PUBLISHING-VSCODE.md).
 
 ## Before and during a release
 
@@ -10,8 +10,8 @@ Short checklist for publishing a release of Process Manager (the program, the VS
 4. **Never re-run `release.yml` on an existing tag.** Creating the tag starts `.github/workflows/release.yml`, and its release step **overwrites assets with the same name** with unsigned CI builds. If the tag is created by a release that already has the signed files, cancel that run, or do not let it finish. To add a file later, upload it by hand.
 5. **After uploading**, download the assets back from the release page and compare their SHA-256 again.
 6. **After publishing to the Marketplace or the MCP Registry**, open the listing and check that the **version** and the **date** are the ones you just published, and that the README, icon and links look right:
-   - Marketplace: `https://marketplace.visualstudio.com/items?itemName=krishna-venkataraman.process-manager`
-   - MCP Registry: the server `io.github.KrishnaDistributedcomputing/process-manager`
+   - Marketplace: `https://marketplace.visualstudio.com/items?itemName=krishna-venkataraman.procwell`
+   - MCP Registry: the server `io.github.KrishnaDistributedcomputing/procwell`
    - GitHub Releases: `https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases`
 7. Keep the signing key off the repository, the release files and the PC's normal folders. Back it up to a USB stick kept separately.
 

@@ -326,6 +326,22 @@ impl App {
         });
     }
 
+    /// The Export snapshot button: both files into the snapshots folder, on a worker thread.
+    fn export_snapshot(&mut self, ctx: &egui::Context) {
+        if self.proc_ops.running > 0 {
+            self.status = "A process action is already running".to_owned();
+            return;
+        }
+        self.status = "Saving a snapshot of all processes…".to_owned();
+        self.snapshot_exported = true;
+        self.proc_ops.run(ctx, crate::manage::Reload::Nothing, || {
+            let (w, dir) = crate::snapshot::export_default()?;
+            let name =
+                |p: Option<std::path::PathBuf>| p.and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
+            Ok(format!("Snapshot saved in {}: {} and {}", dir.display(), name(w.json), name(w.md)))
+        });
+    }
+
     pub(crate) fn processes_ui(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 16.0;
         page_title(ui, icon::LIST_BULLETS, "Processes", "Live usage, refreshed every 2 seconds");
@@ -334,6 +350,7 @@ impl App {
         let selected_row = selected_pid.and_then(|p| rows.iter().find(|r| r.pid == p)).cloned();
         let prot = selected_row.as_ref().map_or(Protection::None, |r| procs::protection(r.pid, &r.name));
 
+        let (mut export_snapshot, mut open_snapshots) = (false, false);
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(muted("Sort by"));
@@ -342,6 +359,21 @@ impl App {
                 ui.selectable_value(&mut self.sort, SortBy::Disk, "Disk I/O");
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(caption(format!("{} processes", rows.len())));
+                    ui.add_space(8.0);
+                    if self.snapshot_exported
+                        && ui.button("Open folder").on_hover_text("Open the folder with the exported snapshots").clicked()
+                    {
+                        open_snapshots = true;
+                    }
+                    if ui
+                        .add_enabled(self.proc_ops.running == 0, egui::Button::new("Export snapshot"))
+                        .on_hover_text(
+                            "Save every running process as JSON and Markdown, for AI assistants and agents to analyse (no command lines)",
+                        )
+                        .clicked()
+                    {
+                        export_snapshot = true;
+                    }
                 });
             });
             ui.separator();
@@ -382,6 +414,21 @@ impl App {
                 }
             });
         });
+
+        if export_snapshot {
+            self.export_snapshot(ui.ctx());
+        }
+        if open_snapshots {
+            let dir = crate::snapshot::default_dir();
+            self.status = if dir.is_dir() {
+                match crate::cmd::open_report_path(&dir) {
+                    Ok(()) => "Opened the snapshots folder".to_owned(),
+                    Err(e) => e,
+                }
+            } else {
+                "No snapshot has been saved yet".to_owned()
+            };
+        }
 
         let top: Vec<u32> = rows.iter().take(3).map(|r| r.pid).collect();
         let cpu_scale = rows.iter().map(|r| r.cpu).fold(25.0_f32, f32::max);

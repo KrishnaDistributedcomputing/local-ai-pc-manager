@@ -154,12 +154,11 @@ fn a_new_process_under_an_old_pid_starts_the_count_again() {
 fn hogs_never_include_protected_processes_or_this_app() {
     let s = HealSettings { hog_minutes: 2, ..HealSettings::default() };
     let mut t = HogTracker::default();
-    let rows =
-        [proc_row(4, "System", 99.0, 1), proc_row(700, "lsass.exe", 99.0, 1), proc_row(std::process::id(), "windows-toolbox.exe", 99.0, 1)];
+    let rows = [proc_row(4, "System", 99.0, 1), proc_row(700, "lsass.exe", 99.0, 1), proc_row(std::process::id(), "procwell.exe", 99.0, 1)];
     t.observe(NOW, &rows, &s, &|_| None);
     let f = t.observe(NOW + 600, &rows, &s, &|_| None);
     assert!(f.iter().all(|x| x.fix.is_none()), "protected ones are reported at most, never fixed: {f:?}");
-    assert!(!f.iter().any(|x| x.key.contains("windows-toolbox")), "this app is not judged");
+    assert!(!f.iter().any(|x| x.key.contains("procwell")), "this app is not judged");
 }
 
 #[test]
@@ -222,7 +221,7 @@ fn allow_list_ties_each_fix_to_its_check_and_refuses_protected_targets() {
     assert!(allowed(Check::Hog, &Fix::LowerPriority { pid: 500, name: "encoder.exe".into(), created: None }));
     assert!(!allowed(Check::Hog, &Fix::LowerPriority { pid: 4, name: "System".into(), created: None }));
     assert!(!allowed(Check::Hog, &Fix::LowerPriority { pid: 700, name: "lsass.exe".into(), created: None }));
-    assert!(!allowed(Check::Hog, &Fix::LowerPriority { pid: std::process::id(), name: "windows-toolbox.exe".into(), created: None }));
+    assert!(!allowed(Check::Hog, &Fix::LowerPriority { pid: std::process::id(), name: "procwell.exe".into(), created: None }));
     assert!(!allowed(Check::Hog, &Fix::LowerPriority { pid: 500, name: "..\\evil.exe".into(), created: None }));
     assert!(allowed(Check::Config, &Fix::RestoreSettings("know.json".into())));
     assert!(!allowed(Check::Config, &Fix::RestoreSettings("..\\..\\evil.json".into())), "only the known settings files");

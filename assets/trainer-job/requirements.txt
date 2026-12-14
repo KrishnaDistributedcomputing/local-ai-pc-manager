@@ -1,5 +1,5 @@
 # Python packages for the default QLoRA job. Installed once, as you (never as administrator), into a
-# virtual environment that belongs to Process Manager. Nothing is installed system-wide.
+# virtual environment that belongs to Procwell. Nothing is installed system-wide.
 # torch comes with CUDA support: from PyPI on Linux/WSL, from download.pytorch.org on Windows
 # (bootstrap.py does that first, then installs the rest from PyPI).
 torch>=2.4,<3

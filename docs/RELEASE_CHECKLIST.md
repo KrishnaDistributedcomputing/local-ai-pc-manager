@@ -16,7 +16,7 @@
 1. Update the version in `Cargo.toml`, `CHANGELOG.md` and (if shown) the guide; commit; `git tag -s vX.Y.Z` (or `-a`).
 2. On the maintainer's build machine (outside the repository): `cargo xwin build --release --locked --target x86_64-pc-windows-msvc`,
    `python3 tools/check_pe.py ...`, sign (docs/BUILD_AND_DEPLOY.md §7), build the zip and `SHA256SUMS` (§8).
-3. Create the GitHub Release for the tag; attach the zip, `windows-toolbox.exe`, `SHA256SUMS`, and the public `.cer` if self-signed.
+3. Create the GitHub Release for the tag; attach the zip, `procwell.exe`, `SHA256SUMS`, and the public `.cer` if self-signed.
    Put the SHA-256 values and the signer thumbprint in the release notes.
 4. Never attach or commit a private key, `.pfx` or password. Re-run `gitleaks git .` before pushing.
 

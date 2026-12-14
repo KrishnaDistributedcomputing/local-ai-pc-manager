@@ -1,4 +1,4 @@
-// A tiny stand-in for "process-manager.exe --mcp", for the client tests.
+// A tiny stand-in for "procwell.exe --mcp", for the client tests.
 import { createInterface } from "node:readline";
 
 const send = (o) => process.stdout.write(JSON.stringify(o) + "\n");

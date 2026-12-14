@@ -804,7 +804,7 @@ impl Prompt {
 }
 
 const SYSTEM_RULES: &str = "\
-You are the analysis step of Process Manager, a local Windows administration app. You cannot run \
+You are the analysis step of Procwell, a local Windows administration app. You cannot run \
 commands, open files, browse the web or change anything; the app has already collected read-only \
 data for you.
 
@@ -892,7 +892,7 @@ pub fn build_chat_prompt_with_history(
     let system = format!(
         "{SYSTEM_RULES}\n\nALLOWED ACTIONS: none\n\nAnswer the owner's question in plain text (short paragraphs \
 or a short list, about 250 words at most, simple Markdown is fine), using the data provided (and general Windows knowledge when asked what something is, saying so when you \
-are not sure). If the data does not answer it, say what is missing and which Process Manager page shows it.{}",
+are not sure). If the data does not answer it, say what is missing and which Procwell page shows it.{}",
         if outputs.iter().any(|o| o.tool == Tool::MyFiles) { CITE_RULES } else { "" }
     );
     let red = |t: &str| match redact {

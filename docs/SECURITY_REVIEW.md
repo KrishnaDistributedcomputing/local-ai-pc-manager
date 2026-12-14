@@ -1,4 +1,4 @@
-# Security review: Process Manager (formerly Local AI PC Manager and Windows Toolbox) v0.9.9 (rename), v0.9.8 (battery monitor), v0.9.7 (pacing, services check, "What is using your PC"), v0.9.6 (feedback and issue capture), v0.9.5 (AI usability: streaming, one-click setup), v0.9.4 (self-healing, watchdog, usage history), v0.9.3 (one-click trainer, winget, folder picker), v0.9.2 (pre-publication audit), v0.9.2 (duplicate-app removal, Office launcher), v0.9.1 (adversarial review of Know my PC), v0.9.0 (Know my PC), v0.8.3 (explain, fixes, crash analyzer, camera preview), v0.8.2 (chat, GPU trainer), v0.8.1 (start-up), v0.8.0 (agents) and v0.7.0
+# Security review: Procwell (formerly Process Manager, Local AI PC Manager and Windows Toolbox) v0.9.9 (rename), v0.9.8 (battery monitor), v0.9.7 (pacing, services check, "What is using your PC"), v0.9.6 (feedback and issue capture), v0.9.5 (AI usability: streaming, one-click setup), v0.9.4 (self-healing, watchdog, usage history), v0.9.3 (one-click trainer, winget, folder picker), v0.9.2 (pre-publication audit), v0.9.2 (duplicate-app removal, Office launcher), v0.9.1 (adversarial review of Know my PC), v0.9.0 (Know my PC), v0.8.3 (explain, fixes, crash analyzer, camera preview), v0.8.2 (chat, GPU trainer), v0.8.1 (start-up), v0.8.0 (agents) and v0.7.0
 
 This review covers the whole code base (22 source files, about 10,400 lines of Rust, plus `build.rs`,
 the manifest, the linker settings and the dependency tree). v0.6.1 was the first full audit; it ended
@@ -281,7 +281,7 @@ New code: `gpu.rs`, `trainer.rs`, `trainer_sys.rs`, `trainer_page.rs`. This is t
 |---|---|
 | Another program edits `config.json` to make the trainer run something else | Starting needs a **confirmation** whose fingerprint (program, arguments, working folder) is kept in Credential Manager, not in the file. A changed command shows "not confirmed" and cannot start, also when started with Start now. (Anything that can already write to your Credential Manager as you could also do harm directly; this blocks the cheap file-edit route.) |
 | The trainer becomes a general command runner | No shell and no command string: `CreateProcess` with an argument list. `cmd.exe`, PowerShell, `wscript`, `mshta`, `rundll32`, `reg`, `schtasks` and similar are refused as the program; the program must be `wsl.exe` or an absolute local `.exe` (no UNC, no `..`, no alternate streams). Arguments cannot contain line breaks or NUL. |
-| Running with administrator rights | The trainer refuses to start, and stops a run, while Windows Toolbox is elevated. It does not try to drop rights itself (a restricted-token launch could not be tested on a real PC). |
+| Running with administrator rights | The trainer refuses to start, and stops a run, while Procwell is elevated. It does not try to drop rights itself (a restricted-token launch could not be tested on a real PC). |
 | Runaway process tree / app crash leaves it running | The process is assigned to a **Job object** with `KILL_ON_JOB_CLOSE`: Stop terminates the whole tree, and closing or crashing the app does too. Residual: a child created in the few milliseconds before the process is assigned to the Job could escape it. |
 | Overheating, battery drain | GPU temperature limit (stop above it, restart only 5 °C below), AC-only option, allowed hours. If the temperature is unknown the trainer cannot protect against heat; the page shows the reading, and an unreadable GPU blocks automatic starts. |
 | Thrashing: a program that crashes at once is restarted forever | A run that ends by itself puts the trainer on hold until you press Start now. |
@@ -359,7 +359,7 @@ New code: `agents.rs` (model, schedules, redaction, prompts, answer parsing, sto
 | API key, Copilot token | Windows Credential Manager (DPAPI, current user) | app → HTTP header, or → child process environment (Copilot CLI) |
 | The model's answer | run history JSON | **model → app**: untrusted text |
 | Approved actions (priority, service restart) | approval queue JSON | app → Windows, after a human click |
-| Scheduled task | Task Scheduler, current user | Task Scheduler → `windows-toolbox.exe --run-agent <id> --headless` |
+| Scheduled task | Task Scheduler, current user | Task Scheduler → `procwell.exe --run-agent <id> --headless` |
 | `agents.json`, `providers.json`, `approvals.json`, run files | `%AppData%\Windows Toolbox\agents` | any program running as the user can edit them |
 
 ### Threats and mitigations
@@ -413,7 +413,7 @@ scheduled-task paths on Windows.
 
 ## 1. Threat model
 
-Unchanged from v0.6.1. Windows Toolbox runs as the logged-in user (`asInvoker`). If the user chooses
+Unchanged from v0.6.1. Procwell runs as the logged-in user (`asInvoker`). If the user chooses
 "Run as administrator", everything it starts also runs as administrator. It reads data that **other
 programs write** and then acts on it:
 
@@ -543,7 +543,7 @@ Fuzzing (section 5) found **no new failures**: every property held for 20,000 ra
 | `PROPTEST_CASES=20000 cargo test --release fuzz_` | all 11 fuzz properties pass at 20,000 cases each (220,000 cases, 70 s) |
 | `cargo audit` (RustSec, 1,594 advisories, 316 crates in `Cargo.lock`) | **0 vulnerabilities, 0 warnings** (exit 0) |
 | `cargo deny check` (advisories, licences, sources, bans) | ok, with **no ignored advisories** |
-| `python3 tools/check_pe.py windows-toolbox.exe` | all checks pass (section 6) |
+| `python3 tools/check_pe.py procwell.exe` | all checks pass (section 6) |
 | `osslsigncode verify -CAfile WindowsToolbox-codesign.cer` | signature ok, timestamp ok |
 
 ## 5. Tests
@@ -698,10 +698,10 @@ PROPTEST_CASES=20000 cargo test --release fuzz_
 cargo audit
 cargo deny check
 cargo xwin build --release --target x86_64-pc-windows-msvc
-python3 tools/check_pe.py target/x86_64-pc-windows-msvc/release/windows-toolbox.exe
-osslsigncode verify -CAfile WindowsToolbox-codesign.cer -in windows-toolbox.exe
+python3 tools/check_pe.py target/x86_64-pc-windows-msvc/release/procwell.exe
+osslsigncode verify -CAfile WindowsToolbox-codesign.cer -in procwell.exe
 ```
 
-On Windows: `Get-AuthenticodeSignature .\windows-toolbox.exe` (Status `UnknownError` / "not trusted"
+On Windows: `Get-AuthenticodeSignature .\procwell.exe` (Status `UnknownError` / "not trusted"
 is expected for the self-signed certificate; the signer thumbprint must match docs/BUILD_AND_DEPLOY.md), and
-`certutil -hashfile .\windows-toolbox.exe SHA256` against `SHA256SUMS`.
+`certutil -hashfile .\procwell.exe SHA256` against `SHA256SUMS`.

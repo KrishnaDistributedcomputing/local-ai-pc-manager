@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Verify the exploit mitigations and DLL-loading hardening of a built windows-toolbox.exe.
+"""Verify the exploit mitigations and DLL-loading hardening of a built procwell.exe.
 
-Usage: python3 tools/check_pe.py target/x86_64-pc-windows-msvc/release/windows-toolbox.exe
+Usage: python3 tools/check_pe.py target/x86_64-pc-windows-msvc/release/procwell.exe
 Needs the `pefile` module (Debian/Ubuntu: apt install python3-pefile, else pip install pefile).
 Exit status is 0 only when every required check passes.
 

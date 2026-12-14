@@ -121,8 +121,8 @@ fn demo_config() -> KnowConfig {
             "Tax return checklist\n- T4 slips from the employer arrive in February.\n- RRSP receipts are in the folder Documents/Taxes/2025.\n- The accountant needs the donation receipts by April 15.\n",
         ),
         (
-            "windows-toolbox-ideas.md",
-            "# Windows Toolbox ideas\n\nA Know my PC page that indexes my documents so Chat can answer with the file name. Later: build small apps on the same index.\nFine-tune only for style and tool use, never for facts.\n",
+            "procwell-ideas.md",
+            "# Procwell ideas\n\nA Know my PC page that indexes my documents so Chat can answer with the file name. Later: build small apps on the same index.\nFine-tune only for style and tool use, never for facts.\n",
         ),
     ];
     let _ = std::fs::create_dir_all(&dir);
@@ -828,7 +828,7 @@ fn know_index_path_label(k: &Knowledge) -> String {
     k.dir.join("index.bin").display().to_string()
 }
 
-/// One search hit with Open / Show folder buttons (or a link to the Windows Toolbox page for a
+/// One search hit with Open / Show folder buttons (or a link to the Procwell page for a
 /// system document).
 pub fn hit_row(ui: &mut Ui, h: &Hit, open: &mut Option<(String, bool)>, goto: &mut Option<Tab>) {
     ui.horizontal_wrapped(|ui| {
@@ -847,7 +847,7 @@ pub fn hit_row(ui: &mut Ui, h: &Hit, open: &mut Option<(String, bool)>, goto: &m
             }
         }
         DocKind::System => {
-            ui.label(caption("System facts collected by Process Manager"));
+            ui.label(caption("System facts collected by Procwell"));
             if let Some(t) = system_tab(&h.path) {
                 if ui.small_button(format!("{}  Open that page", icon::ARROW_RIGHT)).clicked() {
                     *goto = Some(t);

@@ -189,7 +189,7 @@ pub fn refusal(pid: u32, name: &str, exe: Option<&str>, windows_dir: Option<&str
         return Some(format!("{name} is a protected system program (or this app)"));
     }
     if NEVER.contains(&lower.as_str()) {
-        return Some(format!("{name} is a Windows or security program that Process Manager never ends through MCP"));
+        return Some(format!("{name} is a Windows or security program that Procwell never ends through MCP"));
     }
     if let (Some(win), Some(exe)) = (windows_dir, exe) {
         let norm = |s: &str| s.to_ascii_lowercase().replace('/', "\\");
@@ -238,7 +238,7 @@ pub fn end_process(srv: &mut Server, io: &mut dyn Io, args: &Value) -> Result<Va
         "will_do": summary,
         "program": { "pid": pid, "name": row.name, "cpu_percent": round1(row.cpu), "memory_mb": row.mem_bytes / 1_048_576 },
     });
-    let started = match gate(srv, io, &key, &format!("Process Manager: {summary}"), preview, token, created)? {
+    let started = match gate(srv, io, &key, &format!("Procwell: {summary}"), preview, token, created)? {
         Gate::Reply(v) => {
             let outcome = v["status"].as_str().unwrap_or("?").to_owned();
             log(srv, "end_process", &format!("{} ({pid})", row.name), &outcome);
@@ -269,7 +269,7 @@ pub fn open_settings_page(srv: &mut Server, io: &mut dyn Io, args: &Value) -> Re
     crate::safety::check_open_uri(uri).map_err(|e| format!("refused: {e}"))?;
     let summary = format!("Open the Windows Settings page: {what}.");
     let preview = json!({ "action": "open_settings_page", "will_do": summary, "page": page });
-    match gate(srv, io, &format!("open_settings_page:{page}"), &format!("Process Manager: {summary}"), preview, token, None)? {
+    match gate(srv, io, &format!("open_settings_page:{page}"), &format!("Procwell: {summary}"), preview, token, None)? {
         Gate::Reply(v) => {
             let outcome = v["status"].as_str().unwrap_or("?").to_owned();
             log(srv, "open_settings_page", page, &outcome);

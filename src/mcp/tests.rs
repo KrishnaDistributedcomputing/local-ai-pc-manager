@@ -40,7 +40,14 @@ fn row(pid: u32, name: &str, cpu: f32, mem_mb: u64) -> ProcRow {
 }
 
 fn meta(pid: u32, parent: Option<u32>, exe: &str) -> ProcMeta {
-    ProcMeta { pid, parent, exe: (!exe.is_empty()).then(|| exe.to_owned()), start_unix: 1_800_000_000, run_secs: 3600 }
+    ProcMeta {
+        pid,
+        parent,
+        exe: (!exe.is_empty()).then(|| exe.to_owned()),
+        start_unix: 1_800_000_000,
+        run_secs: 3600,
+        status: "Run".to_owned(),
+    }
 }
 
 fn fake() -> Fake {
@@ -158,6 +165,9 @@ impl Host for Fake {
     fn windows_dir(&self) -> Option<String> {
         self.windows_dir.clone()
     }
+    fn os_name(&self) -> String {
+        "Windows 11 Test (build 26100)".to_owned()
+    }
 }
 
 /// Messages in, messages out.
@@ -208,7 +218,7 @@ fn initialize_negotiates_version_and_elicitation() {
     let r = rpc(&mut s, &mut io, "initialize", json!({ "protocolVersion": "1999-01-01" }));
     assert_eq!(r["result"]["protocolVersion"], super::LATEST);
     assert!(!s.elicit);
-    assert_eq!(r["result"]["serverInfo"]["name"], "process-manager");
+    assert_eq!(r["result"]["serverInfo"]["name"], "procwell");
     assert!(r["result"]["capabilities"]["tools"].is_object() && r["result"]["capabilities"]["resources"].is_object());
 }
 
@@ -237,11 +247,11 @@ fn protocol_edge_cases() {
 #[test]
 fn tool_list_is_read_only_unless_actions_are_on() {
     let ro = tools::list(false);
-    assert_eq!(ro.len(), 14);
+    assert_eq!(ro.len(), 15);
     assert!(ro.iter().all(|t| t["annotations"]["readOnlyHint"] == true));
     assert!(!tools::exists("end_process", false) && tools::exists("end_process", true));
     let all = tools::list(true);
-    assert_eq!(all.len(), 16);
+    assert_eq!(all.len(), 17);
     let end = all.iter().find(|t| t["name"] == "end_process").unwrap();
     assert_eq!(end["annotations"]["destructiveHint"], true);
     assert_eq!(end["annotations"]["readOnlyHint"], false);
@@ -438,7 +448,7 @@ fn watched(allow: bool) -> (Server, std::rc::Rc<RefCell<Calls>>) {
             battery() -> (Option<Reading>, Option<String>); history(n: i64) -> History; heal_events(m: usize) -> Vec<heal::Event>;
             services() -> Result<Vec<Service>, String>; software() -> Result<Vec<Program>, String>;
             security() -> (Vec<Check>, bool, Option<u32>); startup_items() -> Vec<StartupItem>; creation_time(p: u32) -> Option<u64>;
-            now() -> i64; windows_dir() -> Option<String>;
+            now() -> i64; windows_dir() -> Option<String>; os_name() -> String;
         }
         fn terminate(&self, pid: u32, name: &str, created: Option<u64>) -> Result<(), String> {
             self.1.borrow_mut().terminated.push((pid, name.to_owned(), created));
@@ -477,7 +487,7 @@ fn end_process_refuses_protected_and_mismatched() {
     assert!(actions::refusal(7, "helper.exe", Some(r"C:\Windowsish\helper.exe"), Some(r"C:\Windows")).is_none());
     assert!(actions::refusal(7, "helper.exe", None, None).is_none());
     // The app itself is protected.
-    assert!(actions::refusal(std::process::id(), "windows-toolbox.exe", None, None).is_some());
+    assert!(actions::refusal(std::process::id(), "procwell.exe", None, None).is_some());
 }
 
 #[test]
@@ -591,8 +601,8 @@ fn resources_and_prompts() {
     let mut io = Script::default();
     let mut s = server(false);
     let list = rpc(&mut s, &mut io, "resources/list", json!({}));
-    assert_eq!(list["result"]["resources"].as_array().unwrap().len(), 3);
-    for u in ["process-manager://system/snapshot", "process-manager://battery/status", "process-manager://health/findings"] {
+    assert_eq!(list["result"]["resources"].as_array().unwrap().len(), 4);
+    for u in ["procwell://system/snapshot", "procwell://battery/status", "procwell://health/findings"] {
         let r = rpc(&mut s, &mut io, "resources/read", json!({ "uri": u }));
         let text = r["result"]["contents"][0]["text"].as_str().unwrap();
         serde_json::from_str::<Value>(text).unwrap();
@@ -633,4 +643,164 @@ fn output_is_capped() {
     let big = json!({ "x": "a".repeat(tools::MAX_TEXT * 2) });
     let r = s.tool_result(&big, false);
     assert!(r["content"][0]["text"].as_str().unwrap().chars().count() < tools::MAX_TEXT + 50);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Process snapshot (v0.11.0)
+// ---------------------------------------------------------------------------------------------
+
+fn snap() -> crate::snapshot::Snapshot {
+    crate::snapshot::build(&fake(), &Redactor::new("dana", "DANA-PC"), 3)
+}
+
+fn keys(v: &Value) -> Vec<String> {
+    let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
+    k.sort();
+    k
+}
+
+fn schema_keys(schema: &Value) -> Vec<String> {
+    let mut k: Vec<String> = schema["properties"].as_object().unwrap().keys().cloned().collect();
+    k.sort();
+    k
+}
+
+#[test]
+fn snapshot_matches_the_published_schema_shape() {
+    let schema: Value = serde_json::from_str(include_str!("../../docs/snapshot.schema.json")).unwrap();
+    let v = serde_json::to_value(snap()).unwrap();
+    assert_eq!(schema["properties"]["schema_version"]["const"], crate::snapshot::SCHEMA_VERSION);
+    assert_eq!(v["schema_version"], 1);
+    // Every object has exactly the documented fields (the schema says additionalProperties: false).
+    assert_eq!(keys(&v), schema_keys(&schema));
+    assert_eq!(schema["required"].as_array().unwrap().len(), schema_keys(&schema).len());
+    assert_eq!(keys(&v["host"]), schema_keys(&schema["properties"]["host"]));
+    assert_eq!(keys(&v["flag_rules"]), schema_keys(&schema["properties"]["flag_rules"]));
+    assert_eq!(keys(&v["summary"]), schema_keys(&schema["properties"]["summary"]));
+    let item = &schema["properties"]["summary"]["properties"];
+    assert_eq!(keys(&v["summary"]["top_cpu"][0]), schema_keys(&item["top_cpu"]["items"]));
+    assert_eq!(keys(&v["summary"]["top_memory"][0]), schema_keys(&item["top_memory"]["items"]));
+    assert_eq!(keys(&v["processes"][0]), schema_keys(&schema["properties"]["processes"]["items"]));
+    // Values: the fake PC has 8 processes, parents and paths come from the meta list.
+    assert_eq!(v["summary"]["process_count"], 8);
+    assert_eq!(v["summary"]["top_cpu"].as_array().unwrap().len(), 3);
+    assert_eq!(v["host"]["cpu_logical_cores"], 8);
+    assert_eq!(v["host"]["memory_total_mb"], 16384.0);
+    assert!(v["timestamp"].as_str().unwrap().ends_with('Z') && v["timestamp"].as_str().unwrap().contains('T'));
+    let procs = v["processes"].as_array().unwrap();
+    assert!(procs.windows(2).all(|w| w[0]["pid"].as_u64() < w[1]["pid"].as_u64()), "sorted by pid");
+    let chrome = procs.iter().find(|p| p["pid"] == 201).unwrap();
+    assert_eq!(chrome["parent_pid"], 200);
+    assert_eq!(chrome["memory_mb"], 700.0);
+    assert!(chrome["start_time"].as_str().unwrap().starts_with("2027-") || chrome["start_time"].as_str().unwrap().starts_with("2026-"));
+    let sys = procs.iter().find(|p| p["pid"] == 4).unwrap();
+    assert!(sys["exe_path"].is_null() && sys["parent_pid"].is_null() && sys["status"] == "unknown");
+}
+
+#[test]
+fn snapshot_is_redacted_everywhere() {
+    let s = snap();
+    let json = s.to_json_pretty().to_ascii_lowercase();
+    let md = s.to_markdown().to_ascii_lowercase();
+    for (what, text) in [("json", &json), ("markdown", &md)] {
+        assert!(!text.contains("dana"), "{what} leaked the user or PC name");
+    }
+    assert!(s.to_json_compact().contains(r"C:\\Users\\<user>\\AppData\\Local\\Tools\\<user>-tool.exe"));
+    assert!(s.to_markdown().contains("<user>-tool.exe"));
+    // Nothing that looks like a command line is ever collected.
+    assert!(!json.contains("\"command_line\"") && !json.contains("\"cmdline\"") && !json.contains("\"environment\""));
+}
+
+#[test]
+fn snapshot_flags_follow_the_simple_rules() {
+    let s = snap();
+    let flags = |pid: u32| s.processes.iter().find(|p| p.pid == pid).unwrap().flags.clone();
+    assert_eq!(flags(100), ["high_cpu"]); // 40% of the CPU
+    assert_eq!(flags(600), ["running_from_temp"]); // C:\Windows\Temp
+    assert!(flags(200).is_empty(), "1.5 GB of 16 GB is neither 2 GB nor 10%");
+    assert!(flags(300).is_empty());
+    assert_eq!(s.summary.flagged_count, 2);
+    use crate::snapshot::flags_for;
+    assert_eq!(flags_for(9, 0.0, 3 << 30, 64 << 30, None), ["high_memory"]);
+    assert_eq!(flags_for(9, 0.0, 2 << 30, 8 << 30, Some(r"C:\Users\a\AppData\Local\Temp\x.exe")), ["high_memory", "running_from_temp"]);
+    assert_eq!(flags_for(9, 0.0, 100 << 20, 8 << 30, Some(r"C:\Tools\temperature.exe")), Vec::<String>::new());
+    assert!(flags_for(0, 99.0, 0, 0, None).is_empty(), "the idle process is not flagged");
+}
+
+#[test]
+fn markdown_report_has_the_five_parts() {
+    let md = snap().to_markdown();
+    for h in ["## Summary", "## Top 3 by CPU", "## Top 3 by memory", "## Flagged processes", "## All processes (8)", "## Notes"] {
+        assert!(md.contains(h), "{h}\n{md}");
+    }
+    assert!(md.contains("| 100 | 300 |") && md.contains("high_cpu"));
+    assert!(!md.contains("\n\n\n\n"));
+}
+
+#[test]
+fn snapshot_fit_keeps_flagged_and_top_processes() {
+    let mut s = snap();
+    let first = s.processes[0].clone();
+    for i in 0..400 {
+        let mut p = first.clone();
+        p.pid = 1000 + i;
+        p.name = format!("filler{i}.exe");
+        p.cpu_percent = 0.0;
+        p.memory_mb = 1.0;
+        s.processes.push(p);
+    }
+    s.summary.process_count = s.processes.len();
+    let before = s.processes.len();
+    let fitted = s.fit(8_000, |x| x.to_json_compact().chars().count());
+    assert!(fitted.to_json_compact().chars().count() <= 8_000 + 200);
+    assert_eq!(fitted.summary.process_count, before, "the real total is kept");
+    assert_eq!(fitted.summary.processes_omitted, before - fitted.processes.len());
+    assert!(fitted.processes.iter().any(|p| p.pid == 100) && fitted.processes.iter().any(|p| p.pid == 600), "flagged processes stay");
+    assert!(fitted.notes.last().unwrap().contains("left out"));
+}
+
+#[test]
+fn snapshot_files_are_named_by_time_and_never_overwritten() {
+    use crate::snapshot::{write_files, Format};
+    let dir = std::env::temp_dir().join(format!("pm-snap-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let s = snap();
+    let a = write_files(&s, &dir, Format::Both).unwrap();
+    let b = write_files(&s, &dir, Format::Both).unwrap();
+    let (aj, bj) = (a.json.unwrap(), b.json.unwrap());
+    assert_ne!(aj, bj, "the second file in the same second gets a suffix");
+    assert!(
+        aj.file_name().unwrap().to_string_lossy().starts_with("snapshot-2027")
+            || aj.file_name().unwrap().to_string_lossy().starts_with("snapshot-2026")
+    );
+    assert!(aj.extension().unwrap() == "json" && a.md.as_ref().unwrap().extension().unwrap() == "md");
+    let only = write_files(&s, &dir, Format::Md).unwrap();
+    assert!(only.json.is_none() && only.md.is_some());
+    serde_json::from_str::<Value>(&std::fs::read_to_string(aj).unwrap()).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn snapshot_tool_and_resource_are_read_only_and_redacted() {
+    let mut io = Script::default();
+    let mut s = server(false); // no --allow-actions
+    assert!(tools::exists("snapshot_processes", false));
+    let (err, v) = payload(&call(&mut s, &mut io, "snapshot_processes", json!({ "top_n": 2 })));
+    assert!(!err);
+    assert_eq!(v["summary"]["top_n"], 2);
+    assert_eq!(v["processes"].as_array().unwrap().len(), 8);
+    // Markdown comes back as plain text, not as a JSON string.
+    let r = call(&mut s, &mut io, "snapshot_processes", json!({ "format": "md" }));
+    let text = r["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with("# Process snapshot") && !text.to_ascii_lowercase().contains("dana"), "{text}");
+    let bad = call(&mut s, &mut io, "snapshot_processes", json!({ "format": "xml" }));
+    assert_eq!(bad["result"]["isError"], true);
+    // The resource, under its name and the older spellings.
+    for u in ["procwell://snapshot/latest", "process-manager://snapshot/latest", "processmanager://snapshot/latest"] {
+        let r = rpc(&mut s, &mut io, "resources/read", json!({ "uri": u }));
+        let text = r["result"]["contents"][0]["text"].as_str().unwrap_or_else(|| panic!("{u}: {r}"));
+        let v: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(v["schema_version"], 1);
+        assert!(!text.to_ascii_lowercase().contains("dana"));
+    }
 }

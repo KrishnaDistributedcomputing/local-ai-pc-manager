@@ -1,6 +1,6 @@
 # Features and pages
 
-A page-by-page description of Process Manager (formerly Local AI PC Manager and Windows Toolbox). Build, signing and deployment are in [BUILD_AND_DEPLOY.md](BUILD_AND_DEPLOY.md); version history in [../CHANGELOG.md](../CHANGELOG.md).
+A page-by-page description of Procwell (formerly Process Manager, Local AI PC Manager and Windows Toolbox). Build, signing and deployment are in [BUILD_AND_DEPLOY.md](BUILD_AND_DEPLOY.md); version history in [../CHANGELOG.md](../CHANGELOG.md).
 
 ## Look and feel
 
@@ -29,7 +29,7 @@ A page-by-page description of Process Manager (formerly Local AI PC Manager and 
 2. **Launch** (was Browsers; Office added in v0.9.2) – large tiles for Edge, Chrome, Firefox and Brave, plus a Microsoft Office card with tiles for the installed Office programs, safe-mode buttons and recent files. Browsers are detected from the registry
    ("App Paths", HKLM only) and common install folders inside Program Files. An optional address opens in the chosen browser
    (`example.com` becomes `https://example.com`).
-3. **Processes** – live table (2 s refresh) sorted by CPU, Memory or Disk I/O with inline usage bars;
+3. **Processes** – live table (2 s refresh) sorted by CPU, Memory or Disk I/O with inline usage bars; **Export snapshot** (v0.11.0) saves every process as JSON and Markdown (see [MCP.md](MCP.md#process-snapshots-headless-use)), and **Open folder** shows them;
    the top 3 are highlighted. For the selected process: set priority to Below normal, Idle or
    Normal (`SetPriorityClass`), or **End process** (always confirmed).
    Protected and never touched: System, Registry, smss, csrss, wininit, services, lsass, winlogon,
@@ -155,7 +155,7 @@ Files: agents `agents.json`, run history `runs\<agent>\*.json` (newest 50 per ag
 
 ## MCP server and VS Code extension
 
-`windows-toolbox.exe --mcp` runs the program as a Model Context Protocol server over stdio (no window, no network) so AI assistants can read processes, system, GPU, battery, trends, startup apps, services, security checks, installed apps and self-healing findings, all redacted. `--allow-actions` adds two actions that always ask first. The VS Code extension in `vscode-extension/` shows the same data in the activity bar and status bar. Both are described in [MCP.md](MCP.md). The Linux preview (`TOOLBOX_DEMO=1`) serves demo data over the same protocol, which is how the tests run.
+`procwell.exe --mcp` runs the program as a Model Context Protocol server over stdio (no window, no network) so AI assistants can read processes, system, GPU, battery, trends, startup apps, services, security checks, installed apps and self-healing findings, all redacted. `--allow-actions` adds two actions that always ask first. The VS Code extension in `vscode-extension/` shows the same data in the activity bar and status bar. Both are described in [MCP.md](MCP.md). The Linux preview (`TOOLBOX_DEMO=1`) serves demo data over the same protocol, which is how the tests run.
 
 ## Notes and limitations
 
@@ -197,7 +197,7 @@ supported platform.
 
 ```
 cargo build --release
-TOOLBOX_DEMO=1 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1600x1000x24" target/release/windows-toolbox
+TOOLBOX_DEMO=1 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1600x1000x24" target/release/procwell
 ```
 
 Extra environment variables (Linux preview only): `TOOLBOX_DEMO=1` synthetic CPU/process/security data and a

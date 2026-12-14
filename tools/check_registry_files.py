@@ -42,7 +42,7 @@ for p in pk:
     check(p.get("registryType") == "mcpb", "registryType must be mcpb")
     ident = p.get("identifier", "")
     check(ident.startswith("https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/"), "identifier must be a release URL of this repository")
-    check(ident.endswith(f"/v{cargo}/process-manager-{cargo}.mcpb"), "identifier must end with /v<version>/process-manager-<version>.mcpb")
+    check(ident.endswith(f"/v{cargo}/procwell-{cargo}.mcpb"), "identifier must end with /v<version>/procwell-<version>.mcpb")
     check("mcp" in ident.lower(), "the registry requires 'mcp' in the URL")
     check(re.fullmatch(r"[a-f0-9]{64}", p.get("fileSha256", "")) is not None, "fileSha256 must be 64 lowercase hex characters")
     check(p.get("transport", {}).get("type") == "stdio", "transport must be stdio")

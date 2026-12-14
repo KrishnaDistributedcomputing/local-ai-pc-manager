@@ -73,6 +73,8 @@ mod shot;
 mod silent;
 #[cfg(windows)]
 mod silent_win;
+mod snapshot;
+mod snapshot_cli;
 mod startup;
 mod theme;
 mod trainer;
@@ -167,6 +169,8 @@ pub struct App {
     selected: Option<SelectedProc>,
     confirm_kill: Option<(u32, String, Protection, Option<u64>)>,
     proc_ops: Ops,
+    /// A snapshot was exported from the Processes page this session (shows the Open folder button).
+    snapshot_exported: bool,
     status: String,
     /// Right-hand "How it works" panel for the current page.
     explain_open: bool,
@@ -231,6 +235,7 @@ impl App {
             selected: None,
             confirm_kill: None,
             proc_ops: Ops::new(),
+            snapshot_exported: false,
             status: String::new(),
             explain_open: false,
             show_tip: timed!("first-launch tip", crate::guide::should_show_tip()),
@@ -386,7 +391,7 @@ impl App {
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.add(egui::Label::new(theme::semi("Process Manager").size(13.5)).extend());
+                        ui.add(egui::Label::new(theme::semi("Procwell").size(13.5)).extend());
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 6.0;
                             theme::pill(ui, None, "Beta", AMBER);
