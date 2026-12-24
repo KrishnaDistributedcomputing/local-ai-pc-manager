@@ -663,7 +663,8 @@ pub fn chart(ui: &mut Ui, id: &str, history: &VecDeque<Sample>, height: f32, y_m
 // ---------------------------------------------------------------------------------------------
 
 /// Page title with controls (for example Refresh) aligned to the right.
-pub fn page_header(ui: &mut Ui, icon: &str, title: &str, subtitle: &str, right: impl FnOnce(&mut Ui)) {
+pub fn page_header(ui: &mut Ui, icon: &str, title: &str, subtitle: &str, mut right: impl FnMut(&mut Ui)) {
+    let mut stacked = false;
     ui.horizontal(|ui| {
         icon_badge(ui, icon, ACCENT(), 44.0);
         ui.add_space(4.0);
@@ -671,16 +672,32 @@ pub fn page_header(ui: &mut Ui, icon: &str, title: &str, subtitle: &str, right: 
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.heading(title);
             if !subtitle.is_empty() {
-                ui.label(muted(subtitle));
+                ui.add(egui::Label::new(muted(subtitle)).wrap());
             }
         });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            right(ui);
+        // Narrow window: the right-side buttons go on their own row under the title instead of
+        // overlapping the subtitle.
+        if ui.available_width() >= 520.0 {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                right(ui);
+                if how_it_works_button(ui) {
+                    request_explain(ui);
+                }
+            });
+            stacked = false;
+        } else {
+            stacked = true;
+
+        }
+    });
+    if stacked {
+        ui.horizontal_wrapped(|ui| {
             if how_it_works_button(ui) {
                 request_explain(ui);
             }
+            right(ui);
         });
-    });
+    }
     ui.add_space(8.0);
 }
 
