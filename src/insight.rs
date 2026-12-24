@@ -209,7 +209,7 @@ impl App {
         let mut explain: Option<u32> = None;
         card(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 icon_badge(ui, icon::LIGHTBULB, AMBER(), 28.0);
                 ui.label(h2("What is using your PC"));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -220,35 +220,38 @@ impl App {
                 ui.add(egui::Label::new(muted(t)).wrap());
             }
             let total = self.sampler.mem_total.max(1) as f64;
-            ui.columns(2, |cols| {
-                cols[0].label(semi("Most CPU now"));
-                for g in &tc {
-                    cols[0].horizontal(|ui| {
-                        ui.add(egui::Label::new(format!("{}  {:.0}%", g.name, g.cpu)).truncate());
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.small_button("Explain").on_hover_text("Ask the AI chat what this is and whether to worry").clicked() {
-                                explain = Some(g.top_cpu_pid);
-                            }
-                            if ui.small_button("Review").on_hover_text("Open it in Processes (ending it still asks first)").clicked() {
-                                review = Some(g.top_cpu_pid);
-                            }
+            crate::theme::responsive_columns(ui, 2, 340.0, 2, |ui, k| {
+                if k == 0 {
+                    ui.label(semi("Most CPU now"));
+                    for g in &tc {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Label::new(format!("{}  {:.0}%", g.name, g.cpu)).truncate());
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.small_button("Explain").on_hover_text("Ask the AI chat what this is and whether to worry").clicked() {
+                                    explain = Some(g.top_cpu_pid);
+                                }
+                                if ui.small_button("Review").on_hover_text("Open it in Processes (ending it still asks first)").clicked() {
+                                    review = Some(g.top_cpu_pid);
+                                }
+                            });
                         });
-                    });
-                }
-                cols[1].label(semi("Most memory now"));
-                for g in &tm {
-                    cols[1].horizontal(|ui| {
-                        let pct = g.mem_bytes as f64 * 100.0 / total;
-                        ui.add(egui::Label::new(format!("{}  {} ({pct:.0}%)", g.name, fmt_bytes(g.mem_bytes))).truncate());
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.small_button("Explain").on_hover_text("Ask the AI chat what this is and whether to worry").clicked() {
-                                explain = Some(g.top_mem_pid);
-                            }
-                            if ui.small_button("Review").on_hover_text("Open it in Processes (ending it still asks first)").clicked() {
-                                review = Some(g.top_mem_pid);
-                            }
+                    }
+                } else if k == 1 {
+                    ui.label(semi("Most memory now"));
+                    for g in &tm {
+                        ui.horizontal(|ui| {
+                            let pct = g.mem_bytes as f64 * 100.0 / total;
+                            ui.add(egui::Label::new(format!("{}  {} ({pct:.0}%)", g.name, fmt_bytes(g.mem_bytes))).truncate());
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.small_button("Explain").on_hover_text("Ask the AI chat what this is and whether to worry").clicked() {
+                                    explain = Some(g.top_mem_pid);
+                                }
+                                if ui.small_button("Review").on_hover_text("Open it in Processes (ending it still asks first)").clicked() {
+                                    review = Some(g.top_mem_pid);
+                                }
+                            });
                         });
-                    });
+                    }
                 }
             });
             ui.label(caption("Review opens the Processes page with it selected; nothing is ended or changed from here."));

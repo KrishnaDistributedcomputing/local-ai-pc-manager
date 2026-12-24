@@ -16,6 +16,26 @@ fn er(r: Rect) -> ERect {
     ERect::from_min_size(Pos2::new(r.x, r.y), Vec2::new(r.w.max(0.0), r.h.max(0.0)))
 }
 
+/// Shortens `text` with an ellipsis so it fits `max_w`; None when not even 3 characters fit.
+fn fit_text(p: &egui::Painter, text: &str, font: &FontId, max_w: f32, color: Color32) -> Option<String> {
+    if max_w <= 8.0 {
+        return None;
+    }
+    if p.layout_no_wrap(text.to_owned(), font.clone(), color).size().x <= max_w {
+        return Some(text.to_owned());
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut k = chars.len();
+    while k > 0 {
+        k -= 1;
+        let cand: String = chars[..k].iter().collect::<String>().trim_end().to_owned() + "…";
+        if p.layout_no_wrap(cand.clone(), font.clone(), color).size().x <= max_w {
+            return if k >= 2 { Some(cand) } else { None };
+        }
+    }
+    None
+}
+
 fn rr(r: ERect) -> Rect {
     Rect::new(r.min.x, r.min.y, r.width(), r.height())
 }
@@ -215,19 +235,30 @@ pub fn bubble_map(ui: &mut Ui, id: &str, bubbles: &[Bubble], height: f32, select
         };
         p.circle_stroke(centre, r, ring);
         if r >= 22.0 {
-            let name: String = if b.name.len() as f32 * 6.2 > r * 1.8 {
-                b.name.chars().take(((r * 1.8) / 6.2) as usize).collect()
+            let tc0 = if theme::is_light() { Color32::from_rgb(20, 24, 32) } else { Color32::WHITE };
+            let font = FontId::new((r * 0.3).clamp(10.0, 14.0), theme::semibold_family());
+            // Usable width inside the circle at the label's height; never draw text past the edge.
+            let max_w = r * 1.7;
+            let full_w = p.layout_no_wrap(b.name.clone(), font.clone(), tc0).size().x;
+            let name: String = if full_w > max_w {
+                let n = b.name.chars().count();
+                let mut k = ((n as f32 * max_w / full_w) as usize).min(n);
+                loop {
+                    let cand: String = b.name.chars().take(k).collect::<String>() + "…";
+                    if k == 0 || p.layout_no_wrap(cand.clone(), font.clone(), tc0).size().x <= max_w {
+                        break cand;
+                    }
+                    k -= 1;
+                }
             } else {
                 b.name.clone()
             };
-            let tc = if theme::is_light() { Color32::from_rgb(20, 24, 32) } else { Color32::WHITE };
-            p.text(
-                centre - Vec2::new(0.0, if r >= 32.0 { 6.0 } else { 0.0 }),
-                Align2::CENTER_CENTER,
-                name,
-                FontId::new((r * 0.3).clamp(10.0, 14.0), theme::semibold_family()),
-                tc,
-            );
+            // Too small to show even a few letters: leave the bubble plain (hover shows the name).
+            let show_name = r >= 26.0 && name.chars().count() >= 3;
+            let tc = tc0;
+            if show_name {
+                p.text(centre - Vec2::new(0.0, if r >= 32.0 { 6.0 } else { 0.0 }), Align2::CENTER_CENTER, name, font, tc);
+            }
             if r >= 32.0 {
                 p.text(
                     centre + Vec2::new(0.0, 9.0),
@@ -348,24 +379,27 @@ pub fn treemap(ui: &mut Ui, id: &str, tiles: &[Tile], height: f32) -> TileClick 
             StrokeKind::Inside,
         );
         let tc = TEXT().gamma_multiply(fade);
-        if r.width() > 54.0 && r.height() > 22.0 {
-            let max_chars = ((r.width() - 12.0) / 6.6) as usize;
-            let label: String = if t.label.chars().count() > max_chars {
-                t.label.chars().take(max_chars.saturating_sub(1)).collect::<String>() + "…"
-            } else {
-                t.label.clone()
-            };
-            if r.height() > 40.0 {
-                p.text(r.min + Vec2::new(7.0, 6.0), Align2::LEFT_TOP, label, FontId::new(12.5, theme::semibold_family()), tc);
-                p.text(
-                    r.min + Vec2::new(7.0, 23.0),
-                    Align2::LEFT_TOP,
-                    &t.value_text,
-                    FontId::proportional(11.5),
-                    MUTED().gamma_multiply(fade),
-                );
-            } else {
-                p.text(r.left_center() + Vec2::new(7.0, 0.0), Align2::LEFT_CENTER, label, FontId::new(12.0, theme::semibold_family()), tc);
+        let tp = p.with_clip_rect(r.intersect(p.clip_rect()));
+        if r.width() > 40.0 && r.height() > 20.0 {
+            let max_w = r.width() - 12.0;
+            let lf = FontId::new(if r.height() > 40.0 { 12.5 } else { 12.0 }, theme::semibold_family());
+            let label = fit_text(&p, &t.label, &lf, max_w, tc);
+            let label = label.unwrap_or_default();
+            if !label.is_empty() {
+                if r.height() > 40.0 {
+                    tp.text(r.min + Vec2::new(7.0, 6.0), Align2::LEFT_TOP, label, lf, tc);
+                    if let Some(v) = fit_text(&p, &t.value_text, &FontId::proportional(11.5), max_w, tc) {
+                        tp.text(
+                            r.min + Vec2::new(7.0, 23.0),
+                            Align2::LEFT_TOP,
+                            v,
+                            FontId::proportional(11.5),
+                            MUTED().gamma_multiply(fade),
+                        );
+                    }
+                } else {
+                    tp.text(r.left_center() + Vec2::new(7.0, 0.0), Align2::LEFT_CENTER, label, lf, tc);
+                }
             }
         }
         if hovered {

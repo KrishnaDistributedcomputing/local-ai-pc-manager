@@ -703,9 +703,9 @@ pub fn stat_tile(ui: &mut Ui, icon: &str, color: Color32, label: &str, value: &s
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.label(caption(label));
-                ui.add(egui::Label::new(RichText::new(value).family(semibold_family()).size(17.0).color(TEXT())).truncate());
+                ui.add(egui::Label::new(RichText::new(value).family(semibold_family()).size(17.0).color(TEXT())).wrap());
                 if !sub.is_empty() {
-                    ui.add(egui::Label::new(caption(sub)).truncate());
+                    ui.add(egui::Label::new(caption(sub)).wrap());
                 }
             });
         });
@@ -794,6 +794,44 @@ pub fn danger_button(ui: &mut Ui, enabled: bool, label: &str) -> egui::Response 
         .fill(if enabled { RED().gamma_multiply(0.08) } else { Color32::TRANSPARENT })
         .stroke(Stroke::new(1.0_f32, if enabled { RED().gamma_multiply(0.55) } else { BORDER() }));
     ui.add_enabled(enabled, b)
+}
+
+/// Lays out `n` items in up to `max_cols` columns, using fewer columns when the
+/// window is narrow so that every column is at least `min_col` wide. Items are placed in order,
+/// left to right, then on the next row. Replaces `ui.columns` where a fixed column count would
+/// squeeze or clip cards on small windows.
+pub fn responsive_columns(ui: &mut Ui, max_cols: usize, min_col: f32, n: usize, mut add: impl FnMut(&mut Ui, usize)) {
+    if n == 0 {
+        return;
+    }
+    let gap = ui.spacing().item_spacing.x;
+    let avail = ui.available_width();
+    let fit = (((avail + gap) / (min_col + gap)).floor() as usize).max(1);
+    let mut cols = max_cols.min(n).min(fit).max(1);
+    // Avoid a last row with a single orphan when the row above is full and n is small.
+    if cols == 3 && n == 4 {
+        cols = 2;
+    }
+    let col_w = ((avail - gap * (cols as f32 - 1.0)) / cols as f32).max(40.0);
+    let mut i = 0;
+    while i < n {
+        ui.horizontal_top(|ui| {
+            for _ in 0..cols {
+                if i >= n {
+                    break;
+                }
+                ui.allocate_ui_with_layout(Vec2::new(col_w, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.set_width(col_w);
+                    ui.set_max_width(col_w);
+                    add(ui, i);
+                });
+                i += 1;
+            }
+        });
+        if i < n {
+            ui.add_space(ui.spacing().item_spacing.y.max(8.0) - ui.spacing().item_spacing.y);
+        }
+    }
 }
 
 #[cfg(test)]

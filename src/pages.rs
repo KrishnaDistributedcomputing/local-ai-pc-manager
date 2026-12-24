@@ -153,59 +153,64 @@ impl App {
 
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            ui.columns(4, |cols| {
-                gauge_card(
-                    &mut cols[0],
-                    "g_cpu",
-                    icon::CPU,
-                    "CPU",
-                    s.total_cpu / 100.0,
-                    &format!("{:.0}%", s.total_cpu),
-                    "usage",
-                    &format!("{} logical cores", s.per_core.len()),
-                    &history_of(h, |p| f64::from(p.cpu)),
-                    100.0,
-                    level_color(s.total_cpu / 100.0),
-                );
-                gauge_card(
-                    &mut cols[1],
-                    "g_mem",
-                    icon::MEMORY,
-                    "Memory",
-                    mem_frac,
-                    &format!("{:.0}%", mem_frac * 100.0),
-                    "in use",
-                    &format!("{} of {}", fmt_bytes(s.mem_used), fmt_bytes(s.mem_total)),
-                    &history_of(h, |p| p.mem as f64),
-                    s.mem_total as f32,
-                    level_color(mem_frac),
-                );
-                gauge_card(
-                    &mut cols[2],
-                    "g_disk",
-                    icon::HARD_DRIVES,
-                    &format!("Disk {sys_drive}"),
-                    disk_frac,
-                    &format!("{:.0}%", disk_frac * 100.0),
-                    "used",
-                    &disk_sub,
-                    &disk_hist,
-                    disk_peak,
-                    level_color(disk_frac),
-                );
-                gauge_card(
-                    &mut cols[3],
-                    "g_net",
-                    icon::WIFI_HIGH,
-                    "Network",
-                    net_frac,
-                    &fmt_bps(net_now),
-                    "throughput",
-                    &format!("↓ {}   ↑ {}", fmt_bps(s.net_down_bps), fmt_bps(s.net_up_bps)),
-                    &net_hist,
-                    net_peak,
-                    level_color(net_frac),
-                );
+            crate::theme::responsive_columns(ui, 4, 190.0, 4, |ui, k| {
+                if k == 0 {
+                    gauge_card(
+                        ui,
+                        "g_cpu",
+                        icon::CPU,
+                        "CPU",
+                        s.total_cpu / 100.0,
+                        &format!("{:.0}%", s.total_cpu),
+                        "usage",
+                        &format!("{} logical cores", s.per_core.len()),
+                        &history_of(h, |p| f64::from(p.cpu)),
+                        100.0,
+                        level_color(s.total_cpu / 100.0),
+                    );
+                } else if k == 1 {
+                    gauge_card(
+                        ui,
+                        "g_mem",
+                        icon::MEMORY,
+                        "Memory",
+                        mem_frac,
+                        &format!("{:.0}%", mem_frac * 100.0),
+                        "in use",
+                        &format!("{} of {}", fmt_bytes(s.mem_used), fmt_bytes(s.mem_total)),
+                        &history_of(h, |p| p.mem as f64),
+                        s.mem_total as f32,
+                        level_color(mem_frac),
+                    );
+                } else if k == 2 {
+                    gauge_card(
+                        ui,
+                        "g_disk",
+                        icon::HARD_DRIVES,
+                        &format!("Disk {sys_drive}"),
+                        disk_frac,
+                        &format!("{:.0}%", disk_frac * 100.0),
+                        "used",
+                        &disk_sub,
+                        &disk_hist,
+                        disk_peak,
+                        level_color(disk_frac),
+                    );
+                } else if k == 3 {
+                    gauge_card(
+                        ui,
+                        "g_net",
+                        icon::WIFI_HIGH,
+                        "Network",
+                        net_frac,
+                        &fmt_bps(net_now),
+                        "throughput",
+                        &format!("↓ {}   ↑ {}", fmt_bps(s.net_down_bps), fmt_bps(s.net_up_bps)),
+                        &net_hist,
+                        net_peak,
+                        level_color(net_frac),
+                    );
+                }
             });
         });
 
@@ -218,51 +223,54 @@ impl App {
         let mut jump = None;
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            ui.columns(2, |cols| {
+            crate::theme::responsive_columns(ui, 2, 340.0, 2, |ui, k| {
                 let rows = &self.sampler.rows;
                 let total = self.sampler.mem_total.max(1) as f32;
-                card_eq(&mut cols[0], "pair1", 0, |ui| {
-                    ui.horizontal(|ui| {
-                        icon_badge(ui, icon::CPU, ACCENT(), 28.0);
-                        ui.label(h2("Top 5 by CPU"));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.small_button("Open Processes").clicked() {
-                                jump = top_n(rows, 1, TopKey::Cpu).first().map(|r| r.pid);
-                            }
+                if k == 0 {
+                    card_eq(ui, "pair1", 0, |ui| {
+                        ui.horizontal(|ui| {
+                            icon_badge(ui, icon::CPU, ACCENT(), 28.0);
+                            ui.label(h2("Top 5 by CPU"));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.small_button("Open Processes").clicked() {
+                                    jump = top_n(rows, 1, TopKey::Cpu).first().map(|r| r.pid);
+                                }
+                            });
                         });
+                        let top = top_n(rows, 5, TopKey::Cpu);
+                        let scale = top.first().map_or(10.0, |r| r.cpu).max(10.0);
+                        for r in &top {
+                            ui.push_id(("topcpu", r.pid), |ui| {
+                                hbar(ui, &r.name, r.cpu / scale, &format!("{:.1}%", r.cpu), level_color(r.cpu / 60.0));
+                            });
+                        }
                     });
-                    let top = top_n(rows, 5, TopKey::Cpu);
-                    let scale = top.first().map_or(10.0, |r| r.cpu).max(10.0);
-                    for r in &top {
-                        ui.push_id(("topcpu", r.pid), |ui| {
-                            hbar(ui, &r.name, r.cpu / scale, &format!("{:.1}%", r.cpu), level_color(r.cpu / 60.0));
+                } else if k == 1 {
+                    card_eq(ui, "pair1", 1, |ui| {
+                        ui.horizontal(|ui| {
+                            icon_badge(ui, icon::MEMORY, VIOLET(), 28.0);
+                            ui.label(h2("Top 5 by memory"));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.small_button("Open Processes").clicked() {
+                                    jump = top_n(rows, 1, TopKey::Memory).first().map(|r| r.pid);
+                                }
+                            });
                         });
-                    }
-                });
-                card_eq(&mut cols[1], "pair1", 1, |ui| {
-                    ui.horizontal(|ui| {
-                        icon_badge(ui, icon::MEMORY, VIOLET(), 28.0);
-                        ui.label(h2("Top 5 by memory"));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.small_button("Open Processes").clicked() {
-                                jump = top_n(rows, 1, TopKey::Memory).first().map(|r| r.pid);
-                            }
-                        });
+                        let top = top_n(rows, 5, TopKey::Memory);
+                        let scale = top.first().map_or(1, |r| r.mem_bytes).max(1) as f32;
+                        for r in &top {
+                            ui.push_id(("topmem", r.pid), |ui| {
+                                hbar(
+                                    ui,
+                                    &r.name,
+                                    r.mem_bytes as f32 / scale,
+                                    &fmt_bytes(r.mem_bytes),
+                                    level_color(r.mem_bytes as f32 / total * 5.0),
+                                );
+                            });
+                        }
                     });
-                    let top = top_n(rows, 5, TopKey::Memory);
-                    let scale = top.first().map_or(1, |r| r.mem_bytes).max(1) as f32;
-                    for r in &top {
-                        ui.push_id(("topmem", r.pid), |ui| {
-                            hbar(
-                                ui,
-                                &r.name,
-                                r.mem_bytes as f32 / scale,
-                                &fmt_bytes(r.mem_bytes),
-                                level_color(r.mem_bytes as f32 / total * 5.0),
-                            );
-                        });
-                    }
-                });
+                }
             });
         });
         ui.label(caption("Disk gauge = space used on the system drive (sparkline shows disk I/O). Network gauge = current throughput vs. the busiest moment of the last 60 s."));
@@ -642,141 +650,147 @@ impl App {
         let s = &self.sampler;
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            ui.columns(2, |cols| {
-                card_eq(&mut cols[0], "pair2", 0, |ui| {
-                    ui.horizontal(|ui| {
-                        icon_badge(ui, icon::CPU, ACCENT(), 28.0);
-                        ui.label(h2("CPU"));
-                        ui.label(
-                            RichText::new(format!("{:.0}%", s.total_cpu))
-                                .family(theme::semibold_family())
-                                .size(16.0)
-                                .color(level_color(s.total_cpu / 100.0)),
+            crate::theme::responsive_columns(ui, 2, 340.0, 2, |ui, k| {
+                if k == 0 {
+                    card_eq(ui, "pair2", 0, |ui| {
+                        ui.horizontal(|ui| {
+                            icon_badge(ui, icon::CPU, ACCENT(), 28.0);
+                            ui.label(h2("CPU"));
+                            ui.label(
+                                RichText::new(format!("{:.0}%", s.total_cpu))
+                                    .family(theme::semibold_family())
+                                    .size(16.0)
+                                    .color(level_color(s.total_cpu / 100.0)),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(caption(format!("up {}", fmt_uptime(s.uptime_secs))));
+                            });
+                        });
+                        ui.label(caption(&s.cpu_brand));
+                        chart(
+                            ui,
+                            "cpu_hist",
+                            &s.history,
+                            130.0,
+                            100.0,
+                            &[Series { color: ACCENT(), y: |p: &Sample| f64::from(p.cpu), legend: "CPU" }],
+                            fmt_pct,
                         );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(caption(format!("up {}", fmt_uptime(s.uptime_secs))));
+                        ui.add_space(4.0);
+                        ui.label(caption("Per core heatmap"));
+                        crate::viz_ui::core_heatmap(ui, "sys_cores", &s.per_core);
+                        ui.add_space(4.0);
+                        ui.label(caption("Per core"));
+                        let gap = 12.0;
+                        let avail = ui.available_width();
+                        let n = (((avail + gap) / (92.0 + gap)).floor() as usize).max(1);
+                        let w = (avail - gap * (n as f32 - 1.0)) / n as f32;
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(gap, 8.0);
+                            for (i, usage) in s.per_core.iter().enumerate() {
+                                mini_bar(ui, &format!("Core {i}"), usage / 100.0, &format!("{usage:.0}%"), level_color(usage / 100.0), w);
+                            }
                         });
                     });
-                    ui.label(caption(&s.cpu_brand));
-                    chart(
-                        ui,
-                        "cpu_hist",
-                        &s.history,
-                        130.0,
-                        100.0,
-                        &[Series { color: ACCENT(), y: |p: &Sample| f64::from(p.cpu), legend: "CPU" }],
-                        fmt_pct,
-                    );
-                    ui.add_space(4.0);
-                    ui.label(caption("Per core heatmap"));
-                    crate::viz_ui::core_heatmap(ui, "sys_cores", &s.per_core);
-                    ui.add_space(4.0);
-                    ui.label(caption("Per core"));
-                    let gap = 12.0;
-                    let avail = ui.available_width();
-                    let n = (((avail + gap) / (92.0 + gap)).floor() as usize).max(1);
-                    let w = (avail - gap * (n as f32 - 1.0)) / n as f32;
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(gap, 8.0);
-                        for (i, usage) in s.per_core.iter().enumerate() {
-                            mini_bar(ui, &format!("Core {i}"), usage / 100.0, &format!("{usage:.0}%"), level_color(usage / 100.0), w);
+                } else if k == 1 {
+                    card_eq(ui, "pair2", 1, |ui| {
+                        ui.horizontal(|ui| {
+                            icon_badge(ui, icon::MEMORY, VIOLET(), 28.0);
+                            ui.label(h2("Memory"));
+                            ui.label(semi(format!("{} / {}", fmt_bytes(s.mem_used), fmt_bytes(s.mem_total))));
+                        });
+                        ui.label(caption(if s.swap_total > 0 {
+                            format!("Pagefile {} of {}", fmt_bytes(s.swap_used), fmt_bytes(s.swap_total))
+                        } else {
+                            "No pagefile".to_owned()
+                        }));
+                        let mem_max = s.mem_total.max(s.swap_total).max(1) as f64;
+                        chart(
+                            ui,
+                            "mem_hist",
+                            &s.history,
+                            170.0,
+                            mem_max,
+                            &[
+                                Series { color: GREEN(), y: |p: &Sample| p.mem as f64, legend: "Memory" },
+                                Series { color: VIOLET(), y: |p: &Sample| p.swap as f64, legend: "Pagefile" },
+                            ],
+                            fmt_mem,
+                        );
+                        ui.add_space(4.0);
+                        ui.label(caption("Breakdown"));
+                        let total = s.mem_total.max(1) as f32;
+                        let avail = s.mem_total.saturating_sub(s.mem_used);
+                        hbar(ui, "In use", s.mem_used as f32 / total, &fmt_bytes(s.mem_used), level_color(s.mem_used as f32 / total));
+                        hbar(ui, "Available", avail as f32 / total, &fmt_bytes(avail), GREEN());
+                        if s.swap_total > 0 {
+                            let f = s.swap_used as f32 / s.swap_total as f32;
+                            hbar(ui, "Pagefile", f, &fmt_bytes(s.swap_used), VIOLET());
                         }
                     });
-                });
-                card_eq(&mut cols[1], "pair2", 1, |ui| {
-                    ui.horizontal(|ui| {
-                        icon_badge(ui, icon::MEMORY, VIOLET(), 28.0);
-                        ui.label(h2("Memory"));
-                        ui.label(semi(format!("{} / {}", fmt_bytes(s.mem_used), fmt_bytes(s.mem_total))));
-                    });
-                    ui.label(caption(if s.swap_total > 0 {
-                        format!("Pagefile {} of {}", fmt_bytes(s.swap_used), fmt_bytes(s.swap_total))
-                    } else {
-                        "No pagefile".to_owned()
-                    }));
-                    let mem_max = s.mem_total.max(s.swap_total).max(1) as f64;
-                    chart(
-                        ui,
-                        "mem_hist",
-                        &s.history,
-                        170.0,
-                        mem_max,
-                        &[
-                            Series { color: GREEN(), y: |p: &Sample| p.mem as f64, legend: "Memory" },
-                            Series { color: VIOLET(), y: |p: &Sample| p.swap as f64, legend: "Pagefile" },
-                        ],
-                        fmt_mem,
-                    );
-                    ui.add_space(4.0);
-                    ui.label(caption("Breakdown"));
-                    let total = s.mem_total.max(1) as f32;
-                    let avail = s.mem_total.saturating_sub(s.mem_used);
-                    hbar(ui, "In use", s.mem_used as f32 / total, &fmt_bytes(s.mem_used), level_color(s.mem_used as f32 / total));
-                    hbar(ui, "Available", avail as f32 / total, &fmt_bytes(avail), GREEN());
-                    if s.swap_total > 0 {
-                        let f = s.swap_used as f32 / s.swap_total as f32;
-                        hbar(ui, "Pagefile", f, &fmt_bytes(s.swap_used), VIOLET());
-                    }
-                });
+                }
             });
         });
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            ui.columns(2, |cols| {
-                card_eq(&mut cols[0], "pair3", 0, |ui| {
-                    ui.horizontal(|ui| {
-                        icon_badge(ui, icon::HARD_DRIVES, AMBER(), 28.0);
-                        ui.label(h2("Disks"));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(caption(format!("Read {}   Write {}", fmt_bps(s.disk_read_bps), fmt_bps(s.disk_write_bps))));
-                        });
-                    });
-                    if s.disk_rows.is_empty() {
-                        ui.label("No disks reported.");
-                    }
-                    for d in &s.disk_rows {
-                        let frac = if d.total == 0 { 0.0 } else { d.used as f32 / d.total as f32 };
+            crate::theme::responsive_columns(ui, 2, 340.0, 2, |ui, k| {
+                if k == 0 {
+                    card_eq(ui, "pair3", 0, |ui| {
                         ui.horizontal(|ui| {
-                            ui.label(semi(d.mount.trim_end_matches('\\')));
+                            icon_badge(ui, icon::HARD_DRIVES, AMBER(), 28.0);
+                            ui.label(h2("Disks"));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(caption(format!("{} free of {}", fmt_bytes(d.free), fmt_bytes(d.total))));
+                                ui.label(caption(format!("Read {}   Write {}", fmt_bps(s.disk_read_bps), fmt_bps(s.disk_write_bps))));
                             });
                         });
-                        usage_bar(ui, frac, &format!("{:.0}% used", frac * 100.0), level_color(frac), false);
-                        ui.add_space(4.0);
-                    }
-                });
-                card_eq(&mut cols[1], "pair3", 1, |ui| {
-                    ui.horizontal(|ui| {
-                        icon_badge(ui, icon::WIFI_HIGH, TEAL(), 28.0);
-                        ui.label(h2("Network"));
-                        ui.label(semi(format!("↓ {}   ↑ {}", fmt_bps(s.net_down_bps), fmt_bps(s.net_up_bps))));
-                    });
-                    let net_max = s.history.iter().map(|p| p.net_down.max(p.net_up)).fold(1024.0_f64, f64::max) * 1.2;
-                    chart(
-                        ui,
-                        "net_hist",
-                        &s.history,
-                        110.0,
-                        net_max,
-                        &[
-                            Series { color: TEAL(), y: |p: &Sample| p.net_down, legend: "Download" },
-                            Series { color: AMBER(), y: |p: &Sample| p.net_up, legend: "Upload" },
-                        ],
-                        fmt_rate,
-                    );
-                    if s.nic_rows.is_empty() {
-                        ui.label("No network interfaces reported.");
-                    }
-                    for n in &s.nic_rows {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(&n.name).color(TEXT()));
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(num(format!("↓ {}   ↑ {}", fmt_bps(n.down_bps), fmt_bps(n.up_bps))).color(MUTED()));
+                        if s.disk_rows.is_empty() {
+                            ui.label("No disks reported.");
+                        }
+                        for d in &s.disk_rows {
+                            let frac = if d.total == 0 { 0.0 } else { d.used as f32 / d.total as f32 };
+                            ui.horizontal(|ui| {
+                                ui.label(semi(d.mount.trim_end_matches('\\')));
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    ui.label(caption(format!("{} free of {}", fmt_bytes(d.free), fmt_bytes(d.total))));
+                                });
                             });
+                            usage_bar(ui, frac, &format!("{:.0}% used", frac * 100.0), level_color(frac), false);
+                            ui.add_space(4.0);
+                        }
+                    });
+                } else if k == 1 {
+                    card_eq(ui, "pair3", 1, |ui| {
+                        ui.horizontal(|ui| {
+                            icon_badge(ui, icon::WIFI_HIGH, TEAL(), 28.0);
+                            ui.label(h2("Network"));
+                            ui.label(semi(format!("↓ {}   ↑ {}", fmt_bps(s.net_down_bps), fmt_bps(s.net_up_bps))));
                         });
-                    }
-                });
+                        let net_max = s.history.iter().map(|p| p.net_down.max(p.net_up)).fold(1024.0_f64, f64::max) * 1.2;
+                        chart(
+                            ui,
+                            "net_hist",
+                            &s.history,
+                            110.0,
+                            net_max,
+                            &[
+                                Series { color: TEAL(), y: |p: &Sample| p.net_down, legend: "Download" },
+                                Series { color: AMBER(), y: |p: &Sample| p.net_up, legend: "Upload" },
+                            ],
+                            fmt_rate,
+                        );
+                        if s.nic_rows.is_empty() {
+                            ui.label("No network interfaces reported.");
+                        }
+                        for n in &s.nic_rows {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(&n.name).color(TEXT()));
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    ui.label(num(format!("↓ {}   ↑ {}", fmt_bps(n.down_bps), fmt_bps(n.up_bps))).color(MUTED()));
+                                });
+                            });
+                        }
+                    });
+                }
             });
         });
     }
@@ -787,82 +801,85 @@ impl App {
         let mut dismiss = None;
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            ui.columns(2, |cols| {
-                card_eq(&mut cols[0], "pair4", 0, |ui| {
-                    ui.horizontal(|ui| {
-                        icon_badge(ui, icon::LIGHTNING, ACCENT(), 28.0);
-                        ui.label(h2("Top resource consumers"));
-                    });
-                    for (title, key) in [("By CPU", TopKey::Cpu), ("By memory", TopKey::Memory)] {
-                        ui.label(caption(title));
-                        for r in top_n(&self.sampler.rows, 5, key) {
-                            ui.horizontal(|ui| {
-                                let stat = match key {
-                                    TopKey::Cpu => format!("{:.1}%", r.cpu),
-                                    TopKey::Memory => fmt_bytes(r.mem_bytes),
-                                };
-                                ui.label(&r.name);
-                                ui.label(num(stat).color(MUTED()));
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    let can = procs::protection(r.pid, &r.name) != Protection::Critical;
-                                    if ui.add_enabled(can, egui::Button::new("Lower priority").small()).clicked() {
-                                        lower = Some((r.pid, r.name.clone()));
-                                    }
-                                    if ui.small_button("Show").clicked() {
-                                        jump = Some(r.pid);
-                                    }
-                                });
-                            });
-                        }
-                    }
-                });
-                card_eq(&mut cols[1], "pair4", 1, |ui| {
-                    ui.horizontal(|ui| {
-                        icon_badge(ui, icon::BELL, AMBER(), 28.0);
-                        ui.label(h2("Heavy-usage alerts"));
-                    });
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(caption("CPU above"));
-                        ui.add(egui::DragValue::new(&mut self.cpu_threshold).range(1.0..=100.0).suffix("%").speed(1.0));
-                        ui.label(caption("or memory above"));
-                        ui.add(egui::DragValue::new(&mut self.mem_threshold_gb).range(0.1..=256.0).suffix(" GB").speed(0.1));
-                        ui.label(caption("for"));
-                        ui.add(egui::DragValue::new(&mut self.hold_secs).range(2.0..=120.0).suffix(" s").speed(1.0));
-                    });
-                    if self.alerts.active.is_empty() {
-                        ui.label(muted("No alerts. A process must stay above a threshold for the hold time."));
-                    }
-                    for a in &self.alerts.active {
-                        egui::Frame::new()
-                            .fill(AMBER().gamma_multiply(0.09))
-                            .stroke(Stroke::new(1.0_f32, AMBER().gamma_multiply(0.35)))
-                            .corner_radius(CornerRadius::same(10))
-                            .inner_margin(egui::Margin::same(12))
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
+            crate::theme::responsive_columns(ui, 2, 340.0, 2, |ui, k| {
+                if k == 0 {
+                    card_eq(ui, "pair4", 0, |ui| {
+                        ui.horizontal(|ui| {
+                            icon_badge(ui, icon::LIGHTNING, ACCENT(), 28.0);
+                            ui.label(h2("Top resource consumers"));
+                        });
+                        for (title, key) in [("By CPU", TopKey::Cpu), ("By memory", TopKey::Memory)] {
+                            ui.label(caption(title));
+                            for r in top_n(&self.sampler.rows, 5, key) {
                                 ui.horizontal(|ui| {
-                                    ui.label(RichText::new(icon::WARNING).color(AMBER()));
-                                    ui.label(semi(&a.name));
-                                    pill(ui, None, &format!("{} {}", a.kind.label(), a.value), AMBER());
+                                    let stat = match key {
+                                        TopKey::Cpu => format!("{:.1}%", r.cpu),
+                                        TopKey::Memory => fmt_bytes(r.mem_bytes),
+                                    };
+                                    ui.label(&r.name);
+                                    ui.label(num(stat).color(MUTED()));
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        ui.label(caption(&a.at));
+                                        let can = procs::protection(r.pid, &r.name) != Protection::Critical;
+                                        if ui.add_enabled(can, egui::Button::new("Lower priority").small()).clicked() {
+                                            lower = Some((r.pid, r.name.clone()));
+                                        }
+                                        if ui.small_button("Show").clicked() {
+                                            jump = Some(r.pid);
+                                        }
                                     });
                                 });
-                                ui.horizontal(|ui| {
-                                    let can = procs::protection(a.pid, &a.name) != Protection::Critical;
-                                    if ui.add_enabled(can, egui::Button::new("Lower priority").small()).clicked() {
-                                        lower = Some((a.pid, a.name.clone()));
-                                    }
-                                    if ui.small_button("Show in Processes").clicked() {
-                                        jump = Some(a.pid);
-                                    }
-                                    if ui.small_button("Dismiss").clicked() {
-                                        dismiss = Some(a.id);
-                                    }
+                            }
+                        }
+                    });
+                } else if k == 1 {
+                    card_eq(ui, "pair4", 1, |ui| {
+                        ui.horizontal(|ui| {
+                            icon_badge(ui, icon::BELL, AMBER(), 28.0);
+                            ui.label(h2("Heavy-usage alerts"));
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(caption("CPU above"));
+                            ui.add(egui::DragValue::new(&mut self.cpu_threshold).range(1.0..=100.0).suffix("%").speed(1.0));
+                            ui.label(caption("or memory above"));
+                            ui.add(egui::DragValue::new(&mut self.mem_threshold_gb).range(0.1..=256.0).suffix(" GB").speed(0.1));
+                            ui.label(caption("for"));
+                            ui.add(egui::DragValue::new(&mut self.hold_secs).range(2.0..=120.0).suffix(" s").speed(1.0));
+                        });
+                        if self.alerts.active.is_empty() {
+                            ui.label(muted("No alerts. A process must stay above a threshold for the hold time."));
+                        }
+                        for a in &self.alerts.active {
+                            egui::Frame::new()
+                                .fill(AMBER().gamma_multiply(0.09))
+                                .stroke(Stroke::new(1.0_f32, AMBER().gamma_multiply(0.35)))
+                                .corner_radius(CornerRadius::same(10))
+                                .inner_margin(egui::Margin::same(12))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.horizontal(|ui| {
+                                        ui.label(RichText::new(icon::WARNING).color(AMBER()));
+                                        ui.label(semi(&a.name));
+                                        pill(ui, None, &format!("{} {}", a.kind.label(), a.value), AMBER());
+                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                            ui.label(caption(&a.at));
+                                        });
+                                    });
+                                    ui.horizontal(|ui| {
+                                        let can = procs::protection(a.pid, &a.name) != Protection::Critical;
+                                        if ui.add_enabled(can, egui::Button::new("Lower priority").small()).clicked() {
+                                            lower = Some((a.pid, a.name.clone()));
+                                        }
+                                        if ui.small_button("Show in Processes").clicked() {
+                                            jump = Some(a.pid);
+                                        }
+                                        if ui.small_button("Dismiss").clicked() {
+                                            dismiss = Some(a.id);
+                                        }
+                                    });
                                 });
-                            });
-                    }
-                });
+                        }
+                    });
+                }
             });
         });
         if let Some((pid, name)) = lower {

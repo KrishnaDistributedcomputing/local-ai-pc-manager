@@ -115,6 +115,7 @@ mod watchdog;
 mod winfind;
 #[cfg(windows)]
 mod winfind_win;
+mod winplace;
 
 mod winget;
 #[cfg(windows)]
@@ -140,7 +141,7 @@ const DEFAULT_HOLD_SECS: f32 = 10.0;
 const RESCAN_AFTER: Duration = Duration::from_secs(120);
 pub(crate) const ICON_RGBA: &[u8] = include_bytes!("../assets/icon128.rgba");
 
-#[derive(PartialEq, Clone, Copy)]
+#[derive(PartialEq, Clone, Copy, Hash, Eq, Debug)]
 pub enum Tab {
     Dashboard,
     Browsers,
@@ -235,6 +236,7 @@ pub struct App {
     sysx: sysx_page::SysxUi,
     #[cfg(not(windows))]
     shot: Option<shot::State>,
+    winplace: winplace::Tracker,
 }
 
 impl App {
@@ -304,6 +306,7 @@ impl App {
             sysx: sysx_page::SysxUi::default(),
             #[cfg(not(windows))]
             shot: shot::State::from_env(),
+            winplace: winplace::Tracker::default(),
         };
         timed!("know auto-rescan", app.know.start_auto(&app.agents.settings.ollama));
         timed!("browser detection (starts a thread)", app.start_icon_load(ctx));
@@ -648,9 +651,25 @@ fn nav_item(ui: &mut egui::Ui, ic: &str, label: &str, selected: bool, badge: Opt
 }
 
 impl eframe::App for App {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.winplace.flush();
+    }
+
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &root.ctx().clone();
         theme::follow_system(ctx);
+        self.winplace.tick(ctx);
+        // Keep the window within the GPU's maximum texture size (8192 px), so the surface stays valid.
+        let ppp = ctx.pixels_per_point();
+        let screen = ctx.content_rect().size();
+        let limit = 8000.0 / ppp.max(0.5);
+        if screen.x.is_finite() && screen.y.is_finite() && (screen.x > limit || screen.y > limit) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                screen.x.min(limit).max(900.0),
+                screen.y.min(limit).max(600.0),
+            )));
+        }
         let view = pace::View {
             live_page: matches!(self.tab, Tab::Dashboard | Tab::Processes | Tab::System | Tab::Battery),
             minimized: ctx.input(|i| i.viewport().minimized.unwrap_or(false)),
@@ -704,7 +723,7 @@ impl eframe::App for App {
             // Pages built around a big table scroll inside the table and fill the page.
             match self.tab {
                 Tab::Processes => {
-                    egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("processes_page").show(ui, |ui| self.processes_ui(ui));
+                    egui::ScrollArea::both().auto_shrink([false, false]).id_salt("processes_page").show(ui, |ui| self.processes_ui(ui));
                     return;
                 }
                 Tab::Software => return self.software_ui(ui, ctx),
@@ -715,7 +734,7 @@ impl eframe::App for App {
                 _ => {}
             }
             {
-                egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("page").show(ui, |ui| match self.tab {
+                egui::ScrollArea::both().auto_shrink([false, false]).id_salt(("page", self.tab)).show(ui, |ui| match self.tab {
                     Tab::Dashboard => self.dashboard_ui(ui),
                     Tab::Browsers => self.browsers_ui(ui),
                     Tab::System => self.system_ui(ui),

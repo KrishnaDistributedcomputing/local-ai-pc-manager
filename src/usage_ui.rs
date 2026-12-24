@@ -110,10 +110,9 @@ pub fn usage_section(ui: &mut Ui, store: &Store, range: &mut Range, metrics: &[M
     });
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.x = 16.0;
-        ui.columns(3, |cols| {
-            for (i, r) in Range::ALL.into_iter().enumerate() {
-                range_card(&mut cols[i], store, now, offset, r, metrics);
-            }
+        let ranges: Vec<_> = Range::ALL.into_iter().collect();
+        crate::theme::responsive_columns(ui, 3, 230.0, ranges.len(), |ui, i| {
+            range_card(ui, store, now, offset, ranges[i], metrics);
         });
     });
     card(ui, |ui| {

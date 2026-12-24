@@ -33,6 +33,8 @@ const HIST: usize = 60;
 pub struct SysxUi {
     pub mem: Job<Breakdown>,
     pub mem_path: Vec<usize>,
+    /// Largest PID of each grouped tile in the "In use" treemap (click opens it).
+    pub mem_groups_pid: Vec<u32>,
     pub disk_path_text: String,
     pub disk: Job<ScanResult>,
     pub disk_progress: Arc<Progress>,
@@ -64,6 +66,7 @@ impl Default for SysxUi {
         Self {
             mem: Job::new(),
             mem_path: Vec::new(),
+            mem_groups_pid: Vec::new(),
             disk_path_text: String::new(),
             disk: Job::new(),
             disk_progress: Arc::new(Progress::default()),
@@ -187,40 +190,45 @@ impl App {
         let free = s.physical_available.saturating_sub(s.cached);
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 14.0;
-            ui.columns(4, |c| {
-                crate::theme::stat_tile(
-                    &mut c[0],
-                    icon::MEMORY,
-                    VIOLET(),
-                    "Physical memory",
-                    &fmt_bytes(s.physical_total),
-                    &format!("{} in use", fmt_bytes(s.in_use())),
-                );
-                crate::theme::stat_tile(
-                    &mut c[1],
-                    icon::STACK,
-                    TEAL(),
-                    "Available",
-                    &fmt_bytes(s.physical_available),
-                    &format!("{} cached, {} free", fmt_bytes(s.cached), fmt_bytes(free)),
-                );
+            crate::theme::responsive_columns(ui, 4, 190.0, 4, |ui, k| {
                 let pct = if s.commit_limit > 0 { s.commit_total as f64 * 100.0 / s.commit_limit as f64 } else { 0.0 };
-                crate::theme::stat_tile(
-                    &mut c[2],
-                    icon::HARD_DRIVE,
-                    ACCENT(),
-                    "Commit charge",
-                    &fmt_bytes(s.commit_total),
-                    &format!("of {} limit ({pct:.0}%)", fmt_bytes(s.commit_limit)),
-                );
-                crate::theme::stat_tile(
-                    &mut c[3],
-                    icon::CPU,
-                    AMBER(),
-                    "Kernel",
-                    &fmt_bytes(s.kernel_paged + s.kernel_nonpaged),
-                    &format!("paged {}, nonpaged {}", fmt_bytes(s.kernel_paged), fmt_bytes(s.kernel_nonpaged)),
-                );
+                if k == 0 {
+                    crate::theme::stat_tile(
+                        ui,
+                        icon::MEMORY,
+                        VIOLET(),
+                        "Physical memory",
+                        &fmt_bytes(s.physical_total),
+                        &format!("{} in use", fmt_bytes(s.in_use())),
+                    );
+                } else if k == 1 {
+                    crate::theme::stat_tile(
+                        ui,
+                        icon::STACK,
+                        TEAL(),
+                        "Available",
+                        &fmt_bytes(s.physical_available),
+                        &format!("{} cached, {} free", fmt_bytes(s.cached), fmt_bytes(free)),
+                    );
+                } else if k == 2 {
+                    crate::theme::stat_tile(
+                        ui,
+                        icon::HARD_DRIVE,
+                        ACCENT(),
+                        "Commit charge",
+                        &fmt_bytes(s.commit_total),
+                        &format!("of {} limit ({pct:.0}%)", fmt_bytes(s.commit_limit)),
+                    );
+                } else if k == 3 {
+                    crate::theme::stat_tile(
+                        ui,
+                        icon::CPU,
+                        AMBER(),
+                        "Kernel",
+                        &fmt_bytes(s.kernel_paged + s.kernel_nonpaged),
+                        &format!("paged {}, nonpaged {}", fmt_bytes(s.kernel_paged), fmt_bytes(s.kernel_nonpaged)),
+                    );
+                }
             });
         });
         card(ui, |ui| {
@@ -228,7 +236,7 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 ui.label(semi("Memory treemap"));
                 ui.add_space(8.0);
-                if !self.sysx.mem_path.is_empty() && ui.button(format!("{}  Back", icon::ARROW_RIGHT)).clicked() {
+                if !self.sysx.mem_path.is_empty() && ui.button(format!("{}  Back", icon::ARROW_LEFT)).clicked() {
                     self.sysx.mem_path.pop();
                     viz_ui::restart_zoom(ui, "mem_treemap");
                 }
@@ -242,7 +250,7 @@ impl App {
             });
             let mb = |v: u64| fmt_bytes(v);
             let mut tiles: Vec<Tile> = Vec::new();
-            let procs_top = 30usize;
+            self.sysx.mem_groups_pid.clear();
             match self.sysx.mem_path.first().copied() {
                 None => {
                     tiles.push(Tile {
@@ -281,24 +289,44 @@ impl App {
                     });
                 }
                 Some(_) => {
+                    // Group every copy of a program (chrome.exe, msedge.exe, ...) into one tile.
                     let sum_ws: u64 = b.procs.iter().map(|p| p.working_set).sum();
-                    for (i, p) in b.procs.iter().take(procs_top).enumerate() {
+                    let mut groups: Vec<(String, u64, usize, u32, u64)> = Vec::new(); // name, total, count, biggest pid, biggest ws
+                    for p in &b.procs {
+                        let key = p.name.to_lowercase();
+                        if let Some(g) = groups.iter_mut().find(|g| g.0.to_lowercase() == key) {
+                            g.1 += p.working_set;
+                            g.2 += 1;
+                            if p.working_set > g.4 {
+                                g.3 = p.pid;
+                                g.4 = p.working_set;
+                            }
+                        } else {
+                            groups.push((p.name.clone(), p.working_set, 1, p.pid, p.working_set));
+                        }
+                    }
+                    groups.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+                    let groups_top = 24usize;
+                    for (i, g) in groups.iter().take(groups_top).enumerate() {
+                        let label = if g.2 > 1 { format!("{} ({} copies)", g.0, g.2) } else { g.0.clone() };
                         tiles.push(Tile {
-                            label: format!("{} ({})", p.name, p.pid),
-                            value: p.working_set as f64,
-                            value_text: format!("{} in RAM", mb(p.working_set)),
+                            label,
+                            value: g.1 as f64,
+                            value_text: format!("{} in RAM", mb(g.1)),
                             index: i,
                             can_open: false,
                             color: viz_ui::tile_palette(i),
                         });
+                        self.sysx.mem_groups_pid.push(g.3);
                     }
-                    let rest: u64 = b.procs.iter().skip(procs_top).map(|p| p.working_set).sum();
+                    let shown: usize = groups.iter().take(groups_top).map(|g| g.2).sum();
+                    let rest: u64 = groups.iter().skip(groups_top).map(|g| g.1).sum();
                     let other_sys = s.in_use().saturating_sub(sum_ws);
                     if rest > 0 {
                         tiles.push(Tile {
-                            label: format!("Other processes ({})", b.procs.len().saturating_sub(procs_top)),
+                            label: format!("Other programs ({})", groups.len().saturating_sub(groups_top)),
                             value: rest as f64,
-                            value_text: mb(rest),
+                            value_text: format!("{} in RAM, {} processes", mb(rest), b.procs.len().saturating_sub(shown)),
                             index: 10_000,
                             can_open: false,
                             color: MUTED(),
@@ -319,10 +347,8 @@ impl App {
             let mut open_proc = None;
             match viz_ui::treemap(ui, "mem_treemap", &tiles, 380.0) {
                 TileClick::Open(i) if self.sysx.mem_path.is_empty() => self.sysx.mem_path.push(i),
-                TileClick::Select(i) if self.sysx.mem_path.first() == Some(&1) && i < procs_top => {
-                    if let Some(p) = b.procs.get(i) {
-                        open_proc = Some(p.pid);
-                    }
+                TileClick::Select(i) if self.sysx.mem_path.first() == Some(&1) => {
+                    open_proc = self.sysx.mem_groups_pid.get(i).copied();
                 }
                 _ => {}
             }
@@ -947,33 +973,37 @@ impl App {
             Some(Ok(rep)) => {
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing.x = 14.0;
-                    ui.columns(3, |c| {
+                    crate::theme::responsive_columns(ui, 3, 250.0, 3, |ui, k| {
                         let running = rep.items.iter().filter(|i| i.source == Source::Running).count();
                         let startup = rep.items.iter().filter(|i| i.source == Source::Startup).count();
-                        crate::theme::stat_tile(
-                            &mut c[0],
-                            icon::WARNING,
-                            if rep.items.is_empty() { GREEN() } else { AMBER() },
-                            "Worth a look",
-                            &rep.items.len().to_string(),
-                            &format!("{running} running, {startup} startup"),
-                        );
-                        crate::theme::stat_tile(
-                            &mut c[1],
-                            icon::PLAY,
-                            ACCENT(),
-                            "Running programs checked",
-                            &rep.running_checked.to_string(),
-                            &format!("{} could not be read", rep.unreadable),
-                        );
-                        crate::theme::stat_tile(
-                            &mut c[2],
-                            icon::PLAY_CIRCLE,
-                            VIOLET(),
-                            "Startup entries checked",
-                            &rep.startup_checked.to_string(),
-                            "Run keys, Startup folders, tasks, services",
-                        );
+                        if k == 0 {
+                            crate::theme::stat_tile(
+                                ui,
+                                icon::WARNING,
+                                if rep.items.is_empty() { GREEN() } else { AMBER() },
+                                "Worth a look",
+                                &rep.items.len().to_string(),
+                                &format!("{running} running, {startup} startup"),
+                            );
+                        } else if k == 1 {
+                            crate::theme::stat_tile(
+                                ui,
+                                icon::PLAY,
+                                ACCENT(),
+                                "Running programs checked",
+                                &rep.running_checked.to_string(),
+                                &format!("{} could not be read", rep.unreadable),
+                            );
+                        } else if k == 2 {
+                            crate::theme::stat_tile(
+                                ui,
+                                icon::PLAY_CIRCLE,
+                                VIOLET(),
+                                "Startup entries checked",
+                                &rep.startup_checked.to_string(),
+                                "Run keys, Startup folders, tasks, services",
+                            );
+                        }
                     });
                 });
                 card(ui, |ui| {
@@ -1089,13 +1119,17 @@ impl App {
         let io: Vec<f32> = self.sysx.hist.iter().map(|h| h.2).collect();
         ui.add_space(6.0);
         ui.label(semi("Live history (last 2 minutes)"));
-        ui.columns(3, |c| {
-            c[0].label(caption("CPU"));
-            viz_ui::history_chart(&mut c[0], "det_cpu", &cpu, 5.0, ACCENT(), 90.0, &|v| format!("{v:.1}%"));
-            c[1].label(caption("Memory"));
-            viz_ui::history_chart(&mut c[1], "det_mem", &mem, 1.0, VIOLET(), 90.0, &|v| fmt_bytes(v as u64));
-            c[2].label(caption("Disk I/O"));
-            viz_ui::history_chart(&mut c[2], "det_io", &io, 1024.0, TEAL(), 90.0, &|v| crate::procs::fmt_bps(f64::from(v)));
+        crate::theme::responsive_columns(ui, 3, 250.0, 3, |ui, k| {
+            if k == 0 {
+                ui.label(caption("CPU"));
+                viz_ui::history_chart(ui, "det_cpu", &cpu, 5.0, ACCENT(), 90.0, &|v| format!("{v:.1}%"));
+            } else if k == 1 {
+                ui.label(caption("Memory"));
+                viz_ui::history_chart(ui, "det_mem", &mem, 1.0, VIOLET(), 90.0, &|v| fmt_bytes(v as u64));
+            } else if k == 2 {
+                ui.label(caption("Disk I/O"));
+                viz_ui::history_chart(ui, "det_io", &io, 1024.0, TEAL(), 90.0, &|v| crate::procs::fmt_bps(f64::from(v)));
+            }
         });
         if self.sysx.proc_mem.0 != Some(pid) && !self.sysx.proc_mem_job.loading() {
             self.sysx.proc_mem = (Some(pid), None);

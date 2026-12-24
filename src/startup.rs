@@ -169,7 +169,7 @@ fn viewport() -> ViewportBuilder {
         .with_title("Procwell")
         .with_icon(std::sync::Arc::new(IconData { rgba: ICON_RGBA.to_vec(), width: 128, height: 128 }))
         .with_inner_size([1280.0, 820.0])
-        .with_min_inner_size([1000.0, 640.0])
+        .with_min_inner_size([900.0, 600.0])
 }
 
 fn wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
@@ -209,6 +209,14 @@ fn launch(choice: RendererChoice) -> Result<(), eframe::Error> {
         options_for(choice),
         Box::new(|cc| {
             diag("renderer ready, constructing the app");
+            // A window can be forced past the GPU's maximum texture size (for example by another
+            // program calling SetWindowPos with a huge size). wgpu treats that validation error as
+            // fatal by default; log it instead so the app stays alive and can shrink itself.
+            if let Some(rs) = cc.wgpu_render_state.as_ref() {
+                rs.device.on_uncaptured_error(std::sync::Arc::new(|e| {
+                    eprintln!("wgpu error (ignored): {e}");
+                }));
+            }
             Ok(Box::new(App::new(&cc.egui_ctx)))
         }),
     )

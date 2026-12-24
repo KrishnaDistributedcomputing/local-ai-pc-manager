@@ -100,8 +100,14 @@ impl App {
         let Some(mut st) = self.shot.take() else { return };
         if st.step == 0 && !st.requested && st.started.elapsed() < Duration::from_millis(400) {
             let tall = (st.step < STEPS.len() && STEPS[st.step].1 == "process-live-graphs").then_some(1700.0);
-            if let Some(h) = tall.or_else(|| std::env::var("TOOLBOX_SHOT_HEIGHT").ok().and_then(|v| v.parse::<f32>().ok())) {
-                ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(1280.0, h)));
+            let w = std::env::var("TOOLBOX_SHOT_WIDTH").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1280.0);
+            if let Some(h) = tall
+                .filter(|_| std::env::var_os("TOOLBOX_SHOT_HEIGHT").is_none())
+                .or_else(|| std::env::var("TOOLBOX_SHOT_HEIGHT").ok().and_then(|v| v.parse::<f32>().ok()))
+            {
+                ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(w, h)));
+            } else if w != 1280.0 {
+                ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(w, 800.0)));
             }
         }
         ctx.request_repaint_after(Duration::from_millis(100));

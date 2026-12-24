@@ -659,29 +659,37 @@ impl App {
             ui.add_space(4.0);
             let taken: Vec<String> = self.agents.agents.iter().map(|a| a.id.clone()).collect();
             let all = agents::templates();
-            for row in all.chunks(3) {
-                ui.columns(3, |cols| {
-                    for (c, t) in cols.iter_mut().zip(row) {
-                        let exists = taken.contains(&t.id);
-                        egui::Frame::new()
-                            .fill(theme::BG())
-                            .stroke(egui::Stroke::new(1.0_f32, BORDER()))
-                            .corner_radius(egui::CornerRadius::same(10))
-                            .inner_margin(egui::Margin::same(12))
-                            .show(c, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.set_min_height(112.0);
-                                ui.vertical(|ui| {
-                                    ui.spacing_mut().item_spacing.y = 4.0;
-                                    ui.label(semi(&t.name));
-                                    ui.add(egui::Label::new(caption(&t.description)).wrap());
-                                    ui.label(caption(t.schedule.label()).color(FAINT()));
-                                    if ui.button(if exists { "Add another" } else { "Use template" }).clicked() {
-                                        add = Some(t.clone());
-                                    }
-                                });
+            let per_row = if ui.available_width() >= 760.0 {
+                3
+            } else if ui.available_width() >= 480.0 {
+                2
+            } else {
+                1
+            };
+            let rows: Vec<&[_]> = all.chunks(per_row).collect();
+            for row in rows {
+                crate::theme::responsive_columns(ui, per_row, 230.0, row.len(), |ui, k| {
+                    let c = ui;
+                    let t = &row[k];
+                    let exists = taken.contains(&t.id);
+                    egui::Frame::new()
+                        .fill(theme::BG())
+                        .stroke(egui::Stroke::new(1.0_f32, BORDER()))
+                        .corner_radius(egui::CornerRadius::same(10))
+                        .inner_margin(egui::Margin::same(12))
+                        .show(c, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.set_min_height(112.0);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 4.0;
+                                ui.label(semi(&t.name));
+                                ui.add(egui::Label::new(caption(&t.description)).wrap());
+                                ui.label(caption(t.schedule.label()).color(FAINT()));
+                                if ui.button(if exists { "Add another" } else { "Use template" }).clicked() {
+                                    add = Some(t.clone());
+                                }
                             });
-                    }
+                        });
                 });
             }
         });

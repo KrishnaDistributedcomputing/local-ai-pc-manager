@@ -228,9 +228,12 @@ impl App {
 
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            ui.columns(2, |cols| {
-                self.battery_health_card(&mut cols[0], &r);
-                self.battery_power_card(&mut cols[1], &r);
+            crate::theme::responsive_columns(ui, 2, 340.0, 2, |ui, k| {
+                if k == 0 {
+                    self.battery_health_card(ui, &r);
+                } else if k == 1 {
+                    self.battery_power_card(ui, &r);
+                }
             });
         });
 
@@ -347,28 +350,33 @@ impl App {
             battery_chart(ui, &points, now, week);
             ui.scope(|ui| {
                 ui.spacing_mut().item_spacing.x = 16.0;
-                ui.columns(4, |cols| {
+                crate::theme::responsive_columns(ui, 4, 190.0, 4, |ui, k| {
                     let avg = st.avg_drain_w.map_or_else(|| "collecting…".to_owned(), |w| format!("{w:.1} W"));
                     let sub = st.drain_pct_per_hour.map_or(String::new(), |p| format!("about {p:.0}% an hour"));
                     let run = st.typical_runtime_h.map_or_else(|| "collecting…".to_owned(), battery::fmt_hours);
-                    theme::stat_tile(&mut cols[0], icon::LIGHTNING, AMBER(), "Average drain on battery", &avg, &sub);
-                    theme::stat_tile(&mut cols[1], icon::CLOCK, ACCENT(), "Typical runtime", &run, "full charge · estimate");
-                    theme::stat_tile(
-                        &mut cols[2],
-                        icon::BATTERY_CHARGING,
-                        TEAL(),
-                        "Charging sessions",
-                        &st.charge_sessions.to_string(),
-                        if week { "in the last 7 days" } else { "in the last 24 hours" },
-                    );
-                    theme::stat_tile(
-                        &mut cols[3],
-                        icon::BATTERY_MEDIUM,
-                        GREEN(),
-                        "Time on battery",
-                        &battery::fmt_hm(st.on_battery_min as u64 * 60),
-                        &format!("plugged in {}", battery::fmt_hm(st.on_ac_min as u64 * 60)),
-                    );
+                    if k == 0 {
+                        theme::stat_tile(ui, icon::LIGHTNING, AMBER(), "Average drain on battery", &avg, &sub);
+                    } else if k == 1 {
+                        theme::stat_tile(ui, icon::CLOCK, ACCENT(), "Typical runtime", &run, "full charge · estimate");
+                    } else if k == 2 {
+                        theme::stat_tile(
+                            ui,
+                            icon::BATTERY_CHARGING,
+                            TEAL(),
+                            "Charging sessions",
+                            &st.charge_sessions.to_string(),
+                            if week { "in the last 7 days" } else { "in the last 24 hours" },
+                        );
+                    } else if k == 3 {
+                        theme::stat_tile(
+                            ui,
+                            icon::BATTERY_MEDIUM,
+                            GREEN(),
+                            "Time on battery",
+                            &battery::fmt_hm(st.on_battery_min as u64 * 60),
+                            &format!("plugged in {}", battery::fmt_hm(st.on_ac_min as u64 * 60)),
+                        );
+                    }
                 });
             });
         });

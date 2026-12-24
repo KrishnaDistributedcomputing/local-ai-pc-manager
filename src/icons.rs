@@ -6,6 +6,7 @@
 pub const APP_WINDOW: &str = "\u{E5DA}";
 pub const ARROWS_CLOCKWISE: &str = "\u{E094}";
 pub const ARROW_CLOCKWISE: &str = "\u{E036}";
+pub const ARROW_LEFT: &str = "\u{E058}";
 pub const ARROW_RIGHT: &str = "\u{E06C}";
 pub const ARROW_SQUARE_OUT: &str = "\u{E5DE}";
 pub const BANDAIDS: &str = "\u{E0B2}";

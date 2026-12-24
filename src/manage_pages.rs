@@ -248,153 +248,172 @@ impl App {
         let g = |s: &[(String, String)], k: &str| Inventory::get(s, k).unwrap_or("—").to_owned();
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            ui.columns(4, |c| {
-                stat_tile(&mut c[0], icon::LAPTOP, ACCENT(), "Device", &g(&inv.system, "Model"), &g(&inv.system, "Manufacturer"));
-                stat_tile(
-                    &mut c[1],
-                    icon::WINDOWS_LOGO,
-                    TEAL(),
-                    "Operating system",
-                    &g(&inv.os, "Edition").replace("Microsoft ", ""),
-                    &format!("{} · build {}", g(&inv.os, "Version"), g(&inv.os, "Build")),
-                );
-                stat_tile(
-                    &mut c[2],
-                    icon::CPU,
-                    RED(),
-                    "Processor",
-                    &short_cpu(&g(&inv.cpu, "Model")),
-                    &(g(&inv.cpu, "Cores / threads").replace(" / ", " cores · ") + " threads"),
-                );
+            crate::theme::responsive_columns(ui, 4, 190.0, 4, |ui, k| {
                 let slots = inv.mem_slots.map_or(String::new(), |s| format!("{} of {s} slots used", inv.memory.len()));
-                stat_tile(&mut c[3], icon::MEMORY, VIOLET(), "Memory", &fmt_bytes(inv.mem_total), &slots);
+                if k == 0 {
+                    stat_tile(ui, icon::LAPTOP, ACCENT(), "Device", &g(&inv.system, "Model"), &g(&inv.system, "Manufacturer"));
+                } else if k == 1 {
+                    stat_tile(
+                        ui,
+                        icon::WINDOWS_LOGO,
+                        TEAL(),
+                        "Operating system",
+                        &g(&inv.os, "Edition").replace("Microsoft ", ""),
+                        &format!("{} · build {}", g(&inv.os, "Version"), g(&inv.os, "Build")),
+                    );
+                } else if k == 2 {
+                    stat_tile(
+                        ui,
+                        icon::CPU,
+                        RED(),
+                        "Processor",
+                        &short_cpu(&g(&inv.cpu, "Model")),
+                        &(g(&inv.cpu, "Cores / threads").replace(" / ", " cores · ") + " threads"),
+                    );
+                } else if k == 3 {
+                    stat_tile(ui, icon::MEMORY, VIOLET(), "Memory", &fmt_bytes(inv.mem_total), &slots);
+                }
             });
         });
 
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            ui.columns(2, |c| {
-                card_eq(&mut c[0], "inv1", 0, |ui| {
-                    section_title(ui, icon::IDENTIFICATION_CARD, ACCENT(), "System");
-                    kv_grid(ui, "inv_sys", &inv.system);
-                });
-                card_eq(&mut c[1], "inv1", 1, |ui| {
-                    section_title(ui, icon::WINDOWS_LOGO, TEAL(), "Operating system");
-                    kv_grid(ui, "inv_os", &inv.os);
-                });
+            crate::theme::responsive_columns(ui, 2, 340.0, 2, |ui, k| {
+                if k == 0 {
+                    card_eq(ui, "inv1", 0, |ui| {
+                        section_title(ui, icon::IDENTIFICATION_CARD, ACCENT(), "System");
+                        kv_grid(ui, "inv_sys", &inv.system);
+                    });
+                } else if k == 1 {
+                    card_eq(ui, "inv1", 1, |ui| {
+                        section_title(ui, icon::WINDOWS_LOGO, TEAL(), "Operating system");
+                        kv_grid(ui, "inv_os", &inv.os);
+                    });
+                }
             });
         });
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            ui.columns(2, |c| {
-                card_eq(&mut c[0], "inv2", 0, |ui| {
-                    section_title(ui, icon::CPU, RED(), "Processor");
-                    kv_grid(ui, "inv_cpu", &inv.cpu);
-                });
-                card_eq(&mut c[1], "inv2", 1, |ui| {
-                    section_title(ui, icon::CIRCUITRY, AMBER(), "BIOS and motherboard");
-                    kv_grid(ui, "inv_fw", &inv.firmware);
-                });
+            crate::theme::responsive_columns(ui, 2, 340.0, 2, |ui, k| {
+                if k == 0 {
+                    card_eq(ui, "inv2", 0, |ui| {
+                        section_title(ui, icon::CPU, RED(), "Processor");
+                        kv_grid(ui, "inv_cpu", &inv.cpu);
+                    });
+                } else if k == 1 {
+                    card_eq(ui, "inv2", 1, |ui| {
+                        section_title(ui, icon::CIRCUITRY, AMBER(), "BIOS and motherboard");
+                        kv_grid(ui, "inv_fw", &inv.firmware);
+                    });
+                }
             });
         });
 
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            ui.columns(2, |c| {
-                card_eq(&mut c[0], "inv3", 0, |ui| {
-                    section_title(ui, icon::MEMORY, VIOLET(), "Memory modules");
-                    if inv.memory.is_empty() {
-                        ui.label(muted("Module details are not available."));
-                    }
-                    egui::Grid::new("inv_mem").num_columns(4).spacing([18.0, 10.0]).striped(false).show(ui, |ui| {
-                        for h in ["Slot", "Size", "Speed", "Part"] {
-                            table_head(ui, h, false);
+            crate::theme::responsive_columns(ui, 2, 340.0, 2, |ui, k| {
+                if k == 0 {
+                    card_eq(ui, "inv3", 0, |ui| {
+                        section_title(ui, icon::MEMORY, VIOLET(), "Memory modules");
+                        if inv.memory.is_empty() {
+                            ui.label(muted("Module details are not available."));
                         }
-                        ui.end_row();
-                        for m in &inv.memory {
-                            ui.label(semi(&m.slot));
-                            ui.label(num(fmt_bytes(m.capacity)));
-                            ui.label(num(m.speed_mhz.map_or("—".to_owned(), |s| format!("{s} MT/s"))));
-                            ui.label(muted(format!("{} {}", m.manufacturer, m.part).trim()));
+                        egui::Grid::new("inv_mem").num_columns(4).spacing([18.0, 10.0]).striped(false).show(ui, |ui| {
+                            for h in ["Slot", "Size", "Speed", "Part"] {
+                                table_head(ui, h, false);
+                            }
                             ui.end_row();
+                            for m in &inv.memory {
+                                ui.label(semi(&m.slot));
+                                ui.label(num(fmt_bytes(m.capacity)));
+                                ui.label(num(m.speed_mhz.map_or("—".to_owned(), |s| format!("{s} MT/s"))));
+                                ui.label(muted(format!("{} {}", m.manufacturer, m.part).trim()));
+                                ui.end_row();
+                            }
+                        });
+                    });
+                } else if k == 1 {
+                    card_eq(ui, "inv3", 1, |ui| {
+                        section_title(ui, icon::HARD_DRIVES, AMBER(), "Storage");
+                        if inv.disks.is_empty() {
+                            ui.label(muted("No physical disks reported."));
+                        }
+                        for (i, d) in inv.disks.iter().enumerate() {
+                            if i > 0 {
+                                ui.separator();
+                            }
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(if d.media == "HDD" { icon::HARD_DRIVE } else { icon::LIGHTNING })
+                                        .size(18.0)
+                                        .color(MUTED()),
+                                );
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    ui.label(semi(&d.model));
+                                    ui.label(caption(format!("{:.0} GB · {} · {}", d.size as f64 / 1e9, d.media, d.bus)));
+                                });
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    let (c, ic) = match d.health.as_str() {
+                                        "Healthy" => (GREEN(), icon::CHECK_CIRCLE),
+                                        "Unknown" => (MUTED(), icon::QUESTION),
+                                        "Warning" => (AMBER(), icon::WARNING),
+                                        _ => (RED(), icon::X_CIRCLE),
+                                    };
+                                    pill(ui, Some(ic), &d.health, c);
+                                });
+                            });
                         }
                     });
-                });
-                card_eq(&mut c[1], "inv3", 1, |ui| {
-                    section_title(ui, icon::HARD_DRIVES, AMBER(), "Storage");
-                    if inv.disks.is_empty() {
-                        ui.label(muted("No physical disks reported."));
-                    }
-                    for (i, d) in inv.disks.iter().enumerate() {
-                        if i > 0 {
-                            ui.separator();
-                        }
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(if d.media == "HDD" { icon::HARD_DRIVE } else { icon::LIGHTNING }).size(18.0).color(MUTED()),
-                            );
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 2.0;
-                                ui.label(semi(&d.model));
-                                ui.label(caption(format!("{:.0} GB · {} · {}", d.size as f64 / 1e9, d.media, d.bus)));
-                            });
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                let (c, ic) = match d.health.as_str() {
-                                    "Healthy" => (GREEN(), icon::CHECK_CIRCLE),
-                                    "Unknown" => (MUTED(), icon::QUESTION),
-                                    "Warning" => (AMBER(), icon::WARNING),
-                                    _ => (RED(), icon::X_CIRCLE),
-                                };
-                                pill(ui, Some(ic), &d.health, c);
-                            });
-                        });
-                    }
-                });
+                }
             });
         });
 
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            ui.columns(2, |c| {
-                card_eq(&mut c[0], "inv4", 0, |ui| {
-                    section_title(ui, icon::MONITOR, GREEN(), "Graphics");
-                    for (i, gpu) in inv.gpus.iter().enumerate() {
-                        if i > 0 {
-                            ui.separator();
+            crate::theme::responsive_columns(ui, 2, 340.0, 2, |ui, k| {
+                if k == 0 {
+                    card_eq(ui, "inv4", 0, |ui| {
+                        section_title(ui, icon::MONITOR, GREEN(), "Graphics");
+                        for (i, gpu) in inv.gpus.iter().enumerate() {
+                            if i > 0 {
+                                ui.separator();
+                            }
+                            ui.label(semi(&gpu.name));
+                            let mut bits = vec![format!("Driver {}", gpu.driver)];
+                            if let Some(v) = gpu.vram {
+                                bits.push(format!("{} VRAM", fmt_bytes(v)));
+                            }
+                            if !gpu.resolution.is_empty() {
+                                bits.push(gpu.resolution.clone());
+                            }
+                            ui.label(caption(bits.join(" · ")));
                         }
-                        ui.label(semi(&gpu.name));
-                        let mut bits = vec![format!("Driver {}", gpu.driver)];
-                        if let Some(v) = gpu.vram {
-                            bits.push(format!("{} VRAM", fmt_bytes(v)));
-                        }
-                        if !gpu.resolution.is_empty() {
-                            bits.push(gpu.resolution.clone());
-                        }
-                        ui.label(caption(bits.join(" · ")));
-                    }
-                });
-                card_eq(&mut c[1], "inv4", 1, |ui| {
-                    section_title(ui, icon::NETWORK, ACCENT(), "Network adapters");
-                    for (i, n) in inv.nics.iter().enumerate() {
-                        if i > 0 {
-                            ui.separator();
-                        }
-                        ui.horizontal(|ui| {
-                            ui.label(semi(&n.name));
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                pill(ui, None, if n.dhcp { "DHCP" } else { "Static" }, if n.dhcp { ACCENT() } else { MUTED() });
+                    });
+                } else if k == 1 {
+                    card_eq(ui, "inv4", 1, |ui| {
+                        section_title(ui, icon::NETWORK, ACCENT(), "Network adapters");
+                        for (i, n) in inv.nics.iter().enumerate() {
+                            if i > 0 {
+                                ui.separator();
+                            }
+                            ui.horizontal(|ui| {
+                                ui.label(semi(&n.name));
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    pill(ui, None, if n.dhcp { "DHCP" } else { "Static" }, if n.dhcp { ACCENT() } else { MUTED() });
+                                });
                             });
-                        });
-                        let rows = vec![
-                            ("MAC".to_owned(), n.mac.clone()),
-                            ("IP".to_owned(), n.ips.join(", ")),
-                            ("Gateway".to_owned(), n.gateway.join(", ")),
-                            ("DNS".to_owned(), n.dns.join(", ")),
-                        ];
-                        let rows: Vec<_> = rows.into_iter().filter(|(_, v)| !v.is_empty()).collect();
-                        kv_grid(ui, &format!("nic{i}"), &rows);
-                    }
-                });
+                            let rows = vec![
+                                ("MAC".to_owned(), n.mac.clone()),
+                                ("IP".to_owned(), n.ips.join(", ")),
+                                ("Gateway".to_owned(), n.gateway.join(", ")),
+                                ("DNS".to_owned(), n.dns.join(", ")),
+                            ];
+                            let rows: Vec<_> = rows.into_iter().filter(|(_, v)| !v.is_empty()).collect();
+                            kv_grid(ui, &format!("nic{i}"), &rows);
+                        }
+                    });
+                }
             });
         });
         if let Some(t) = &self.mgmt.inventory.loaded_at {
@@ -586,28 +605,33 @@ impl App {
         let security = p.list.iter().filter(|x| x.description.to_lowercase().contains("security")).count();
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            ui.columns(4, |c| {
-                stat_tile(&mut c[0], state_ic, state_col, "Patch status", state, "Never auto-installed");
-                stat_tile(
-                    &mut c[1],
-                    icon::CALENDAR_CHECK,
-                    ACCENT(),
-                    "Last update installed",
-                    p.last_install.as_deref().unwrap_or("Unknown"),
-                    &age.map_or(String::new(), |d| if d == 0 { "today".to_owned() } else { format!("{d} day(s) ago") }),
-                );
-                stat_tile(
-                    &mut c[2],
-                    icon::STACK,
-                    VIOLET(),
-                    "Installed updates",
-                    &p.list.len().to_string(),
-                    &format!("{security} security updates"),
-                );
-                if p.pending_reboot {
-                    stat_tile(&mut c[3], icon::ARROW_CLOCKWISE, AMBER(), "Restart", "Pending", "Restart to finish installing");
-                } else {
-                    stat_tile(&mut c[3], icon::POWER, GREEN(), "Restart", "Not needed", "No updates waiting for a restart");
+            crate::theme::responsive_columns(ui, 4, 190.0, 4, |ui, k| {
+                if k == 0 {
+                    stat_tile(ui, state_ic, state_col, "Patch status", state, "Never auto-installed");
+                } else if k == 1 {
+                    stat_tile(
+                        ui,
+                        icon::CALENDAR_CHECK,
+                        ACCENT(),
+                        "Last update installed",
+                        p.last_install.as_deref().unwrap_or("Unknown"),
+                        &age.map_or(String::new(), |d| if d == 0 { "today".to_owned() } else { format!("{d} day(s) ago") }),
+                    );
+                } else if k == 2 {
+                    stat_tile(
+                        ui,
+                        icon::STACK,
+                        VIOLET(),
+                        "Installed updates",
+                        &p.list.len().to_string(),
+                        &format!("{security} security updates"),
+                    );
+                    if p.pending_reboot {
+                    } else if k == 3 {
+                        stat_tile(ui, icon::ARROW_CLOCKWISE, AMBER(), "Restart", "Pending", "Restart to finish installing");
+                    } else {
+                        stat_tile(ui, icon::POWER, GREEN(), "Restart", "Not needed", "No updates waiting for a restart");
+                    }
                 }
             });
         });
@@ -1100,18 +1124,22 @@ impl App {
 
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            ui.columns(3, |c| {
-                stat_tile(
-                    &mut c[0],
-                    icon::CALENDAR_DOTS,
-                    ACCENT(),
-                    "Tasks",
-                    &total.to_string(),
-                    &format!("{enabled} enabled · {} disabled", total - enabled),
-                );
-                stat_tile(&mut c[1], icon::USERS, VIOLET(), "Not from Microsoft", &third_party.to_string(), "Added by apps or users");
+            crate::theme::responsive_columns(ui, 3, 250.0, 3, |ui, k| {
                 let (c2, v) = if flagged > 0 { (AMBER(), "Run from Temp / AppData") } else { (GREEN(), "None found") };
-                stat_tile(&mut c[2], icon::WARNING, c2, "Flagged", &flagged.to_string(), v);
+                if k == 0 {
+                    stat_tile(
+                        ui,
+                        icon::CALENDAR_DOTS,
+                        ACCENT(),
+                        "Tasks",
+                        &total.to_string(),
+                        &format!("{enabled} enabled · {} disabled", total - enabled),
+                    );
+                } else if k == 1 {
+                    stat_tile(ui, icon::USERS, VIOLET(), "Not from Microsoft", &third_party.to_string(), "Added by apps or users");
+                } else if k == 2 {
+                    stat_tile(ui, icon::WARNING, c2, "Flagged", &flagged.to_string(), v);
+                }
             });
         });
 
@@ -1290,8 +1318,9 @@ impl App {
         let mut export = false;
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            ui.columns(2, |c| {
-                card_eq(&mut c[0], "rep", 0, |ui| {
+            crate::theme::responsive_columns(ui, 2, 340.0, 2, |ui, k| {
+    if k == 0 {
+                card_eq(ui, "rep", 0, |ui| {
                     ui.horizontal(|ui| {
                         theme::icon_badge(ui, icon::FILE_HTML, ACCENT(), 40.0);
                         ui.vertical(|ui| {
@@ -1327,7 +1356,8 @@ impl App {
                         }
                     });
                 });
-                card_eq(&mut c[1], "rep", 1, |ui| {
+    } else if k == 1 {
+                card_eq(ui, "rep", 1, |ui| {
                     ui.horizontal(|ui| {
                         theme::icon_badge(ui, icon::FOLDER_OPEN, TEAL(), 40.0);
                         ui.vertical(|ui| {
@@ -1367,33 +1397,40 @@ impl App {
                     ui.add_space(4.0);
                     ui.label(caption("Reports are written locally and never uploaded. Values are escaped, and CSV cells that start with = + - @ are prefixed so spreadsheets do not run them."));
                 });
-            });
+
+    }
+});
         });
         // A preview of the headline numbers that go into the report.
         ui.label(theme::h2("Report preview"));
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            ui.columns(4, |c| {
+            crate::theme::responsive_columns(ui, 4, 190.0, 4, |ui, k| {
                 let host = self.mgmt.inventory.ok().and_then(|i| Inventory::get(&i.system, "Computer name").map(str::to_owned));
-                stat_tile(
-                    &mut c[0],
-                    icon::DESKTOP_TOWER,
-                    ACCENT(),
-                    "Computer",
-                    host.as_deref().unwrap_or("—"),
-                    &self.mgmt.inventory.ok().map_or(String::new(), |i| fmt_bytes(i.mem_total) + " RAM"),
-                );
                 let (score, grade_txt, col) = match self.scan.score() {
                     Some(s) => (s.to_string(), crate::security::grade(s).to_owned(), crate::pages::score_color(s)),
                     None => ("…".to_owned(), "scanning".to_owned(), MUTED()),
                 };
-                stat_tile(&mut c[1], icon::SHIELD_CHECK, col, "Security score", &score, &grade_txt);
                 let sw = self.mgmt.software.ok().map_or("—".to_owned(), |s| s.len().to_string());
-                stat_tile(&mut c[2], icon::PACKAGE, TEAL(), "Programs", &sw, "installed");
                 let (n, last) = self.mgmt.patches.ok().map_or(("—".to_owned(), String::new()), |p| {
                     (p.list.len().to_string(), p.last_install.clone().map_or(String::new(), |d| format!("newest {d}")))
                 });
-                stat_tile(&mut c[3], icon::BANDAIDS, VIOLET(), "Updates", &n, &last);
+                if k == 0 {
+                    stat_tile(
+                        ui,
+                        icon::DESKTOP_TOWER,
+                        ACCENT(),
+                        "Computer",
+                        host.as_deref().unwrap_or("—"),
+                        &self.mgmt.inventory.ok().map_or(String::new(), |i| fmt_bytes(i.mem_total) + " RAM"),
+                    );
+                } else if k == 1 {
+                    stat_tile(ui, icon::SHIELD_CHECK, col, "Security score", &score, &grade_txt);
+                } else if k == 2 {
+                    stat_tile(ui, icon::PACKAGE, TEAL(), "Programs", &sw, "installed");
+                } else if k == 3 {
+                    stat_tile(ui, icon::BANDAIDS, VIOLET(), "Updates", &n, &last);
+                }
             });
         });
         if export {
