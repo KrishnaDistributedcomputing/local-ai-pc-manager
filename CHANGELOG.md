@@ -3,6 +3,38 @@
 All notable changes, newest first. The project is called **Procwell** since v0.11.0 (formerly **Process Manager**, then **Local AI PC Manager** and, before that, **Windows Toolbox**). Entries below keep the names that were current at the time. Until v0.11.0 the program file was `windows-toolbox.exe`; the data folders are still named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
 GitHub releases page.
 
+## v0.14.0 — More Sysinternals-style tools and new graphics
+
+- **Visualize** (Monitor): a live bubble map of running programs. Bubble size is memory use and colour is CPU use. Hover a bubble for its name, PID, memory and CPU; click it to open that process on the Processes page. Below it, a heatmap with one tile per logical CPU core.
+- **Memory** (Monitor), like the summary views of RAMMap: physical memory split into in use, cached and free, the commit charge and limit, kernel paged and nonpaged memory, and a table of memory per process (working set, private bytes, peak working set). A treemap shows the breakdown; click *In use* or *Available* to look inside, and click a process tile to open it. Processes that Windows only shows to administrators are counted as "not readable without admin".
+- **Disk usage** (Manage), like DU: choose a folder or drive and see the sizes of its sub-folders and files as a treemap and a list. Click a folder to open it; Back and Top go up. Links and junctions are not followed, folders that cannot be read are counted, and the scan can be stopped. Read-only: nothing is deleted or moved.
+- **Find file or window** (Manage): type or pick a file to see which programs have it open, using the Windows Restart Manager (nothing is closed). **Find window's process**, like the Process Explorer target, waits for your next click on any window and shows that window's title, class and owning process; Esc cancels.
+- **Trust check** (Security), like the signature checks of Sigcheck and Autoruns: running programs and startup entries whose file is unsigned or whose signature does not verify, with hints for files in Temp, Downloads, AppData, ProgramData or the Public folder.
+- **VirusTotal hash lookup** (optional, on Trust check and in the process details): off by default. Save your own VirusTotal API key (kept in Windows Credential Manager) and turn it on. A lookup happens only when you press **Check on VirusTotal** for one file and sends only that file's SHA-256 hash, never the file or its path. AI assistants cannot use it. The process details also show the SHA-256 of the program file.
+- **Process details**: live charts of the process's CPU, memory and disk I/O for the last 2 minutes, plus working set, private bytes and peak working set.
+- **System Monitor**: a per-core heatmap above the per-core bars.
+- **Animations**: the Dashboard progress bars, the core heatmap, the bubble map and treemap drill-in move smoothly to new values and only redraw while something is moving.
+- **MCP**: new read-only tools `memory_breakdown`, `disk_usage`, `who_uses_file` and `trust_check` (24 read tools in total). No new action tools; no MCP tool contacts VirusTotal.
+- **Snapshots**: a new `memory_breakdown` object (physical memory, cached, commit charge and limit, kernel memory). The schema version stays 2 because the field is added, not changed.
+- **Fixes**: the built-in SHA-256 used for VirusTotal lookups looped forever when the input arrived in pieces (it is only used in this unreleased version) and its test had a mistyped expected value for "abc". The SHA-256 in the process details is now calculated on a worker thread.
+- Everything works as a standard user, without administrator rights or a driver, for Microsoft Store packaging. Light stays the default.
+
+## v0.14.0 — More Sysinternals-style tools and new graphics
+
+- **Visualize** (Monitor): a live bubble map of running programs. Bubble size is memory use and colour is CPU use. Hover a bubble for its name, PID, memory and CPU; click it to open that process on the Processes page. Below it, a heatmap with one tile per logical CPU core.
+- **Memory** (Monitor), like the summary views of RAMMap: physical memory split into in use, cached and free, the commit charge and limit, kernel paged and nonpaged memory, and a table of memory per process (working set, private bytes, peak working set). A treemap shows the breakdown; click *In use* or *Available* to look inside, and click a process tile to open it. Processes that Windows only shows to administrators are counted as "not readable without admin".
+- **Disk usage** (Manage), like DU: choose a folder or drive and see the sizes of its sub-folders and files as a treemap and a list. Click a folder to open it; Back and Top go up. Links and junctions are not followed, folders that cannot be read are counted, and the scan can be stopped. Read-only: nothing is deleted or moved.
+- **Find file or window** (Manage): type or pick a file to see which programs have it open, using the Windows Restart Manager (nothing is closed). **Find window's process**, like the Process Explorer target, waits for your next click on any window and shows that window's title, class and owning process; Esc cancels.
+- **Trust check** (Security), like the signature checks of Sigcheck and Autoruns: running programs and startup entries whose file is unsigned or whose signature does not verify, with hints for files in Temp, Downloads, AppData, ProgramData or the Public folder.
+- **VirusTotal hash lookup** (optional, on Trust check and in the process details): off by default. Save your own VirusTotal API key (kept in Windows Credential Manager) and turn it on. A lookup happens only when you press **Check on VirusTotal** for one file and sends only that file's SHA-256 hash, never the file or its path. AI assistants cannot use it. The process details also show the SHA-256 of the program file.
+- **Process details**: live charts of the process's CPU, memory and disk I/O for the last 2 minutes, plus working set, private bytes and peak working set.
+- **System Monitor**: a per-core heatmap above the per-core bars.
+- **Animations**: the Dashboard progress bars, the core heatmap, the bubble map and treemap drill-in move smoothly to new values and only redraw while something is moving.
+- **MCP**: new read-only tools `memory_breakdown`, `disk_usage`, `who_uses_file` and `trust_check` (24 read tools in total). No new action tools; no MCP tool contacts VirusTotal.
+- **Snapshots**: a new `memory_breakdown` object (physical memory, cached, commit charge and limit, kernel memory). The schema version stays 2 because the field is added, not changed.
+- **Fixes**: the built-in SHA-256 used for VirusTotal lookups looped forever when the input arrived in pieces (it is only used in this unreleased version) and its test had a mistyped expected value for "abc". The SHA-256 in the process details is now calculated on a worker thread.
+- Everything works as a standard user, without administrator rights or a driver, for Microsoft Store packaging. Light stays the default.
+
 ## v0.13.0 — Modern, easier-to-use design
 
 - **Look.** A Windows 11 style refresh: a neutral light background, white cards with a hairline border and a soft shadow, slightly smaller corner radius on controls, and one accent blue (#005FB8, the Windows 11 accent). Text is a little larger (body 14.5, headings 26). Light stays the default; Dark and System are unchanged options, and the dark theme keeps its palette.

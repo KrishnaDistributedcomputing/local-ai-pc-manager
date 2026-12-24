@@ -68,6 +68,13 @@ mod manage_win;
 mod mcp;
 mod netconn;
 // The demo data is also used by the MCP tests, so they see the same made-up PC on Windows.
+mod diskuse;
+mod filelock;
+#[cfg(windows)]
+mod filelock_win;
+mod meminfo;
+#[cfg(windows)]
+mod meminfo_win;
 #[cfg(any(not(windows), test))]
 mod netconn_demo;
 #[cfg(windows)]
@@ -96,10 +103,19 @@ mod silent_win;
 mod snapshot;
 mod snapshot_cli;
 mod startup;
+mod sysx_page;
 mod theme;
+mod trust;
 mod usage;
 mod usage_ui;
+mod viz;
+mod viz_ui;
+mod vt;
 mod watchdog;
+mod winfind;
+#[cfg(windows)]
+mod winfind_win;
+
 mod winget;
 #[cfg(windows)]
 mod winreg;
@@ -150,6 +166,11 @@ pub enum Tab {
     LocalAi,
     Guide,
     Feedback,
+    Visualize,
+    Memory,
+    DiskUsage,
+    Find,
+    Trust,
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -211,6 +232,7 @@ pub struct App {
     usage_range: usage::Range,
     battery: std::sync::Arc<battery_sys::Battery>,
     battery_ui: battery_page::BatteryUi,
+    sysx: sysx_page::SysxUi,
     #[cfg(not(windows))]
     shot: Option<shot::State>,
 }
@@ -279,6 +301,7 @@ impl App {
             usage_range: usage::Range::LastHour,
             battery: battery_sys::Battery::spawn(ctx.clone()),
             battery_ui: battery_page::BatteryUi::default(),
+            sysx: sysx_page::SysxUi::default(),
             #[cfg(not(windows))]
             shot: shot::State::from_env(),
         };
@@ -291,6 +314,7 @@ impl App {
     /// Called when a new snapshot arrives from the sampler thread.
     fn on_sample(&mut self, s: Stats) {
         self.sampler = s;
+        self.sysx_sample();
         if let Some(p) = self.selected.as_ref().map(|s| s.pid) {
             if !self.sampler.exists(p) {
                 self.selected = None;
@@ -436,6 +460,8 @@ impl App {
                             (Tab::System, icon::CHART_LINE_UP, "System Monitor", (alerts > 0).then(|| (alerts.to_string(), AMBER()))),
                             (Tab::Battery, battery_page::icon_for(battery_pct, battery_charging), "Battery", battery_badge),
                             (Tab::Network, icon::NETWORK, "Network", None),
+                            (Tab::Visualize, icon::CHART_BAR, "Visualize", None),
+                            (Tab::Memory, icon::MEMORY, "Memory", None),
                         ],
                     ),
                     (
@@ -454,11 +480,17 @@ impl App {
                                 (flagged_tasks > 0).then(|| (flagged_tasks.to_string(), AMBER())),
                             ),
                             (Tab::Autoruns, icon::PLAY_CIRCLE, "Startup entries", None),
+                            (Tab::DiskUsage, icon::HARD_DRIVES, "Disk usage", None),
+                            (Tab::Find, icon::MAGNIFYING_GLASS, "Find file or window", None),
                         ],
                     ),
                     (
                         "SECURITY",
-                        vec![(Tab::Security, icon::SHIELD_CHECK, "Security", sec_badge), (Tab::Reports, icon::FILE_TEXT, "Reports", None)],
+                        vec![
+                            (Tab::Security, icon::SHIELD_CHECK, "Security", sec_badge),
+                            (Tab::Trust, icon::SEAL_CHECK, "Trust check", None),
+                            (Tab::Reports, icon::FILE_TEXT, "Reports", None),
+                        ],
                     ),
                     (
                         "AI",
@@ -689,6 +721,11 @@ impl eframe::App for App {
                     Tab::System => self.system_ui(ui),
                     Tab::Battery => self.battery_ui(ui),
                     Tab::Network => self.network_ui(ui),
+                    Tab::Visualize => self.visualize_ui(ui),
+                    Tab::Memory => self.memory_ui(ui),
+                    Tab::DiskUsage => self.disk_ui(ui),
+                    Tab::Find => self.find_ui(ui),
+                    Tab::Trust => self.trust_ui(ui),
                     Tab::Autoruns => self.autoruns_ui(ui),
                     Tab::Security => self.security_ui(ui, ctx),
                     Tab::Inventory => self.inventory_ui(ui, ctx),
@@ -708,6 +745,7 @@ impl eframe::App for App {
         });
         self.confirm_dialog(ctx);
         self.pending_dialog(ctx);
+        self.vt_delete_dialog(ctx);
         self.mgmt_confirm_dialog(ctx);
         self.agents_confirm_dialog(ctx);
         self.first_launch_tip(ctx);

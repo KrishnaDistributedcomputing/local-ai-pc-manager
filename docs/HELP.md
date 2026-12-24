@@ -61,6 +61,8 @@ If a browser or antivirus held the file back, right-click the file, choose **Pro
 | **Processes** | Every running program, sorted by CPU, memory or disk activity, with a **Signature** column (signed, signed by a Windows catalog, unsigned, invalid). Switch to **Tree** to see which program started which. Select a program to see its details: image path, start time, threads, handles, integrity level and loaded DLLs. **Find DLL** lists the programs that have a given DLL or file loaded. **Suspend**, **Resume** and **End process tree** each ask you to confirm first. Fields that Windows only shows to administrators say *access denied (needs admin)*. Select one to lower its priority (so it slows down less important work), end it, or press **Explain this** to ask the AI chat what it is. **Export snapshot** saves the whole list as files (see [section 5](#5-headless-snapshots-for-scripts-and-ai-agents)). |
 | **Network** | TCP and UDP connections and listening ports, with the local and remote address and port, the state and the program that owns each one. Filter by TCP, UDP or listening, or search by program, address or port. |
 | **System Monitor** | The last 60 seconds of CPU (also per core), memory, disks and network as charts, with alerts for heavy use. |
+| **Visualize** | A live bubble map of running programs: bigger bubbles use more memory, and the colour goes from blue (idle) to red (busy). Hover a bubble for details and click it to open the program. Below it, a heatmap with one tile per CPU core. |
+| **Memory** | Where your memory goes: in use, cached and free, the commit charge, kernel memory and memory per program, with a treemap you can click into. |
 | **Battery** | Charge, charging or draining speed in watts, time left, how worn the battery is (compared with when it was new) and charge cycles, plus a 24-hour and 7-day chart. |
 
 ![Processes](screenshots/processes.png)
@@ -77,11 +79,14 @@ If a browser or antivirus held the file back, right-click the file, choose **Pro
 | **Event Logs** | Recent critical, error and warning events from the System and Application logs, and failed sign-ins from the Security log (last 24 hours or 7 days). |
 | **Scheduled Tasks** | Every Task Scheduler job with status, next run and what it runs. Jobs that start from Temp, AppData or Downloads are flagged. You can enable or disable one after you confirm. |
 | **Startup entries** | Read-only list of what starts automatically: Run and RunOnce entries, Startup folders, scheduled tasks that run at logon or boot, and services that start automatically, each with its program and signature status. Unsigned entries are highlighted. Scheduled tasks are read from the task files when Windows allows it, otherwise with schtasks.exe, which works without administrator rights. |
+| **Disk usage** | Choose a folder or drive and press **Scan** to see which sub-folders and files use the space, as a treemap and a list. Click a folder to open it; **Back** goes up. Nothing is deleted or moved. |
+| **Find file or window** | If Windows says a file is in use, choose the file and press **Find** to see which programs have it open. Or press **Find window's process** and click any window to see which program owns it (Esc cancels). |
 
 ### Security
 
 | Page | What it is for |
 | --- | --- |
+| **Trust check** | Running programs and startup entries that are unsigned or have a signature that does not verify, with a hint when they live in Temp, Downloads or AppData. Unsigned does not mean harmful. Optionally, check a file's SHA-256 hash on VirusTotal (see below). |
 | **Security** | Eleven read-only checks (Defender, firewall, UAC, updates, BitLocker, Remote Desktop, SMBv1, guest account, startup programs, suspicious processes, listening ports) and a score out of 100. Each warning says what it means and how to fix it. |
 | **Reports** | A health report as a web page plus a spreadsheet (CSV), saved in *Documents\Windows Toolbox Reports* and opened for you. Nothing is uploaded. |
 
@@ -211,6 +216,7 @@ Try asking: *"Why is my PC slow?"*, *"How is my battery?"*, *"What starts with W
 - **What redaction cannot do.** It matches your own user and PC name and common patterns. A program called after a project, customer or person's name, or a file path that holds a secret of another kind, is shown as it is. Look at a snapshot before sharing it outside your PC.
 - **Actions always ask.** Ending a process, changing a service, removing an app and the optional AI actions show the exact thing they will do and wait for your confirmation. Windows and security programs are refused. Nothing runs with extra rights and no shell command typed by an AI is ever run.
 - **Logs.** Actions requested through MCP, and refusals, are written to `%AppData%\Windows Toolbox\mcp-actions.log` (the VS Code command *Procwell: Open MCP Action Log* opens it). The duplicate-apps tool keeps an audit log (see section 8).
+- **VirusTotal (optional).** VirusTotal lookups are off until you save your own VirusTotal API key on the Trust check page and turn them on. The key is kept in Windows Credential Manager. A lookup happens only when you press **Check on VirusTotal** for one file, and it sends only the SHA-256 fingerprint of that file, never the file or its path. VirusTotal shows fingerprints to its users. **Turn off and delete key** removes the key after you confirm. AI assistants cannot use VirusTotal through Procwell.
 - **Signature.** Unless you use an official signed release, the program is signed with a self-signed certificate. Check the SHA-256 on the release page.
 
 More detail: [SECURITY.md](../SECURITY.md) and [SECURITY_REVIEW.md](SECURITY_REVIEW.md).

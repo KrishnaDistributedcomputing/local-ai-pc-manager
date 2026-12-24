@@ -47,9 +47,9 @@ The result should be `aab482bae7a8413f4aefe2387f8016e03a193e127a2e273d100768c910
 
 | Area | Pages |
 | --- | --- |
-| **Monitor** | Dashboard, Processes (priority, end, tree, details, signatures, find DLL, suspend/resume, end tree), **Network** (TCP/UDP endpoints per process), System Monitor (live charts), **Battery** (charge, health, wear, cycles, rate, time left, 24 h / 7 day chart) |
-| **Manage this PC** | Inventory, Software, **Duplicate apps** (safe removal), Patches, Services, Event Logs, Scheduled Tasks, **Startup entries** (read-only, with signatures) |
-| **Security** | Read-only security score (Defender, firewall, updates, start-up items), Reports you can keep or print |
+| **Monitor** | Dashboard, Processes (priority, end, tree, details, signatures, find DLL, suspend/resume, end tree, live per-process charts), **Network** (TCP/UDP endpoints per process), System Monitor (live charts and per-core heatmap), **Visualize** (process bubble map and CPU core heatmap), **Memory** (breakdown and treemap), **Battery** (charge, health, wear, cycles, rate, time left, 24 h / 7 day chart) |
+| **Manage this PC** | Inventory, Software, **Duplicate apps** (safe removal), Patches, Services, Event Logs, Scheduled Tasks, **Startup entries** (read-only, with signatures), **Disk usage** (folder sizes as a treemap), **Find file or window** (who has a file open, which program owns a window) |
+| **Security** | Read-only security score (Defender, firewall, updates, start-up items), **Trust check** (unsigned or invalid signatures, optional VirusTotal hash lookup), Reports you can keep or print |
 | **Automate (AI)** | **Agents** (scheduled checks with a model's summary, actions wait for your approval), **Chat with your PC**, **Know my PC** (private index of folders you choose), **AI providers**, **How local AI works**, **Self-healing** |
 | **Tools** | Launch (browsers and Microsoft Office with safe mode and recent files), Guide |
 
@@ -219,7 +219,7 @@ flowchart TD
 
 ## Use with AI assistants
 
-Procwell is also an **MCP server** (`procwell.exe --mcp`), so an AI assistant can look at your PC with real, redacted data: *why is it slow, how is the battery, what starts with Windows, what is running right now*. It is **read-only by default**. It has 20 read tools, including `snapshot_processes` (v0.11.0), which returns every running process as JSON or a Markdown report, and, new in v0.12.0, `process_modules`, `find_dll`, `process_signatures`, `network_endpoints` and `startup_entries`. See [docs/MCP.md](docs/MCP.md) for the full list.
+Procwell is also an **MCP server** (`procwell.exe --mcp`), so an AI assistant can look at your PC with real, redacted data: *why is it slow, how is the battery, what starts with Windows, what is running right now*. It is **read-only by default**. It has 24 read tools, including `snapshot_processes` (v0.11.0), which returns every running process as JSON or a Markdown report, and, new in v0.12.0, `process_modules`, `find_dll`, `process_signatures`, `network_endpoints` and `startup_entries`, plus, new in v0.14.0, `memory_breakdown`, `disk_usage`, `who_uses_file` and `trust_check`. See [docs/MCP.md](docs/MCP.md) for the full list.
 
 In the steps below, replace `C:\Tools\procwell.exe` with the place where you saved the program (use the full path; in JSON files double every backslash). New to Procwell? Start with the [Help Guide](docs/HELP.md).
 

@@ -32,6 +32,34 @@ const HIGH_MEMORY_MB: u64 = 2048;
 const HIGH_MEMORY_PERCENT_OF_RAM: f64 = 10.0;
 
 #[derive(Clone, Debug, Serialize)]
+pub struct MemoryBreakdown {
+    pub physical_total_mb: f64,
+    pub physical_in_use_mb: f64,
+    pub physical_available_mb: f64,
+    pub cached_mb: f64,
+    pub commit_total_mb: f64,
+    pub commit_limit_mb: f64,
+    pub kernel_paged_mb: f64,
+    pub kernel_nonpaged_mb: f64,
+}
+
+impl From<&crate::meminfo::SystemMemory> for MemoryBreakdown {
+    fn from(s: &crate::meminfo::SystemMemory) -> Self {
+        let mb = |b: u64| (b as f64 / 1_048_576.0 * 10.0).round() / 10.0;
+        Self {
+            physical_total_mb: mb(s.physical_total),
+            physical_in_use_mb: mb(s.in_use()),
+            physical_available_mb: mb(s.physical_available),
+            cached_mb: mb(s.cached),
+            commit_total_mb: mb(s.commit_total),
+            commit_limit_mb: mb(s.commit_limit),
+            kernel_paged_mb: mb(s.kernel_paged),
+            kernel_nonpaged_mb: mb(s.kernel_nonpaged),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct Snapshot {
     pub schema_version: u32,
     pub generator: String,
@@ -48,6 +76,8 @@ pub struct Snapshot {
     pub network_note: Option<String>,
     /// What starts automatically (schema version 2).
     pub startup_entries: Vec<StartupEntry>,
+    /// Physical memory and commit charge (v0.14.0). Missing when Windows did not report it.
+    pub memory_breakdown: Option<MemoryBreakdown>,
     pub notes: Vec<String>,
 }
 
@@ -305,6 +335,7 @@ pub fn build(h: &dyn Host, red: &Redactor, top_n: usize) -> Snapshot {
         network_endpoints,
         network_note,
         startup_entries,
+        memory_breakdown: crate::meminfo::breakdown().ok().map(|b| MemoryBreakdown::from(&b.system)),
         notes: vec![
             "Command lines, environment variables and open files are not collected; startup entries list program paths without arguments.".to_owned(),
             "signature.status: signed (embedded signature, with signer), signed_catalog (signed through a Windows catalog), unsigned, invalid, or unavailable (file missing or not readable).".to_owned(),

@@ -1,6 +1,6 @@
 [package]
 name = "procwell"
-version = "0.13.0"
+version = "0.14.0"
 edition = "2021"
 description = "Procwell (formerly Process Manager, Local AI PC Manager and Windows Toolbox): a Windows PC manager with local-LLM agents and a 'Know my PC' index. Process manager, security checks, inventory, services, scheduled tasks and reports."
 license = "MIT"
@@ -64,6 +64,7 @@ features = [
     "Win32_System_Com",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
+    "Win32_System_RestartManager",
     "Win32_System_Threading",
     "Win32_System_JobObjects",
     "Win32_System_Power",

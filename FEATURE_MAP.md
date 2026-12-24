@@ -1,7 +1,53 @@
 # Procwell feature map
 
 Authoritative inventory of user-facing features (engineering rules, section 8). Update it whenever a feature is
-added, removed or materially changed. Current version: 0.12.0.
+added, removed or materially changed. Current version: 0.14.0.
+
+## Changes in 0.14.0
+
+All new pages are read-only and work as a standard user (no admin, no driver).
+
+### Visualize (process bubble map and CPU core heatmap)
+- Purpose: see at a glance which programs use memory and CPU.
+- Entry point: Sidebar > Monitor > Visualize.
+- Expected behavior: one bubble per process for the top 20, 40 or 80 by memory; area grows with memory; colour from blue (idle) through amber to red (busy). Hover shows a tooltip; click opens the process on Processes. Below, one tile per logical core coloured by load, with the percentage.
+- State: bubble positions and sizes ease towards new values between samples.
+- Errors: "Waiting for process data…" before the first sample.
+- Acceptance: bubbles do not overlap; tooltips and clicks work; Light and Dark both readable.
+- Verification: viz.rs unit tests (packing, treemap); screenshots on Windows.
+
+### Memory (breakdown and treemap)
+- Entry point: Sidebar > Monitor > Memory.
+- Expected behavior: stat cards for physical memory, available (cached and free), commit charge and kernel memory; a treemap (physical = in use + available; available = cached + free; in use = top processes by working set + other processes + kernel/shared); a table per process.
+- Dependencies: GetPerformanceInfo, GlobalMemoryStatusEx, GetProcessMemoryInfo.
+- Errors: processes that cannot be opened are counted as not readable without admin.
+- Verification: runtime check on Windows; MCP memory_breakdown.
+
+### Disk usage
+- Entry point: Sidebar > Manage > Disk usage. Type a path, Browse, or pick a drive, then Scan.
+- Expected behavior: treemap and list of children by size; click a folder to drill in; Back/Top; progress with Stop scan.
+- Rules: only plain local folders; links and junctions are never entered; at most 3,000,000 entries; at most 60 children per folder (rest as "Other"); 12 levels kept.
+- Errors: missing or non-folder path, link as root.
+- Verification: diskuse.rs tests.
+
+### Find file or window
+- Entry point: Sidebar > Manage > Find file or window.
+- Expected behavior: Restart Manager lists programs using a file; the window picker waits for the next click (the starting click is ignored), ignores clicks on Procwell, Esc cancels.
+- Limits: without admin, programs of other users or some services may not be listed for a file.
+- Verification: winfind.rs tests; runtime check on Windows.
+
+### Trust check and VirusTotal
+- Entry point: Sidebar > Security > Trust check.
+- Expected behavior: running programs and startup entries with unsigned or invalid signatures, sorted by concern, with location hints.
+- VirusTotal: opt-in; key in Credential Manager (Procwell/virustotal-api-key); sends only the SHA-256 on button press; privacy note shown; turning off deletes the key after confirmation (danger styling).
+- Verification: vt.rs and trust.rs tests.
+
+### Live per-process graphs
+- Entry point: select a process on Processes; the details panel shows CPU, memory and disk I/O for the last 2 minutes, memory counters and the file SHA-256.
+
+### MCP tools in 0.14.0
+- Read-only: memory_breakdown, disk_usage, who_uses_file, trust_check (24 read tools). Action tools unchanged and only with --allow-actions.
+- Snapshot: `memory_breakdown` object, listed in the schema's required fields (may be null).
 
 ## Changes in 0.12.0
 

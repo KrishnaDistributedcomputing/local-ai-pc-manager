@@ -14,6 +14,7 @@ mod content;
 pub mod host;
 mod inspect_tools;
 mod io;
+mod sysx_tools;
 mod tools;
 
 #[cfg(test)]

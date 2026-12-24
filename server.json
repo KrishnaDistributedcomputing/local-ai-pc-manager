@@ -8,13 +8,13 @@
     "source": "github"
   },
   "websiteUrl": "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.13.0/procwell-0.13.0.mcpb",
-      "version": "0.13.0",
-      "fileSha256": "05a6c3ae5487dc748653e3baf521f284c7b687c66a4a05b964ccc12e4fe11000",
+      "identifier": "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.14.0/procwell-0.14.0.mcpb",
+      "version": "0.14.0",
+      "fileSha256": "9715896646d791756b3d29351670a6b514b2e4964bec84cc9e8576c78ddab944",
       "transport": {
         "type": "stdio"
       }

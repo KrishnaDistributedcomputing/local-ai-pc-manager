@@ -57,6 +57,17 @@ const STEPS: &[(Tab, &str)] = &[
     (Tab::Feedback, "feedback-rating"),
     (Tab::Dashboard, "how-it-works"),
     (Tab::Guide, "guide"),
+    // v0.14.0
+    (Tab::Visualize, "visualize"),
+    (Tab::Memory, "memory"),
+    (Tab::Memory, "memory-in-use"),
+    (Tab::DiskUsage, "disk-usage"),
+    (Tab::Find, "find-file-window"),
+    (Tab::Trust, "trust-check"),
+    (Tab::Processes, "process-live-graphs"),
+    (Tab::System, "system-monitor-heatmap"),
+    (Tab::Visualize, "visualize-dark"),
+    (Tab::DiskUsage, "disk-usage-dark"),
 ];
 const WARMUP: Duration = Duration::from_secs(14);
 const SETTLE: Duration = Duration::from_millis(2200);
@@ -78,11 +89,18 @@ impl State {
     }
 }
 
+fn theme_dark(app: &mut App, ctx: &egui::Context) {
+    let _ = app;
+    crate::theme::set_preference(ctx, crate::theme::ThemePref::Dark);
+    crate::theme::apply_theme(ctx);
+}
+
 impl App {
     pub(crate) fn drive_shots(&mut self, ctx: &egui::Context) {
         let Some(mut st) = self.shot.take() else { return };
         if st.step == 0 && !st.requested && st.started.elapsed() < Duration::from_millis(400) {
-            if let Some(h) = std::env::var("TOOLBOX_SHOT_HEIGHT").ok().and_then(|v| v.parse::<f32>().ok()) {
+            let tall = (st.step < STEPS.len() && STEPS[st.step].1 == "process-live-graphs").then_some(1700.0);
+            if let Some(h) = tall.or_else(|| std::env::var("TOOLBOX_SHOT_HEIGHT").ok().and_then(|v| v.parse::<f32>().ok())) {
                 ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(1280.0, h)));
             }
         }
@@ -100,12 +118,40 @@ impl App {
                 }
             }
             let (tab, name) = STEPS[st.step];
+            if name == "process-live-graphs" {
+                ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(1500.0, 1750.0)));
+            }
             let at = *st.step_at.get_or_insert_with(|| {
                 self.tab = tab;
                 if name != "software-uninstall" {
                     self.mgmt.confirm = None;
                 }
                 match tab {
+                    Tab::Visualize | Tab::DiskUsage if name.ends_with("-dark") => {
+                        theme_dark(self, ctx);
+                    }
+                    Tab::Find => {
+                        self.sysx.file_text = r"C:\Users\demo\Documents\report.docx".to_owned();
+                        self.sysx.file_done_for = Some(self.sysx.file_text.clone());
+                        self.sysx.file_job.data = Some(Ok(crate::filelock::who_uses("demo").unwrap_or_default()));
+                        self.sysx.picked = Some((
+                            crate::winfind::Hit {
+                                pid: 9880,
+                                title: "main.rs - Visual Studio Code".into(),
+                                class: "Chrome_WidgetWin_1".into(),
+                                own: false,
+                            },
+                            "Code.exe".to_owned(),
+                        ));
+                    }
+                    Tab::Memory if name == "memory-in-use" => self.sysx.mem_path = vec![1],
+                    Tab::Memory => self.sysx.mem_path.clear(),
+                    Tab::DiskUsage => {
+                        if self.sysx.disk.data.is_none() {
+                            self.sysx.disk_path_text = r"C:\Users\demo".to_owned();
+                            self.sysx.disk.data = Some(Ok(crate::diskuse::demo(r"C:\Users\demo")));
+                        }
+                    }
                     Tab::Processes => {
                         self.select_process(14212);
                         self.insp.tree = name == "processes-tree";

@@ -104,7 +104,8 @@ names = [t["name"] for t in r["result"]["tools"]]
 say("-> tools/list: " + ", ".join(names))
 check(all(t["annotations"]["readOnlyHint"] for t in r["result"]["tools"]), "every listed tool is read-only")
 check(not any(n in names for n in ["end_process", "open_settings_page", "suspend_process", "resume_process", "end_process_tree"]), "action tools are hidden without --allow-actions")
-check(len(names) == 20, "20 read tools listed")
+check(len(names) == 24, "24 read tools listed")
+check(all(n in names for n in ["memory_breakdown", "disk_usage", "who_uses_file", "trust_check"]), "v0.14.0 read tools are listed")
 check(all(n in names for n in ["process_modules", "find_dll", "process_signatures", "network_endpoints", "startup_entries"]), "v0.12.0 read tools are listed")
 check("snapshot_processes" in names, "snapshot_processes is listed without --allow-actions")
 for name, args in [

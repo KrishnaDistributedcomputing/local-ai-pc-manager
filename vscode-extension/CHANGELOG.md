@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.0
+
+- Works with Procwell 0.14.0. The MCP server it registers has the new read-only tools `memory_breakdown`, `disk_usage`, `who_uses_file` and `trust_check`, and snapshots include a `memory_breakdown`.
+
+
 ## 0.13.0
 
 - Works with Procwell 0.13.0 (visual redesign of the app; the MCP tools are unchanged).

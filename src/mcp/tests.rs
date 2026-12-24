@@ -264,11 +264,11 @@ fn protocol_edge_cases() {
 #[test]
 fn tool_list_is_read_only_unless_actions_are_on() {
     let ro = tools::list(false);
-    assert_eq!(ro.len(), 20);
+    assert_eq!(ro.len(), 24);
     assert!(ro.iter().all(|t| t["annotations"]["readOnlyHint"] == true));
     assert!(!tools::exists("end_process", false) && tools::exists("end_process", true));
     let all = tools::list(true);
-    assert_eq!(all.len(), 25);
+    assert_eq!(all.len(), 29);
     let end = all.iter().find(|t| t["name"] == "end_process").unwrap();
     assert_eq!(end["annotations"]["destructiveHint"], true);
     assert_eq!(end["annotations"]["readOnlyHint"], false);

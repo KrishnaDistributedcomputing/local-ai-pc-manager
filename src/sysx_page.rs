@@ -1,0 +1,1173 @@
+//! Pages for the v0.14.0 features: Visualize (process bubble map and CPU core heatmap),
+//! Memory (breakdown and treemap), Disk usage (folder sizes and treemap), Find file / window,
+//! and Trust check (unsigned or invalid signatures, optional VirusTotal hash lookup).
+//! Everything is read-only except the VirusTotal settings.
+
+#![forbid(unsafe_code)]
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+use eframe::egui::{self, Align, Layout, RichText, Ui};
+use egui_extras::{Column, TableBuilder};
+
+use crate::diskuse::{self, Node, Progress, ScanResult};
+use crate::filelock::{self, User};
+use crate::icons as icon;
+use crate::inspect::Sig;
+use crate::manage::Job;
+use crate::meminfo::{self, Breakdown};
+use crate::procs::fmt_bytes;
+use crate::theme::{caption, card, kv_grid, muted, num, page_title, pill, semi, ACCENT, AMBER, GREEN, MUTED, RED, TEAL, VIOLET};
+use crate::trust::{self, Report as TrustReport, Source};
+use crate::viz_ui::{self, Bubble, Tile, TileClick};
+use crate::vt::{self, Report as VtReport};
+use crate::winfind::{self, Picker, Step};
+use crate::App;
+use crate::Tab;
+
+/// How many samples of per-process history are kept (2 s each, about 2 minutes).
+const HIST: usize = 60;
+
+pub struct SysxUi {
+    pub mem: Job<Breakdown>,
+    pub mem_path: Vec<usize>,
+    pub disk_path_text: String,
+    pub disk: Job<ScanResult>,
+    pub disk_progress: Arc<Progress>,
+    pub disk_nav: Vec<usize>,
+    /// Folder chosen with the picker, delivered from the worker thread.
+    pub pick_rx: Option<std::sync::mpsc::Receiver<Result<Option<String>, String>>>,
+    pub pick_for_file: bool,
+    pub file_text: String,
+    pub file_job: Job<Vec<User>>,
+    pub file_done_for: Option<String>,
+    pub picker: Picker,
+    pub picked: Option<(winfind::Hit, String)>,
+    pub trust: Job<TrustReport>,
+    pub vt_key_input: String,
+    pub vt_msg: String,
+    pub vt_jobs: HashMap<String, Job<VtReport>>,
+    pub vt_hashes: HashMap<String, Job<String>>,
+    /// Per-process history: pid -> (cpu %, memory bytes, disk bytes/s).
+    pub hist_pid: Option<u32>,
+    pub hist: VecDeque<(f32, f32, f32)>,
+    pub bubbles_count: usize,
+    pub vt_confirm_delete: bool,
+    pub proc_mem: (Option<u32>, Option<()>),
+    pub proc_mem_job: Job<Option<meminfo::ProcMemory>>,
+}
+
+impl Default for SysxUi {
+    fn default() -> Self {
+        Self {
+            mem: Job::new(),
+            mem_path: Vec::new(),
+            disk_path_text: String::new(),
+            disk: Job::new(),
+            disk_progress: Arc::new(Progress::default()),
+            disk_nav: Vec::new(),
+            pick_rx: None,
+            pick_for_file: false,
+            file_text: String::new(),
+            file_job: Job::new(),
+            file_done_for: None,
+            picker: Picker::default(),
+            picked: None,
+            trust: Job::new(),
+            vt_key_input: String::new(),
+            vt_msg: String::new(),
+            vt_jobs: HashMap::new(),
+            vt_hashes: HashMap::new(),
+            hist_pid: None,
+            hist: VecDeque::new(),
+            bubbles_count: 40,
+            vt_confirm_delete: false,
+            proc_mem: (None, None),
+            proc_mem_job: Job::new(),
+        }
+    }
+}
+
+fn demo() -> bool {
+    cfg!(not(windows)) && std::env::var_os("TOOLBOX_DEMO").is_some()
+}
+
+impl App {
+    /// Called for every new sample: keeps the history of the selected process.
+    pub(crate) fn sysx_sample(&mut self) {
+        let Some(sel) = self.selected.as_ref().map(|s| s.pid) else {
+            self.sysx.hist_pid = None;
+            self.sysx.hist.clear();
+            return;
+        };
+        if self.sysx.hist_pid != Some(sel) {
+            self.sysx.hist_pid = Some(sel);
+            self.sysx.hist.clear();
+        }
+        if let Some(r) = self.sampler.rows.iter().find(|r| r.pid == sel) {
+            self.sysx.hist.push_back((r.cpu, r.mem_bytes as f32, r.disk_bps as f32));
+            while self.sysx.hist.len() > HIST {
+                self.sysx.hist.pop_front();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Visualize
+
+    pub(crate) fn visualize_ui(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.y = 14.0;
+        page_title(ui, icon::CHART_BAR, "Visualize", "Live bubble map of processes and a heatmap of every CPU core");
+        let mut open = None;
+        card(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(semi("Process bubble map"));
+                ui.add_space(8.0);
+                ui.label(muted("Show"));
+                for n in [20usize, 40, 80] {
+                    ui.selectable_value(&mut self.sysx.bubbles_count, n, format!("Top {n}"));
+                }
+                ui.add_space(12.0);
+                viz_ui::bubble_legend(ui);
+            });
+            let mut rows: Vec<_> = self.sampler.rows.iter().collect();
+            rows.sort_by_key(|r| std::cmp::Reverse(r.mem_bytes));
+            let bubbles: Vec<Bubble> = rows
+                .iter()
+                .take(self.sysx.bubbles_count)
+                .filter(|r| r.pid != 0)
+                .map(|r| Bubble { pid: r.pid, name: r.name.clone(), mem: r.mem_bytes, cpu: r.cpu })
+                .collect();
+            let selected = self.selected.as_ref().map(|s| s.pid);
+            let h = (ui.available_height() * 0.62).clamp(380.0, 720.0);
+            if let Some(pid) = viz_ui::bubble_map(ui, "proc_bubbles", &bubbles, h, selected) {
+                open = Some(pid);
+            }
+            ui.label(caption("Hover a bubble for details; click it to open the process on the Processes page."));
+        });
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(semi("CPU core heatmap"));
+                ui.label(caption(format!("{} logical cores  ·  total {:.0}%", self.sampler.per_core.len(), self.sampler.total_cpu)));
+            });
+            viz_ui::core_heatmap(ui, "viz_cores", &self.sampler.per_core);
+        });
+        if let Some(pid) = open {
+            self.select_process(pid);
+            self.tab = Tab::Processes;
+        }
+    }
+
+    // ------------------------------------------------------------------ Memory
+
+    pub(crate) fn memory_ui(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.y = 14.0;
+        let mut refresh = false;
+        crate::theme::page_header(ui, icon::MEMORY, "Memory", "Where the physical memory and commit charge go (read-only)", |ui| {
+            refresh = ui.button(format!("{}  Refresh", icon::ARROWS_CLOCKWISE)).clicked();
+        });
+        self.sysx.mem.poll();
+        if refresh && !self.sysx.mem.loading() {
+            self.sysx.mem.data = None;
+        }
+        self.sysx.mem.ensure(ui.ctx(), meminfo::breakdown);
+        let Some(res) = self.sysx.mem.data.clone() else {
+            crate::theme::loading(ui, "Reading memory information…");
+            return;
+        };
+        let b = match res {
+            Ok(b) => b,
+            Err(e) => {
+                ui.label(RichText::new(e).color(RED()));
+                return;
+            }
+        };
+        let s = &b.system;
+        let free = s.physical_available.saturating_sub(s.cached);
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.x = 14.0;
+            ui.columns(4, |c| {
+                crate::theme::stat_tile(
+                    &mut c[0],
+                    icon::MEMORY,
+                    VIOLET(),
+                    "Physical memory",
+                    &fmt_bytes(s.physical_total),
+                    &format!("{} in use", fmt_bytes(s.in_use())),
+                );
+                crate::theme::stat_tile(
+                    &mut c[1],
+                    icon::STACK,
+                    TEAL(),
+                    "Available",
+                    &fmt_bytes(s.physical_available),
+                    &format!("{} cached, {} free", fmt_bytes(s.cached), fmt_bytes(free)),
+                );
+                let pct = if s.commit_limit > 0 { s.commit_total as f64 * 100.0 / s.commit_limit as f64 } else { 0.0 };
+                crate::theme::stat_tile(
+                    &mut c[2],
+                    icon::HARD_DRIVE,
+                    ACCENT(),
+                    "Commit charge",
+                    &fmt_bytes(s.commit_total),
+                    &format!("of {} limit ({pct:.0}%)", fmt_bytes(s.commit_limit)),
+                );
+                crate::theme::stat_tile(
+                    &mut c[3],
+                    icon::CPU,
+                    AMBER(),
+                    "Kernel",
+                    &fmt_bytes(s.kernel_paged + s.kernel_nonpaged),
+                    &format!("paged {}, nonpaged {}", fmt_bytes(s.kernel_paged), fmt_bytes(s.kernel_nonpaged)),
+                );
+            });
+        });
+        card(ui, |ui| {
+            // Breadcrumb
+            ui.horizontal_wrapped(|ui| {
+                ui.label(semi("Memory treemap"));
+                ui.add_space(8.0);
+                if !self.sysx.mem_path.is_empty() && ui.button(format!("{}  Back", icon::ARROW_RIGHT)).clicked() {
+                    self.sysx.mem_path.pop();
+                    viz_ui::restart_zoom(ui, "mem_treemap");
+                }
+                let crumb = match self.sysx.mem_path.as_slice() {
+                    [] => "Physical memory".to_owned(),
+                    [1, ..] => "Physical memory  ›  In use".to_owned(),
+                    [0, ..] => "Physical memory  ›  Available".to_owned(),
+                    _ => String::new(),
+                };
+                ui.label(muted(crumb));
+            });
+            let mb = |v: u64| fmt_bytes(v);
+            let mut tiles: Vec<Tile> = Vec::new();
+            let procs_top = 30usize;
+            match self.sysx.mem_path.first().copied() {
+                None => {
+                    tiles.push(Tile {
+                        label: "In use".into(),
+                        value: s.in_use() as f64,
+                        value_text: mb(s.in_use()),
+                        index: 1,
+                        can_open: true,
+                        color: VIOLET(),
+                    });
+                    tiles.push(Tile {
+                        label: "Available".into(),
+                        value: s.physical_available as f64,
+                        value_text: mb(s.physical_available),
+                        index: 0,
+                        can_open: true,
+                        color: TEAL(),
+                    });
+                }
+                Some(0) => {
+                    tiles.push(Tile {
+                        label: "Cached (standby)".into(),
+                        value: s.cached.min(s.physical_available) as f64,
+                        value_text: mb(s.cached),
+                        index: 0,
+                        can_open: false,
+                        color: TEAL(),
+                    });
+                    tiles.push(Tile {
+                        label: "Free".into(),
+                        value: free as f64,
+                        value_text: mb(free),
+                        index: 1,
+                        can_open: false,
+                        color: GREEN(),
+                    });
+                }
+                Some(_) => {
+                    let sum_ws: u64 = b.procs.iter().map(|p| p.working_set).sum();
+                    for (i, p) in b.procs.iter().take(procs_top).enumerate() {
+                        tiles.push(Tile {
+                            label: format!("{} ({})", p.name, p.pid),
+                            value: p.working_set as f64,
+                            value_text: format!("{} in RAM", mb(p.working_set)),
+                            index: i,
+                            can_open: false,
+                            color: viz_ui::tile_palette(i),
+                        });
+                    }
+                    let rest: u64 = b.procs.iter().skip(procs_top).map(|p| p.working_set).sum();
+                    let other_sys = s.in_use().saturating_sub(sum_ws);
+                    if rest > 0 {
+                        tiles.push(Tile {
+                            label: format!("Other processes ({})", b.procs.len().saturating_sub(procs_top)),
+                            value: rest as f64,
+                            value_text: mb(rest),
+                            index: 10_000,
+                            can_open: false,
+                            color: MUTED(),
+                        });
+                    }
+                    if other_sys > 0 {
+                        tiles.push(Tile {
+                            label: "Kernel, drivers and shared".into(),
+                            value: other_sys as f64,
+                            value_text: mb(other_sys),
+                            index: 10_001,
+                            can_open: false,
+                            color: AMBER(),
+                        });
+                    }
+                }
+            }
+            let mut open_proc = None;
+            match viz_ui::treemap(ui, "mem_treemap", &tiles, 380.0) {
+                TileClick::Open(i) if self.sysx.mem_path.is_empty() => self.sysx.mem_path.push(i),
+                TileClick::Select(i) if self.sysx.mem_path.first() == Some(&1) && i < procs_top => {
+                    if let Some(p) = b.procs.get(i) {
+                        open_proc = Some(p.pid);
+                    }
+                }
+                _ => {}
+            }
+            ui.label(caption("Click a section to look inside it; Back goes up one level. Working sets share memory between processes, so they are an approximation."));
+            if let Some(pid) = open_proc {
+                if self.sampler.exists(pid) {
+                    self.select_process(pid);
+                    self.tab = Tab::Processes;
+                }
+            }
+        });
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(semi("Memory by process"));
+                ui.label(caption(format!("{} processes read", b.procs.len())));
+                if b.not_readable > 0 {
+                    pill(ui, None, &format!("{} not readable without admin", b.not_readable), AMBER());
+                }
+            });
+            TableBuilder::new(ui)
+                .striped(true)
+                .cell_layout(Layout::left_to_right(Align::Center))
+                .max_scroll_height(420.0)
+                .column(Column::remainder().at_least(180.0))
+                .column(Column::exact(70.0))
+                .column(Column::exact(130.0))
+                .column(Column::exact(130.0))
+                .column(Column::exact(140.0))
+                .header(30.0, |mut h| {
+                    for t in ["Process", "PID", "Working set", "Private bytes", "Peak working set"] {
+                        h.col(|ui| {
+                            ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED()));
+                        });
+                    }
+                })
+                .body(|body| {
+                    let n = b.procs.len().min(300);
+                    body.rows(28.0, n, |mut row| {
+                        let p = &b.procs[row.index()];
+                        row.col(|ui| {
+                            ui.label(&p.name);
+                        });
+                        row.col(|ui| {
+                            ui.label(num(p.pid.to_string()).color(MUTED()));
+                        });
+                        for v in [p.working_set, p.private_bytes, p.peak_working_set] {
+                            row.col(|ui| {
+                                ui.label(num(fmt_bytes(v)));
+                            });
+                        }
+                    });
+                });
+            ui.add_space(6.0);
+            kv_grid(
+                ui,
+                "mem_extra",
+                &[
+                    ("Commit peak".to_owned(), fmt_bytes(s.commit_peak)),
+                    ("Handles".to_owned(), s.handles.to_string()),
+                    ("Processes / threads".to_owned(), format!("{} / {}", s.processes, s.threads)),
+                ],
+            );
+        });
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Folder and file pickers
+// ---------------------------------------------------------------------------------------------
+
+impl SysxUi {
+    fn start_pick(&mut self, ctx: &egui::Context, for_file: bool) {
+        if self.pick_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let r = if for_file { pick_file() } else { crate::pick::pick_folder("Choose a folder to measure") };
+            let _ = tx.send(r);
+            ctx.request_repaint();
+        });
+        self.pick_rx = Some(rx);
+        self.pick_for_file = for_file;
+    }
+}
+
+#[cfg(windows)]
+fn pick_file() -> Result<Option<String>, String> {
+    Ok(rfd::FileDialog::new().set_title("Choose a file").pick_file().map(|p| p.to_string_lossy().into_owned()))
+}
+
+#[cfg(not(windows))]
+fn pick_file() -> Result<Option<String>, String> {
+    Err("The file picker is part of the Windows build. Type a path instead.".to_owned())
+}
+
+fn node_at<'a>(root: &'a Node, nav: &[usize]) -> &'a Node {
+    let mut n = root;
+    for &i in nav {
+        match n.children.get(i) {
+            Some(c) => n = c,
+            None => break,
+        }
+    }
+    n
+}
+
+impl App {
+    /// Takes a finished folder or file choice from the picker thread.
+    fn poll_pick(&mut self, ctx: &egui::Context) {
+        let Some(rx) = &self.sysx.pick_rx else { return };
+        match rx.try_recv() {
+            Ok(r) => {
+                let for_file = self.sysx.pick_for_file;
+                self.sysx.pick_rx = None;
+                match r {
+                    Ok(Some(p)) => {
+                        if for_file {
+                            self.sysx.file_text = p;
+                        } else {
+                            self.sysx.disk_path_text = p;
+                            self.start_disk_scan(ctx);
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(e) => self.status = e,
+                }
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.sysx.pick_rx = None,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+        }
+    }
+
+    fn start_disk_scan(&mut self, ctx: &egui::Context) {
+        if self.sysx.disk.loading() {
+            return;
+        }
+        let text = self.sysx.disk_path_text.clone();
+        self.sysx.disk.data = None;
+        self.sysx.disk_nav.clear();
+        if demo() {
+            let root = if text.trim().is_empty() { "C:\\Users\\demo".to_owned() } else { text };
+            self.sysx.disk.start(ctx, move || Ok(diskuse::demo(&root)));
+            return;
+        }
+        match diskuse::check_folder(&text) {
+            Ok(path) => {
+                self.sysx.disk_progress = Arc::new(Progress::default());
+                let prog = Arc::clone(&self.sysx.disk_progress);
+                self.sysx.disk.start(ctx, move || diskuse::scan(&path, &prog));
+            }
+            Err(e) => self.sysx.disk.data = Some(Err(e)),
+        }
+    }
+
+    // ------------------------------------------------------------------ Disk usage
+
+    pub(crate) fn disk_ui(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.y = 14.0;
+        page_title(ui, icon::HARD_DRIVES, "Disk usage", "Which folders use the space, as a list and a treemap (read-only)");
+        self.poll_pick(ui.ctx());
+        self.sysx.disk.poll();
+        if self.sysx.disk_path_text.is_empty() {
+            if let Some(d) = diskuse::drives().into_iter().next() {
+                self.sysx.disk_path_text = d;
+            }
+        }
+        let scanning = self.sysx.disk.loading();
+        let mut start = false;
+        card(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(muted("Folder"));
+                let r = ui.add(egui::TextEdit::singleline(&mut self.sysx.disk_path_text).hint_text("e.g. C:\\Users").desired_width(360.0));
+                if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    start = true;
+                }
+                if ui.button(format!("{}  Browse…", icon::FOLDER_OPEN)).clicked() {
+                    self.sysx.start_pick(ui.ctx(), false);
+                }
+                if scanning {
+                    if ui.button("Stop scan").clicked() {
+                        self.sysx.disk_progress.cancel.store(true, Ordering::Relaxed);
+                    }
+                } else if crate::theme::primary_button(ui, true, "Scan").clicked() {
+                    start = true;
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(caption("Drives"));
+                for d in diskuse::drives() {
+                    if ui.small_button(&d).clicked() {
+                        self.sysx.disk_path_text = d;
+                        start = true;
+                    }
+                }
+                if let Ok(home) = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
+                    if ui.small_button("My user folder").clicked() {
+                        self.sysx.disk_path_text = home;
+                        start = true;
+                    }
+                }
+            });
+            if scanning {
+                let n = self.sysx.disk_progress.entries.load(Ordering::Relaxed);
+                let b = self.sysx.disk_progress.bytes.load(Ordering::Relaxed);
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(muted(format!("Scanning… {n} items, {}", fmt_bytes(b))));
+                });
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+            }
+        });
+        if start {
+            self.start_disk_scan(ui.ctx());
+        }
+        let Some(res) = self.sysx.disk.data.clone() else {
+            if !scanning && !self.sysx.disk.loading() {
+                card(ui, |ui| {
+                    ui.label(muted(
+                        "Choose a folder or drive and press Scan. Links and junctions are not followed, and nothing is changed.",
+                    ));
+                });
+            }
+            return;
+        };
+        let result = match res {
+            Ok(r) => r,
+            Err(e) => {
+                ui.label(RichText::new(e).color(RED()));
+                return;
+            }
+        };
+        let cur = node_at(&result.root, &self.sysx.disk_nav).clone();
+        card(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if !self.sysx.disk_nav.is_empty() && ui.button("‹  Back").clicked() {
+                    self.sysx.disk_nav.pop();
+                    viz_ui::restart_zoom(ui, "disk_treemap");
+                }
+                if !self.sysx.disk_nav.is_empty() && ui.button("Top").clicked() {
+                    self.sysx.disk_nav.clear();
+                    viz_ui::restart_zoom(ui, "disk_treemap");
+                }
+                let mut crumb = result.root.name.clone();
+                let mut n = &result.root;
+                for &i in &self.sysx.disk_nav {
+                    if let Some(c) = n.children.get(i) {
+                        crumb.push_str("  ›  ");
+                        crumb.push_str(&c.name);
+                        n = c;
+                    }
+                }
+                ui.label(semi(crumb));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(caption(format!("{}  ·  {} files  ·  {} folders", fmt_bytes(cur.bytes), cur.files, cur.folders)));
+                });
+            });
+            let tiles: Vec<Tile> = cur
+                .children
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.bytes > 0)
+                .map(|(i, c)| Tile {
+                    label: c.name.clone(),
+                    value: c.bytes as f64,
+                    value_text: format!(
+                        "{}  ·  {:.1}%",
+                        fmt_bytes(c.bytes),
+                        if cur.bytes > 0 { c.bytes as f64 * 100.0 / cur.bytes as f64 } else { 0.0 }
+                    ),
+                    index: i,
+                    can_open: c.is_dir && !c.children.is_empty(),
+                    color: if c.is_dir { viz_ui::tile_palette(i) } else { MUTED() },
+                })
+                .collect();
+            if let TileClick::Open(i) = viz_ui::treemap(ui, "disk_treemap", &tiles, 400.0) {
+                self.sysx.disk_nav.push(i);
+            }
+            ui.label(caption("Click a folder to open it; Back goes up one level. Grey tiles are files."));
+        });
+        card(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(semi("Largest items here"));
+                ui.label(caption(format!("scan took {:.1} s", result.seconds)));
+                if result.not_readable > 0 {
+                    pill(ui, None, &format!("{} folders not readable", result.not_readable), AMBER());
+                }
+                if result.skipped > 0 {
+                    pill(ui, None, &format!("{} links skipped", result.skipped), MUTED());
+                }
+                if result.truncated {
+                    pill(ui, Some(icon::WARNING), "scan stopped at the item limit", AMBER());
+                }
+                if result.cancelled {
+                    pill(ui, None, "scan stopped by you (partial)", AMBER());
+                }
+                if self.sysx.disk_nav.is_empty() {
+                    if let Some((total, free)) = diskuse::drive_space(std::path::Path::new(&result.root.path)) {
+                        ui.label(caption(format!("drive: {} free of {}", fmt_bytes(free), fmt_bytes(total))));
+                    }
+                }
+            });
+            let mut open = None;
+            TableBuilder::new(ui)
+                .striped(true)
+                .sense(egui::Sense::click())
+                .cell_layout(Layout::left_to_right(Align::Center))
+                .column(Column::remainder().at_least(200.0))
+                .column(Column::exact(70.0))
+                .column(Column::exact(110.0))
+                .column(Column::exact(80.0))
+                .column(Column::exact(90.0))
+                .column(Column::exact(200.0))
+                .header(30.0, |mut h| {
+                    for t in ["Name", "Type", "Size", "Share", "Files", ""] {
+                        h.col(|ui| {
+                            ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED()));
+                        });
+                    }
+                })
+                .body(|body| {
+                    body.rows(28.0, cur.children.len(), |mut row| {
+                        let i = row.index();
+                        let c = &cur.children[i];
+                        row.col(|ui| {
+                            ui.label(RichText::new(if c.is_dir { icon::FOLDER } else { icon::FILE }).color(if c.is_dir {
+                                ACCENT()
+                            } else {
+                                MUTED()
+                            }));
+                            ui.label(&c.name);
+                        });
+                        row.col(|ui| {
+                            ui.label(caption(if c.is_dir { "Folder" } else { "File" }));
+                        });
+                        row.col(|ui| {
+                            ui.label(num(fmt_bytes(c.bytes)));
+                        });
+                        let share = if cur.bytes > 0 { c.bytes as f32 / cur.bytes as f32 } else { 0.0 };
+                        row.col(|ui| {
+                            ui.label(num(format!("{:.1}%", share * 100.0)));
+                        });
+                        row.col(|ui| {
+                            ui.label(num(if c.is_dir { c.files.to_string() } else { String::new() }).color(MUTED()));
+                        });
+                        row.col(|ui| {
+                            let (r, _) =
+                                ui.allocate_exact_size(egui::vec2((ui.available_width() - 8.0).max(10.0), 8.0), egui::Sense::hover());
+                            ui.painter().rect_filled(r, egui::CornerRadius::same(4), crate::theme::TRACK());
+                            let mut f = r;
+                            f.set_width((r.width() * share).max(2.0));
+                            ui.painter().rect_filled(f, egui::CornerRadius::same(4), ACCENT());
+                        });
+                        if row.response().clicked() && c.is_dir && !c.children.is_empty() {
+                            open = Some(i);
+                        }
+                    });
+                });
+            if let Some(i) = open {
+                self.sysx.disk_nav.push(i);
+                viz_ui::restart_zoom(ui, "disk_treemap");
+            }
+        });
+    }
+}
+
+impl App {
+    // ------------------------------------------------------------------ Find file / window
+
+    fn poll_picker(&mut self, ctx: &egui::Context) {
+        if !self.sysx.picker.active {
+            return;
+        }
+        #[cfg(windows)]
+        let inp = winfind::input();
+        #[cfg(not(windows))]
+        let inp = {
+            // Demo: pretend the user clicks another window shortly after starting.
+            let t = ctx.data(|d| d.get_temp::<f64>(egui::Id::unique("demo_pick_started")));
+            let now = ctx.input(|i| i.time);
+            match t {
+                None => {
+                    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("demo_pick_started"), now));
+                    winfind::Input::default()
+                }
+                Some(s) if now - s > 0.6 => winfind::Input { left_down: true, escape_down: false },
+                Some(_) => winfind::Input::default(),
+            }
+        };
+        match self.sysx.picker.step(inp, winfind::window_under_cursor) {
+            Step::Waiting => ctx.request_repaint_after(std::time::Duration::from_millis(40)),
+            Step::Cancelled => {
+                self.status = "Window picker cancelled".to_owned();
+                ctx.data_mut(|d| d.remove::<f64>(egui::Id::unique("demo_pick_started")));
+            }
+            Step::Picked(h) => {
+                ctx.data_mut(|d| d.remove::<f64>(egui::Id::unique("demo_pick_started")));
+                let name = self.sampler.rows.iter().find(|r| r.pid == h.pid).map_or_else(|| "process".to_owned(), |r| r.name.clone());
+                self.sysx.picked = Some((h, name));
+            }
+        }
+    }
+
+    pub(crate) fn find_ui(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.y = 14.0;
+        page_title(ui, icon::MAGNIFYING_GLASS, "Find file or window", "Which program has a file open, and which program owns a window");
+        self.poll_pick(ui.ctx());
+        self.poll_picker(ui.ctx());
+        self.sysx.file_job.poll();
+
+        card(ui, |ui| {
+            ui.label(semi("Who has this file open?"));
+            ui.label(caption("Useful when Windows says a file is in use. Uses the Windows Restart Manager; nothing is closed."));
+            let mut go = false;
+            ui.horizontal_wrapped(|ui| {
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut self.sysx.file_text)
+                        .hint_text("e.g. C:\\Users\\me\\Documents\\report.docx")
+                        .desired_width(460.0),
+                );
+                if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    go = true;
+                }
+                if ui.button(format!("{}  Browse…", icon::FILE)).clicked() {
+                    self.sysx.start_pick(ui.ctx(), true);
+                }
+                if crate::theme::primary_button(ui, !self.sysx.file_job.loading(), "Find").clicked() {
+                    go = true;
+                }
+                if self.sysx.file_job.loading() {
+                    ui.spinner();
+                }
+            });
+            if go && !self.sysx.file_job.loading() {
+                if demo() {
+                    self.sysx.file_done_for = Some(self.sysx.file_text.clone());
+                    self.sysx.file_job.data = None;
+                    self.sysx.file_job.start(ui.ctx(), || Ok(filelock::who_uses("demo").unwrap_or_default()));
+                } else {
+                    match filelock::check_file(&self.sysx.file_text) {
+                        Ok(p) => {
+                            self.sysx.file_done_for = Some(p.clone());
+                            self.sysx.file_job.data = None;
+                            self.sysx.file_job.start(ui.ctx(), move || filelock::who_uses(&p));
+                        }
+                        Err(e) => {
+                            self.sysx.file_done_for = Some(self.sysx.file_text.clone());
+                            self.sysx.file_job.data = Some(Err(e));
+                        }
+                    }
+                }
+            }
+            if let (Some(f), Some(res)) = (self.sysx.file_done_for.clone(), self.sysx.file_job.data.as_ref()) {
+                ui.add_space(6.0);
+                match res {
+                    Err(e) => {
+                        ui.label(RichText::new(e).color(RED()));
+                    }
+                    Ok(users) if users.is_empty() => {
+                        ui.label(RichText::new(format!("No program that Windows can see is using {f}.")).color(GREEN()));
+                        ui.label(caption("Programs of other users or some services may not be listed without administrator rights."));
+                    }
+                    Ok(users) => {
+                        ui.label(caption(format!("{} program(s) are using {f}", users.len())));
+                        let mut jump = None;
+                        TableBuilder::new(ui)
+                            .striped(true)
+                            .cell_layout(Layout::left_to_right(Align::Center))
+                            .column(Column::remainder().at_least(200.0))
+                            .column(Column::exact(80.0))
+                            .column(Column::exact(110.0))
+                            .column(Column::exact(150.0))
+                            .header(30.0, |mut h| {
+                                for t in ["Program", "PID", "Type", ""] {
+                                    h.col(|ui| {
+                                        ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED()));
+                                    });
+                                }
+                            })
+                            .body(|body| {
+                                body.rows(30.0, users.len(), |mut row| {
+                                    let u = &users[row.index()];
+                                    row.col(|ui| {
+                                        ui.label(&u.name);
+                                    });
+                                    row.col(|ui| {
+                                        ui.label(num(u.pid.to_string()).color(MUTED()));
+                                    });
+                                    row.col(|ui| {
+                                        ui.label(&u.kind);
+                                    });
+                                    row.col(|ui| {
+                                        if ui.small_button("Show process").clicked() {
+                                            jump = Some(u.pid);
+                                        }
+                                    });
+                                });
+                            });
+                        if let Some(pid) = jump {
+                            if self.sampler.exists(pid) {
+                                self.select_process(pid);
+                                self.tab = Tab::Processes;
+                            } else {
+                                self.status = format!("PID {pid} is not running any more");
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        card(ui, |ui| {
+            ui.label(semi("Find a window's process"));
+            ui.label(caption("Press the button, then click any window on the screen. Esc cancels."));
+            ui.horizontal_wrapped(|ui| {
+                if self.sysx.picker.active {
+                    ui.spinner();
+                    ui.label(RichText::new("Click the window you want to identify… (Esc to cancel)").color(ACCENT()));
+                    if ui.button("Cancel").clicked() {
+                        self.sysx.picker.cancel();
+                    }
+                } else if crate::theme::primary_button(ui, true, format!("{}  Find window's process", icon::APP_WINDOW)).clicked() {
+                    self.sysx.picked = None;
+                    self.sysx.picker.start();
+                    ui.ctx().request_repaint();
+                }
+            });
+            if let Some((h, name)) = self.sysx.picked.clone() {
+                ui.add_space(6.0);
+                kv_grid(
+                    ui,
+                    "picked_window",
+                    &[
+                        ("Window title".to_owned(), if h.title.is_empty() { "(no title)".to_owned() } else { h.title.clone() }),
+                        ("Window class".to_owned(), h.class.clone()),
+                        ("Process".to_owned(), format!("{name} (PID {})", h.pid)),
+                    ],
+                );
+                if ui.button("Open process details").clicked() {
+                    if self.sampler.exists(h.pid) {
+                        self.select_process(h.pid);
+                        self.tab = Tab::Processes;
+                    } else {
+                        self.status = format!("PID {} is not running any more", h.pid);
+                    }
+                }
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ Trust check
+
+    fn vt_controls(&mut self, ui: &mut Ui, path: &str) {
+        if !vt::opted_in() && !demo() {
+            return;
+        }
+        let job = self.sysx.vt_jobs.entry(path.to_owned()).or_default();
+        job.poll();
+        if job.data.is_none() && !job.loading() {
+            if ui.small_button("Check on VirusTotal").on_hover_text("Sends only the SHA-256 hash of this file to VirusTotal").clicked() {
+                let p = path.to_owned();
+                job.start(ui.ctx(), move || {
+                    let h = vt::file_sha256(&p)?;
+                    vt::lookup(&h)
+                });
+            }
+        } else if job.loading() {
+            ui.spinner();
+        } else if let Some(res) = job.data.as_ref() {
+            match res {
+                Ok(r) => {
+                    let flagged = r.malicious + r.suspicious;
+                    let col = if !r.known {
+                        MUTED()
+                    } else if flagged > 0 {
+                        RED()
+                    } else {
+                        GREEN()
+                    };
+                    ui.label(
+                        RichText::new(if !r.known {
+                            "unknown to VirusTotal".to_owned()
+                        } else {
+                            format!("{flagged}/{} flagged", r.engines())
+                        })
+                        .color(col),
+                    )
+                    .on_hover_text(format!("{}\nSHA-256 {}", r.summary(), r.sha256));
+                    let url = vt::report_url(&r.sha256);
+                    ui.hyperlink_to("report", url);
+                }
+                Err(e) => {
+                    ui.label(RichText::new("lookup failed").color(AMBER())).on_hover_text(e);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn trust_ui(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.y = 14.0;
+        let mut refresh = false;
+        crate::theme::page_header(
+            ui,
+            icon::SEAL_CHECK,
+            "Trust check",
+            "Running programs and startup entries that are unsigned or have a broken signature",
+            |ui| {
+                refresh = ui.button(format!("{}  Scan again", icon::ARROWS_CLOCKWISE)).clicked();
+            },
+        );
+        self.sysx.trust.poll();
+        if refresh && !self.sysx.trust.loading() {
+            self.sysx.trust.data = None;
+        }
+        self.sysx.trust.ensure(ui.ctx(), || Ok(trust::scan()));
+        match self.sysx.trust.data.clone() {
+            None => crate::theme::loading(ui, "Checking signatures…"),
+            Some(Err(e)) => {
+                ui.label(RichText::new(e).color(RED()));
+            }
+            Some(Ok(rep)) => {
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.x = 14.0;
+                    ui.columns(3, |c| {
+                        let running = rep.items.iter().filter(|i| i.source == Source::Running).count();
+                        let startup = rep.items.iter().filter(|i| i.source == Source::Startup).count();
+                        crate::theme::stat_tile(
+                            &mut c[0],
+                            icon::WARNING,
+                            if rep.items.is_empty() { GREEN() } else { AMBER() },
+                            "Worth a look",
+                            &rep.items.len().to_string(),
+                            &format!("{running} running, {startup} startup"),
+                        );
+                        crate::theme::stat_tile(
+                            &mut c[1],
+                            icon::PLAY,
+                            ACCENT(),
+                            "Running programs checked",
+                            &rep.running_checked.to_string(),
+                            &format!("{} could not be read", rep.unreadable),
+                        );
+                        crate::theme::stat_tile(
+                            &mut c[2],
+                            icon::PLAY_CIRCLE,
+                            VIOLET(),
+                            "Startup entries checked",
+                            &rep.startup_checked.to_string(),
+                            "Run keys, Startup folders, tasks, services",
+                        );
+                    });
+                });
+                card(ui, |ui| {
+                    if rep.items.is_empty() {
+                        ui.label(
+                            RichText::new(format!("{}  Every checked program and startup entry is signed.", icon::CHECK_CIRCLE))
+                                .color(GREEN()),
+                        );
+                    } else {
+                        ui.label(caption("Unsigned does not mean harmful: many small tools and scripts are unsigned. Look closer at items in Temp, Downloads or AppData, and at invalid signatures."));
+                        let items = rep.items.clone();
+                        TableBuilder::new(ui)
+                            .striped(true)
+                            .cell_layout(Layout::left_to_right(Align::Center))
+                            .column(Column::exact(120.0))
+                            .column(Column::initial(170.0).at_least(110.0))
+                            .column(Column::remainder().at_least(220.0))
+                            .column(Column::exact(150.0))
+                            .column(Column::exact(110.0))
+                            .column(Column::exact(250.0))
+                            .header(30.0, |mut h| {
+                                for t in ["Where", "Name", "File", "Signature", "Location", "VirusTotal"] {
+                                    h.col(|ui| {
+                                        ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED()));
+                                    });
+                                }
+                            })
+                            .body(|body| {
+                                body.rows(30.0, items.len(), |mut row| {
+                                    let it = &items[row.index()];
+                                    row.col(|ui| {
+                                        ui.label(it.source.label());
+                                    });
+                                    row.col(|ui| {
+                                        ui.label(&it.name);
+                                    });
+                                    row.col(|ui| {
+                                        ui.label(caption(&it.path)).on_hover_text(&it.path);
+                                    });
+                                    row.col(|ui| {
+                                        let col = if it.signature.status == Sig::Invalid { RED() } else { AMBER() };
+                                        ui.label(RichText::new(it.signature.status.label()).color(col).strong());
+                                    });
+                                    row.col(|ui| {
+                                        if let Some(h) = it.location_hint {
+                                            pill(ui, None, h, AMBER());
+                                        }
+                                    });
+                                    row.col(|ui| {
+                                        self.vt_controls(ui, &it.path);
+                                    });
+                                });
+                            });
+                    }
+                });
+            }
+        }
+        self.vt_settings_card(ui);
+    }
+
+    fn vt_settings_card(&mut self, ui: &mut Ui) {
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(icon::LOCK_KEY).color(ACCENT()));
+                ui.label(semi("VirusTotal hash lookup (optional)"));
+                if vt::opted_in() || demo() {
+                    pill(ui, Some(icon::CHECK_CIRCLE), "on", GREEN());
+                } else {
+                    pill(ui, None, "off", MUTED());
+                }
+            });
+            ui.label(caption(
+                "When you press \"Check on VirusTotal\", Procwell sends only the SHA-256 fingerprint of that one file to virustotal.com, never the file or its path. VirusTotal shows the fingerprint to its users. Nothing is sent automatically, and AI assistants cannot use this. You need your own free VirusTotal API key.",
+            ));
+            let saved = vt::key_saved();
+            ui.horizontal_wrapped(|ui| {
+                ui.label(muted(if saved { "API key: saved in Windows Credential Manager" } else { "API key: not saved" }));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.sysx.vt_key_input)
+                        .password(true)
+                        .hint_text("paste your VirusTotal API key")
+                        .desired_width(300.0),
+                );
+                if ui.button("Save key").clicked() {
+                    self.sysx.vt_msg = match vt::save_key(&self.sysx.vt_key_input) {
+                        Ok(()) => "Key saved.".to_owned(),
+                        Err(e) => format!("Could not save the key: {e}"),
+                    };
+                    self.sysx.vt_key_input.clear();
+                }
+                if saved && ui.button("Turn on").clicked() {
+                    self.sysx.vt_msg = vt::set_optin(true).err().unwrap_or_else(|| "VirusTotal lookups are on.".to_owned());
+                }
+                if saved && crate::theme::danger_button(ui, true, "Turn off and delete key").clicked() {
+                    self.sysx.vt_confirm_delete = true;
+                }
+            });
+            if !self.sysx.vt_msg.is_empty() {
+                ui.label(caption(&self.sysx.vt_msg));
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ Process details extras
+
+    /// Live CPU, memory and disk charts plus memory detail for the selected process.
+    pub(crate) fn detail_live_graphs(&mut self, ui: &mut Ui, pid: u32) {
+        if self.sysx.hist_pid != Some(pid) {
+            self.sysx_sample();
+        }
+        let cpu: Vec<f32> = self.sysx.hist.iter().map(|h| h.0).collect();
+        let mem: Vec<f32> = self.sysx.hist.iter().map(|h| h.1).collect();
+        let io: Vec<f32> = self.sysx.hist.iter().map(|h| h.2).collect();
+        ui.add_space(6.0);
+        ui.label(semi("Live history (last 2 minutes)"));
+        ui.columns(3, |c| {
+            c[0].label(caption("CPU"));
+            viz_ui::history_chart(&mut c[0], "det_cpu", &cpu, 5.0, ACCENT(), 90.0, &|v| format!("{v:.1}%"));
+            c[1].label(caption("Memory"));
+            viz_ui::history_chart(&mut c[1], "det_mem", &mem, 1.0, VIOLET(), 90.0, &|v| fmt_bytes(v as u64));
+            c[2].label(caption("Disk I/O"));
+            viz_ui::history_chart(&mut c[2], "det_io", &io, 1024.0, TEAL(), 90.0, &|v| crate::procs::fmt_bps(f64::from(v)));
+        });
+        if self.sysx.proc_mem.0 != Some(pid) && !self.sysx.proc_mem_job.loading() {
+            self.sysx.proc_mem = (Some(pid), None);
+            self.sysx.proc_mem_job.data = None;
+            self.sysx.proc_mem_job.start(ui.ctx(), move || Ok(meminfo::process_memory(pid)));
+        }
+        self.sysx.proc_mem_job.poll();
+        if let Some(Ok(Some(m))) = self.sysx.proc_mem_job.data.as_ref() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(muted("Working set"));
+                ui.label(num(fmt_bytes(m.working_set)));
+                ui.add_space(10.0);
+                ui.label(muted("Private bytes"));
+                ui.label(num(fmt_bytes(m.private_bytes)));
+                ui.add_space(10.0);
+                ui.label(muted("Peak working set"));
+                ui.label(num(fmt_bytes(m.peak_working_set)));
+            });
+        }
+        ui.horizontal_wrapped(|ui| {
+            let path = self.insp.detail.ok().and_then(|d| d.path.clone());
+            if let Some(p) = path {
+                ui.label(muted("SHA-256"));
+                // Hashing runs on a worker thread so a large file never freezes the window.
+                let job = self.sysx.vt_hashes.entry(p.clone()).or_default();
+                job.poll();
+                if job.data.is_none() && !job.loading() && job.loaded_at.is_none() {
+                    let pp = p.clone();
+                    job.start(ui.ctx(), move || vt::file_sha256(&pp));
+                }
+                let text = match job.data.as_ref() {
+                    Some(Ok(h)) => h.clone(),
+                    Some(Err(e)) => e.clone(),
+                    None => "calculating…".to_owned(),
+                };
+                ui.label(num(text.clone()).size(11.5));
+                if ui.small_button(format!("{} Copy", icon::COPY)).clicked() {
+                    ui.ctx().copy_text(text);
+                }
+                self.vt_controls(ui, &p);
+            }
+        });
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+
+impl App {
+    /// Confirms turning VirusTotal off and deleting the saved key.
+    pub(crate) fn vt_delete_dialog(&mut self, ctx: &egui::Context) {
+        if !self.sysx.vt_confirm_delete {
+            return;
+        }
+        egui::Window::new("Turn off VirusTotal?").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(
+            ctx,
+            |ui| {
+                ui.label("Turn off VirusTotal lookups and delete the saved API key from Windows Credential Manager?");
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if crate::theme::danger_button(ui, true, "Turn off and delete key").clicked() {
+                        self.sysx.vt_msg = match crate::vt::delete_key() {
+                            Ok(()) => "VirusTotal lookups are off and the key was deleted.".to_owned(),
+                            Err(e) => format!("Could not delete the key: {e}"),
+                        };
+                        self.sysx.vt_jobs.clear();
+                        self.sysx.vt_confirm_delete = false;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.sysx.vt_confirm_delete = false;
+                    }
+                });
+            },
+        );
+    }
+}

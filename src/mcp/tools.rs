@@ -239,6 +239,37 @@ Per-process GPU use is not available on Windows without admin tools; use gpu_sta
                 &[],
             ),
         ),
+        read(
+            "memory_breakdown",
+            "Memory breakdown",
+            "Physical memory (total, in use, available, cached, free), commit charge and limit, kernel paged and nonpaged memory, and the processes using the most private bytes with working set and peak working set. Processes Windows only shows to administrators are counted.",
+            schema(json!({ "limit": limit_prop(20, 200) }), &[]),
+        ),
+        read(
+            "disk_usage",
+            "Disk usage of a folder",
+            "Sizes of a local folder and its largest sub-folders and files (read-only). Links and junctions are not followed. depth 0 to 3 controls how many levels are listed.",
+            schema(
+                json!({
+                    "path": { "type": "string", "maxLength": 260, "description": "Full path of a local folder, for example C:\\Users." },
+                    "depth": { "type": "integer", "minimum": 0, "maximum": 3, "default": 1 },
+                    "limit": limit_prop(20, 60)
+                }),
+                &["path"],
+            ),
+        ),
+        read(
+            "who_uses_file",
+            "Which program has a file open",
+            "Lists the programs that have a file open or loaded, using the Windows Restart Manager (read-only; nothing is closed).",
+            schema(json!({ "path": { "type": "string", "maxLength": 260, "description": "Full path of a local file." } }), &["path"]),
+        ),
+        read(
+            "trust_check",
+            "Trust check",
+            "Running programs and startup entries whose file is unsigned or has a signature that does not verify, with a location hint (Temp, Downloads, AppData). Offline; nothing is sent to VirusTotal.",
+            schema(json!({ "limit": limit_prop(50, 500) }), &[]),
+        ),
         Def {
             name: "end_process",
             title: "End a process",
@@ -366,6 +397,10 @@ pub fn call(srv: &mut Server, io: &mut dyn Io, name: &str, args: &Value) -> Resu
         "process_signatures" => super::inspect_tools::process_signatures(h, args),
         "network_endpoints" => super::inspect_tools::network_endpoints(h, args),
         "startup_entries" => super::inspect_tools::autoruns(h, args),
+        "memory_breakdown" => super::sysx_tools::memory_breakdown(h, args),
+        "disk_usage" => super::sysx_tools::disk_usage(h, args),
+        "who_uses_file" => super::sysx_tools::who_uses_file(h, args),
+        "trust_check" => super::sysx_tools::trust_check(h, args),
         "end_process" => actions::end_process(srv, io, args),
         "open_settings_page" => actions::open_settings_page(srv, io, args),
         "suspend_process" => actions::process_action(srv, io, args, actions::ProcAction::Suspend),

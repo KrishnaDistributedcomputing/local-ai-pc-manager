@@ -374,6 +374,10 @@ impl App {
                 });
             });
         });
+        // v0.14.0: live CPU, memory and disk charts, plus the file hash.
+        card(ui, |ui| {
+            self.detail_live_graphs(ui, pid);
+        });
     }
 
     /// The process table as a tree.

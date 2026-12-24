@@ -17,7 +17,8 @@
     "notes",
     "network_endpoints",
     "network_note",
-    "startup_entries"
+    "startup_entries",
+    "memory_breakdown"
   ],
   "properties": {
     "schema_version": {
@@ -387,6 +388,39 @@
           "signature": {
             "$ref": "#/$defs/signature"
           }
+        }
+      }
+    },
+    "memory_breakdown": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Physical memory and commit charge (added in Procwell 0.14.0). Sizes in MB.",
+      "properties": {
+        "physical_total_mb": {
+          "type": "number"
+        },
+        "physical_in_use_mb": {
+          "type": "number"
+        },
+        "physical_available_mb": {
+          "type": "number"
+        },
+        "cached_mb": {
+          "type": "number"
+        },
+        "commit_total_mb": {
+          "type": "number"
+        },
+        "commit_limit_mb": {
+          "type": "number"
+        },
+        "kernel_paged_mb": {
+          "type": "number"
+        },
+        "kernel_nonpaged_mb": {
+          "type": "number"
         }
       }
     }

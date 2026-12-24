@@ -668,6 +668,9 @@ impl App {
                         fmt_pct,
                     );
                     ui.add_space(4.0);
+                    ui.label(caption("Per core heatmap"));
+                    crate::viz_ui::core_heatmap(ui, "sys_cores", &s.per_core);
+                    ui.add_space(4.0);
                     ui.label(caption("Per core"));
                     let gap = 12.0;
                     let avail = ui.available_width();
@@ -910,6 +913,9 @@ fn gauge_card(
 /// A thin rounded progress bar.
 fn meter_bar(ui: &mut Ui, frac: f32, color: Color32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), Sense::hover());
+    // v0.14.0: ease the fill towards the new value (repaints only while it moves).
+    let key = egui::Id::unique(("meter_bar", rect.min.x.round() as i32, rect.min.y.round() as i32));
+    let frac = crate::viz_ui::animated(ui, key, frac.clamp(0.0, 1.0));
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::same(3), TRACK());
     let f = frac.clamp(0.0, 1.0);
