@@ -916,7 +916,7 @@ fn gauge_card(
             ui.label(semi(title));
         });
         // Big, clear number with a short caption, like a Windows 11 Settings stat tile.
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             ui.label(RichText::new(value).size(32.0).family(theme::semibold_family()).color(TEXT()));
             ui.label(caption(label));
