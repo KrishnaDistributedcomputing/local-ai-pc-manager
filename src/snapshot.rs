@@ -344,6 +344,36 @@ impl Snapshot {
             self.processes.drain(..cut);
             self.processes.sort_by_key(|p| p.pid);
         }
+        // Schema version 2 lists can be large too (hundreds of endpoints). If dropping processes is
+        // not enough, shorten them so the reply stays valid JSON instead of being cut by the server.
+        let mut endpoints_omitted = 0;
+        let mut startup_omitted = 0;
+        while size(&self) > max && !self.network_endpoints.is_empty() {
+            let over = size(&self) - max;
+            let per = size(&self) / (self.processes.len() + self.network_endpoints.len() + self.startup_entries.len()).max(1) + 1;
+            let cut = (over / per + 1).min(self.network_endpoints.len());
+            self.network_endpoints.truncate(self.network_endpoints.len() - cut);
+            endpoints_omitted += cut;
+        }
+        while size(&self) > max && !self.startup_entries.is_empty() {
+            self.startup_entries.pop();
+            startup_omitted += 1;
+        }
+        // The notes themselves take room, so trim a little more if they pushed it over.
+        while size(&self) + 400 > max && !self.network_endpoints.is_empty() && endpoints_omitted > 0 {
+            self.network_endpoints.pop();
+            endpoints_omitted += 1;
+        }
+        if endpoints_omitted > 0 {
+            self.notes.push(format!(
+                "{endpoints_omitted} network endpoints were left out so this reply fits the size limit. Use the network_endpoints tool or procwell.exe --snapshot for the complete list."
+            ));
+        }
+        if startup_omitted > 0 {
+            self.notes.push(format!(
+                "{startup_omitted} startup entries were left out so this reply fits the size limit. Use the startup_entries tool or procwell.exe --snapshot for the complete list."
+            ));
+        }
         self.summary.processes_omitted = self.summary.process_count.saturating_sub(self.processes.len());
         if self.summary.processes_omitted > 0 {
             self.notes.push(format!(

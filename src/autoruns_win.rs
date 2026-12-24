@@ -107,8 +107,83 @@ fn decode_xml(bytes: &[u8]) -> String {
     }
 }
 
+/// Logon and boot tasks from schtasks.exe. A standard user cannot list
+/// C:\Windows\System32\Tasks (access denied), but schtasks /query works without admin and
+/// reports the schedule type of each trigger ("At logon time", "At system start up").
+fn tasks_from_schtasks() -> Vec<Entry> {
+    let Ok(list) = crate::manage::imp::load_tasks() else { return Vec::new() };
+    let raw = SCHTASKS_TYPES.lock().map(|m| m.clone()).unwrap_or_default();
+    let mut out: Vec<Entry> = Vec::new();
+    for t in list {
+        let kinds: Vec<Kind> = raw
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case(&t.path))
+            .filter_map(|(_, ty)| {
+                let ty = ty.to_ascii_lowercase();
+                if ty.starts_with("at logon") {
+                    Some(Kind::LogonTask)
+                } else if ty.starts_with("at system start") {
+                    Some(Kind::BootTask)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let Some(&kind) = kinds.iter().min_by_key(|k| if **k == Kind::LogonTask { 0 } else { 1 }) else { continue };
+        if out.iter().any(|e| e.location.eq_ignore_ascii_case(&t.path)) {
+            continue;
+        }
+        let action = t.action.trim();
+        let program = if action.is_empty() || action.eq_ignore_ascii_case("COM handler") || action.eq_ignore_ascii_case("N/A") {
+            String::new()
+        } else {
+            program_from_command(action)
+        };
+        out.push(Entry {
+            kind,
+            location: t.path.clone(),
+            name: t.path.rsplit('\\').next().unwrap_or(&t.path).to_owned(),
+            program,
+            enabled: t.enabled,
+            signature: Default::default(),
+        });
+    }
+    out
+}
+
+static SCHTASKS_TYPES: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// Reads schtasks CSV and remembers (task path, schedule type) for each row, because a task with
+/// several triggers has one row per trigger and the parsed Task does not keep the type.
+fn remember_schedule_types() {
+    use std::process::{Command, Stdio};
+    let mut cmd = Command::new(crate::cmd::system_exe("schtasks.exe"));
+    cmd.args(["/query", "/fo", "csv", "/v"]).stdin(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(crate::cmd::CREATE_NO_WINDOW);
+    }
+    let Ok(out) = cmd.output() else { return };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut types = Vec::new();
+    let mut rdr = csv::ReaderBuilder::new().has_headers(false).flexible(true).from_reader(text.as_bytes());
+    for rec in rdr.records().flatten() {
+        if rec.len() > 18 {
+            types.push((rec.get(1).unwrap_or("").trim().to_owned(), rec.get(18).unwrap_or("").trim().to_owned()));
+        }
+    }
+    if let Ok(mut m) = SCHTASKS_TYPES.lock() {
+        *m = types;
+    }
+}
+
 fn tasks() -> Vec<Entry> {
     let root = PathBuf::from(crate::cmd::system_root()).join(r"System32\Tasks");
+    if std::fs::read_dir(&root).is_err() {
+        remember_schedule_types();
+        return tasks_from_schtasks();
+    }
     let mut out = Vec::new();
     let mut budget = 5000;
     walk_tasks(&root, &root, &mut out, &mut budget);

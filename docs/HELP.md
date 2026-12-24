@@ -76,7 +76,7 @@ If a browser or antivirus held the file back, right-click the file, choose **Pro
 | **Services** | Windows services with status, start type and account. You can start, stop, restart or change the start type after you confirm. About 40 critical services are protected and cannot be changed. |
 | **Event Logs** | Recent critical, error and warning events from the System and Application logs, and failed sign-ins from the Security log (last 24 hours or 7 days). |
 | **Scheduled Tasks** | Every Task Scheduler job with status, next run and what it runs. Jobs that start from Temp, AppData or Downloads are flagged. You can enable or disable one after you confirm. |
-| **Startup entries** | Read-only list of what starts automatically: Run and RunOnce entries, Startup folders, scheduled tasks that run at logon or boot, and services that start automatically, each with its program and signature status. Unsigned entries are highlighted. |
+| **Startup entries** | Read-only list of what starts automatically: Run and RunOnce entries, Startup folders, scheduled tasks that run at logon or boot, and services that start automatically, each with its program and signature status. Unsigned entries are highlighted. Scheduled tasks are read from the task files when Windows allows it, otherwise with schtasks.exe, which works without administrator rights. |
 
 ### Security
 

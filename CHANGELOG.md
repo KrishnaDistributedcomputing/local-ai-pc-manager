@@ -16,6 +16,7 @@ GitHub releases page.
 - **Fix:** the process tree's cycle check was quadratic, so a very deep tree was slow; it is now linear.
 - Runs without administrator rights (`asInvoker`), for Microsoft Store packaging later.
 - **Docs:** `AGENTS.md` (points to the Grok Bot engineering rules) and `FEATURE_MAP.md`.
+- **Fixes after testing on a Windows PC as a standard user:** scheduled tasks at logon or boot were missing because a standard user cannot list the task folder; they are now read with schtasks.exe. Store (MSIX) apps, which are signed as a package rather than per file, are no longer marked unsigned. An MCP snapshot reply that was too long because of hundreds of network endpoints was cut mid-JSON; it is now shortened and stays valid JSON, with a note.
 
 ## v0.11.0 — Renamed to Procwell, and process snapshots
 

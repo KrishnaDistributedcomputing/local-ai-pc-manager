@@ -912,3 +912,21 @@ fn snapshot_v2_has_signatures_endpoints_and_startup_entries_redacted() {
     assert!(!snap.network_endpoints.is_empty() && !snap.startup_entries.is_empty());
     assert!(snap.processes.iter().all(|p| !p.signature.status.is_empty()));
 }
+
+#[test]
+fn snapshot_fit_also_shortens_endpoints_and_stays_valid_json() {
+    let mut s = snap();
+    let one = s.network_endpoints[0].clone();
+    for i in 0..3000 {
+        let mut e = one.clone();
+        e.local_port = (i % 60000) as u16;
+        s.network_endpoints.push(e);
+    }
+    let fitted = s.fit(60_000, |x| x.to_json_compact().chars().count());
+    let text = fitted.to_json_compact();
+    assert!(text.chars().count() <= 60_000, "{}", text.chars().count());
+    let v: Value = serde_json::from_str(&text).expect("valid JSON");
+    assert_eq!(v["schema_version"], 2);
+    assert!(fitted.network_endpoints.len() < 3000);
+    assert!(fitted.notes.iter().any(|n| n.contains("network endpoints were left out")));
+}

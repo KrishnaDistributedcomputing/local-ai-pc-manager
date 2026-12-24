@@ -315,7 +315,12 @@ pub fn signature_of(path: &str) -> SigInfo {
     }
     let info = match crate::launch_win::open_locked(path) {
         Ok(file) => {
-            let status = map_sig(crate::launch_win::signature(&file));
+            let mut status = map_sig(crate::launch_win::signature(&file));
+            // Store (MSIX/AppX) apps are signed as a package (AppxSignature.p7x), not per file, so a
+            // file under WindowsApps without its own signature is not "unsigned".
+            if status == Sig::Unsigned && path.to_ascii_lowercase().contains("\\program files\\windowsapps\\") {
+                status = Sig::Unavailable;
+            }
             let signer = if status == Sig::Signed || status == Sig::Invalid { embedded_signer(&file.final_path) } else { None };
             SigInfo { status, signer }
         }

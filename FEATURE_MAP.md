@@ -80,7 +80,7 @@ Removed:
 
 ### Startup entries
 - Entry point: Sidebar > Manage > Startup entries.
-- Expected behavior: read-only list of Run/RunOnce (HKCU, HKLM, 32-bit view), Startup folders, scheduled tasks at logon or boot, and auto-start services, with program path (no arguments), enabled state and signature.
+- Expected behavior: read-only list of Run/RunOnce (HKCU, HKLM, 32-bit view), Startup folders, scheduled tasks at logon or boot, and auto-start services, with program path (no arguments), enabled state and signature. Tasks come from the task files, or from schtasks.exe when a standard user cannot list that folder. Store apps signed only as a package show "Not available" rather than unsigned.
 - Verification: unit tests in autoruns.rs; runtime check on Windows.
 
 ### Suspend, resume, end process tree
