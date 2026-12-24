@@ -687,7 +687,6 @@ pub fn page_header(ui: &mut Ui, icon: &str, title: &str, subtitle: &str, mut rig
             stacked = false;
         } else {
             stacked = true;
-
         }
     });
     if stacked {

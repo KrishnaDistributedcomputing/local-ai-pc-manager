@@ -475,7 +475,10 @@ impl App {
                 ui.selectable_value(&mut self.mgmt.sw_sort, SwSort::Installed, "Newest");
                 ui.selectable_value(&mut self.mgmt.sw_sort, SwSort::Size, "Size");
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.add(egui::Label::new(caption(format!("{} of {total} programs · {} on disk", list.len(), fmt_bytes(total_kb * 1024)))).wrap());
+                    ui.add(
+                        egui::Label::new(caption(format!("{} of {total} programs · {} on disk", list.len(), fmt_bytes(total_kb * 1024))))
+                            .wrap(),
+                    );
                 });
             });
         });
