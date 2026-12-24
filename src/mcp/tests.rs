@@ -160,6 +160,22 @@ impl Host for Fake {
     fn log_action(&self, line: &str) {
         self.calls.borrow_mut().logged.push(line.to_owned());
     }
+    // Made-up inspection data on every platform, so these tests do not depend on the CI runner's own processes.
+    fn proc_detail(&self, pid: u32, name: &str) -> crate::inspect::Detail {
+        crate::inspect_demo::detail(pid, name)
+    }
+    fn signatures(&self, paths: &[String]) -> std::collections::HashMap<String, crate::inspect::SigInfo> {
+        crate::inspect_demo::signatures(paths)
+    }
+    fn find_module(&self, query: &str, pids: &[u32]) -> (Vec<(u32, Vec<String>)>, usize) {
+        crate::inspect_demo::find_module(query, pids)
+    }
+    fn endpoints(&self) -> Result<Vec<crate::netconn::Endpoint>, String> {
+        crate::netconn_demo::endpoints()
+    }
+    fn autoruns(&self) -> Vec<crate::autoruns::Entry> {
+        crate::autoruns_demo::collect()
+    }
     fn now(&self) -> i64 {
         1_800_000_000
     }

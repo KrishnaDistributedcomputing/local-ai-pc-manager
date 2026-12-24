@@ -37,7 +37,8 @@ mod heal_ops;
 mod heal_page;
 
 mod autoruns;
-#[cfg(not(windows))]
+// The demo data is also used by the MCP tests, so they see the same made-up PC on Windows.
+#[cfg(any(not(windows), test))]
 mod autoruns_demo;
 #[cfg(windows)]
 mod autoruns_win;
@@ -46,7 +47,8 @@ mod icons;
 mod idle;
 mod insight;
 mod inspect;
-#[cfg(not(windows))]
+// The demo data is also used by the MCP tests, so they see the same made-up PC on Windows.
+#[cfg(any(not(windows), test))]
 mod inspect_demo;
 mod inspect_page;
 #[cfg(windows)]
@@ -65,7 +67,8 @@ mod manage_pages;
 mod manage_win;
 mod mcp;
 mod netconn;
-#[cfg(not(windows))]
+// The demo data is also used by the MCP tests, so they see the same made-up PC on Windows.
+#[cfg(any(not(windows), test))]
 mod netconn_demo;
 #[cfg(windows)]
 mod netconn_win;
