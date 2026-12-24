@@ -303,7 +303,9 @@ pub fn apply_theme(ctx: &egui::Context) {
         s.spacing.button_padding = Vec2::new(14.0, 8.0);
         s.spacing.interact_size = Vec2::new(40.0, 34.0);
         s.spacing.window_margin = Margin::same(16);
-        s.spacing.scroll = egui::style::ScrollStyle::solid();
+        // Floating scroll bars overlay the content instead of taking width, so a vertical bar
+        // does not make the page slightly too wide and show a needless horizontal bar.
+        s.spacing.scroll = egui::style::ScrollStyle::thin();
         s.spacing.scroll.bar_width = 8.0;
         s.spacing.scroll.bar_inner_margin = 2.0;
         s.spacing.scroll.bar_outer_margin = 2.0;
