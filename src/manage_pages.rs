@@ -461,7 +461,7 @@ impl App {
         let total_kb: u64 = all.iter().filter_map(|p| p.size_kb).sum();
         let total = all.len();
         card(ui, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(icon::MAGNIFYING_GLASS).color(MUTED()));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.mgmt.sw_search)
@@ -475,7 +475,7 @@ impl App {
                 ui.selectable_value(&mut self.mgmt.sw_sort, SwSort::Installed, "Newest");
                 ui.selectable_value(&mut self.mgmt.sw_sort, SwSort::Size, "Size");
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(caption(format!("{} of {total} programs · {} on disk", list.len(), fmt_bytes(total_kb * 1024))));
+                    ui.add(egui::Label::new(caption(format!("{} of {total} programs · {} on disk", list.len(), fmt_bytes(total_kb * 1024)))).wrap());
                 });
             });
         });
