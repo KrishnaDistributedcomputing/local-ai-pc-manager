@@ -219,7 +219,7 @@ pub fn build(h: &dyn Host, red: &Redactor, top_n: usize) -> Snapshot {
                 pid: r.pid,
                 parent_pid: m.and_then(|m| m.parent),
                 name: clean(&r.name),
-                exe_path: exe.map(&clean),
+                exe_path: exe.map(clean),
                 cpu_percent: cpu,
                 memory_mb: mb(r.mem_bytes),
                 start_time: m.filter(|m| m.start_unix > 0).map(|m| iso_utc(m.start_unix as i64)),
@@ -268,7 +268,7 @@ pub fn build(h: &dyn Host, red: &Redactor, top_n: usize) -> Snapshot {
             name: clean(&e.name),
             program: clean(&e.program),
             enabled: e.enabled,
-            signature: Signature { signer: e.signature.signer.as_deref().map(&clean), ..Signature::from(&e.signature) },
+            signature: Signature { signer: e.signature.signer.as_deref().map(clean), ..Signature::from(&e.signature) },
         })
         .collect();
 

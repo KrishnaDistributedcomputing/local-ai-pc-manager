@@ -103,8 +103,9 @@ r = s.request("tools/list")
 names = [t["name"] for t in r["result"]["tools"]]
 say("-> tools/list: " + ", ".join(names))
 check(all(t["annotations"]["readOnlyHint"] for t in r["result"]["tools"]), "every listed tool is read-only")
-check("end_process" not in names and "open_settings_page" not in names, "action tools are hidden without --allow-actions")
-check(len(names) == 15, "15 read tools listed")
+check(not any(n in names for n in ["end_process", "open_settings_page", "suspend_process", "resume_process", "end_process_tree"]), "action tools are hidden without --allow-actions")
+check(len(names) == 20, "20 read tools listed")
+check(all(n in names for n in ["process_modules", "find_dll", "process_signatures", "network_endpoints", "startup_entries"]), "v0.12.0 read tools are listed")
 check("snapshot_processes" in names, "snapshot_processes is listed without --allow-actions")
 for name, args in [
     ("system_summary", {}),
@@ -124,6 +125,11 @@ for name, args in [
     ("installed_apps", {"query": "code", "limit": 5}),
     ("recent_health_findings", {"limit": 5}),
     ("snapshot_processes", {"top_n": 5}),
+    ("process_modules", {"pid": 14212}),
+    ("find_dll", {"query": "ntdll.dll"}),
+    ("process_signatures", {}),
+    ("network_endpoints", {}),
+    ("startup_entries", {}),
 ]:
     r = s.call(name, args)
     ok = "result" in r and r["result"]["isError"] is False
@@ -140,10 +146,11 @@ check("dana" not in t.lower() and "<user>" in t, "profile folder in a program pa
 r = s.call("snapshot_processes", {"top_n": 3})
 t = r["result"]["content"][0]["text"]
 snap = json.loads(t)
-check(snap["schema_version"] == 1 and snap["summary"]["top_n"] == 3 and len(snap["summary"]["top_cpu"]) == 3, "snapshot_processes json: schema_version 1, top_n honoured")
+check(snap["schema_version"] == 2 and snap["summary"]["top_n"] == 3 and len(snap["summary"]["top_cpu"]) == 3, "snapshot_processes json: schema_version 2, top_n honoured")
 check(len(snap["processes"]) == snap["summary"]["process_count"] and snap["summary"]["processes_omitted"] == 0, "snapshot lists every process")
-check(set(snap["processes"][0]) == {"pid", "parent_pid", "name", "exe_path", "cpu_percent", "memory_mb", "start_time", "status", "flags"}, "snapshot process fields")
+check(set(snap["processes"][0]) == {"pid", "parent_pid", "name", "exe_path", "cpu_percent", "memory_mb", "start_time", "status", "flags", "signature"}, "snapshot process fields")
 check("dana" not in t.lower() and "<user>" in t, "snapshot json is redacted (profile folder -> <user>)")
+check(isinstance(snap.get("network_endpoints"), list) and isinstance(snap.get("startup_entries"), list), "snapshot schema 2 has network_endpoints and startup_entries")
 check('"command_line"' not in t and "cmdline" not in t.lower(), "snapshot has no command-line field")
 try:
     import jsonschema
@@ -162,7 +169,7 @@ rl = s.request("resources/list")
 check("procwell://snapshot/latest" in [x["uri"] for x in rl["result"]["resources"]], "resource procwell://snapshot/latest is listed")
 for uri in ["procwell://snapshot/latest", "process-manager://snapshot/latest", "processmanager://snapshot/latest"]:
     rr = s.request("resources/read", {"uri": uri}, show=False)
-    ok = "result" in rr and json.loads(rr["result"]["contents"][0]["text"])["schema_version"] == 1
+    ok = "result" in rr and json.loads(rr["result"]["contents"][0]["text"])["schema_version"] == 2
     check(ok, "resource read " + uri)
 
 r = s.call("get_process", {"pid": 99999999})

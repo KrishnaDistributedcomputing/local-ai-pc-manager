@@ -302,7 +302,7 @@ fn weighted(items: impl Iterator<Item = Agg>) -> Option<(f32, f32, usize)> {
         peak = peak.max(a.max);
         mins += 1;
     }
-    (n > 0).then(|| ((sum / n as f64) as f32, peak, mins))
+    (n > 0).then_some(((sum / n as f64) as f32, peak, mins))
 }
 
 impl History {

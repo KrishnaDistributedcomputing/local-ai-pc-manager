@@ -289,6 +289,24 @@ fn demo_sample(tick: u32) -> Vec<GpuSample> {
     }]
 }
 
+/// The GPU's name and video memory, for the AI pages that suggest which models fit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GpuFacts {
+    pub name: String,
+    pub total_mb: u32,
+    pub free_mb: Option<u32>,
+}
+
+pub fn gpu_facts(info: &GpuInfo) -> Option<GpuFacts> {
+    let s = info.samples.first().filter(|_| info.status == GpuStatus::Ok)?;
+    let total = s.mem_total_mb?;
+    Some(GpuFacts {
+        name: s.name.clone(),
+        total_mb: total.round() as u32,
+        free_mb: s.mem_used_mb.map(|u| (total - u).max(0.0).round() as u32),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,22 +359,4 @@ mod tests {
         i.push(parse_smi(GOOD).unwrap());
         assert_eq!(i.max_temp(), Some(74.0));
     }
-}
-
-/// The GPU's name and video memory, for the AI pages that suggest which models fit.
-#[derive(Clone, Debug, PartialEq)]
-pub struct GpuFacts {
-    pub name: String,
-    pub total_mb: u32,
-    pub free_mb: Option<u32>,
-}
-
-pub fn gpu_facts(info: &GpuInfo) -> Option<GpuFacts> {
-    let s = info.samples.first().filter(|_| info.status == GpuStatus::Ok)?;
-    let total = s.mem_total_mb?;
-    Some(GpuFacts {
-        name: s.name.clone(),
-        total_mb: total.round() as u32,
-        free_mb: s.mem_used_mb.map(|u| (total - u).max(0.0).round() as u32),
-    })
 }

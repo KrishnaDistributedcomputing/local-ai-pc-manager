@@ -588,7 +588,7 @@ pub fn recent_drain_w(mins: &[Minute], now: i64) -> Option<f32> {
         n += u64::from(m.batt.dis_n);
         cnt += 1;
     }
-    (cnt >= 5 && n > 0).then(|| (sum / n as f64) as f32)
+    (cnt >= 5 && n > 0).then_some((sum / n as f64) as f32)
 }
 
 /// A point of the chart.

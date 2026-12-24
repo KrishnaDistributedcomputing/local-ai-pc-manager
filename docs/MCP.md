@@ -67,7 +67,7 @@ A snapshot is one document that records **every running process** at one moment,
 | MCP resource `procwell://snapshot/latest` | The same JSON, taken fresh when the resource is read. |
 | Command line `procwell.exe --snapshot [--format json\|md\|both] [--out <folder>] [--stdout]` | Writes `snapshot-<UTC time>.json` and/or `.md` to `%LocalAppData%\Windows Toolbox\snapshots\` (or `--out`), prints the paths and exits 0. No window. `--stdout` prints the JSON (or the Markdown with `--format md`) instead of writing files. Also in the app: *Processes → Export snapshot*, and in VS Code: *Procwell: Export Snapshot*. |
 
-**What is in it** (schema: [snapshot.schema.json](snapshot.schema.json), `schema_version` 1): a timestamp (UTC), a host summary (OS, CPU, memory, uptime), a summary with the top CPU and memory users, and every process with PID, parent PID, name, program path, CPU % (of the whole CPU), memory MB, start time and status. The Markdown report has the summary, top CPU, top memory, flagged processes and the full table.
+**What is in it** (schema: [snapshot.schema.json](snapshot.schema.json), `schema_version` 2 since v0.12.0): a timestamp (UTC), a host summary (OS, CPU, memory, uptime), a summary with the top CPU and memory users, and every process with PID, parent PID, name, program path, CPU % (of the whole CPU), memory MB, start time and status. The Markdown report has the summary, top CPU, top memory, flagged processes and the full table.
 
 **Flags** are simple hints, with the thresholds written into each snapshot: `high_cpu` (25% or more of the whole CPU), `high_memory` (2 GB or more, or 10% or more of RAM) and `running_from_temp` (the program file is in a Temp folder).
 
