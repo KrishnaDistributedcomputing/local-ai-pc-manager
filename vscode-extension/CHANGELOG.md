@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.0
+
+- Works with Procwell 0.13.0 (visual redesign of the app; the MCP tools are unchanged).
+
 ## 0.12.0
 
 - Works with Procwell 0.12.0. The MCP server it registers has the new read tools `process_modules`, `find_dll`, `process_signatures`, `network_endpoints` and `startup_entries`, and snapshots use schema version 2. With actions allowed, `suspend_process`, `resume_process` and `end_process_tree` are also available, each with confirmation.
