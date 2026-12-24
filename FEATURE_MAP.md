@@ -17,6 +17,8 @@ Added:
 - MCP action tools (only with --allow-actions, confirmed): suspend_process, resume_process, end_process_tree.
 - Snapshot schema version 2: per-process signature, network endpoints, startup entries.
 - IPv6 address redaction.
+- Appearance: Light is the default (first run, and when nothing is saved). Dark and System (follows Windows) can be picked with the Appearance menu at the bottom of the sidebar; the choice is saved in %LocalAppData%\Windows Toolbox\appearance.txt.
+- Fix: on a PC with many processes, selecting a process pushed its details below all rows; the list and tree now leave room for the details panel.
 
 Removed:
 - GPU Trainer (idle-time training supervisor), its one-click setup, the bundled training job (assets/trainer-job), its page, settings, confirmation secret, Guide entry, screenshots and docs. The GPU usage and temperature readings on the Dashboard and in gpu_status stay.
@@ -38,6 +40,7 @@ Removed:
 | Headless snapshot | procwell.exe --snapshot | JSON and Markdown capture for scripts and agents. |
 | MCP server | procwell.exe --mcp | Read-only tools for AI assistants; actions only with --allow-actions. |
 | VS Code extension | vscode-extension/ | Views in VS Code and MCP registration. |
+| Appearance | Sidebar, bottom: Appearance | Light (default), Dark, or System (follows Windows). |
 
 ## New features in detail
 

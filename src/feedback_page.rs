@@ -179,8 +179,8 @@ impl App {
         ui.spacing_mut().item_spacing.y = 14.0;
         page_header(ui, icon::LIGHTBULB, "Feedback & issues", "Tell us what broke, what you would like, or what you think", |_| {});
 
-        notice(ui, AMBER, |ui| {
-            ui.label(semi("Beta software").color(AMBER));
+        notice(ui, AMBER(), |ui| {
+            ui.label(semi("Beta software").color(AMBER()));
             ui.label(ink("This app is in active development. Bugs are expected, so a report helps a lot."));
             ui.label(caption("Nothing is sent from this app. You read the text first, then “Send” opens a GitHub page in your browser and you press Submit there (a free GitHub account is needed). You can also copy the text or save it to a file."));
         });
@@ -247,7 +247,7 @@ impl App {
                         ui.label(semi("Rating (optional)"));
                         for n in 1..=5u8 {
                             let on = n <= fb.draft.rating;
-                            let star = RichText::new(icon::STAR).size(22.0).color(if on { AMBER } else { FAINT });
+                            let star = RichText::new(icon::STAR).size(22.0).color(if on { AMBER() } else { FAINT() });
                             if ui.add(egui::Button::new(star).frame(false)).on_hover_text(format!("{n} of 5")).clicked() {
                                 fb.draft.rating = if fb.draft.rating == n { 0 } else { n };
                             }
@@ -273,7 +273,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(semi("Preview (you can edit it)"));
                         if fb.draft.details_edited {
-                            theme::pill(ui, None, "edited by you", AMBER);
+                            theme::pill(ui, None, "edited by you", AMBER());
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui.button(format!("{}  Rebuild from this PC", icon::ARROWS_CLOCKWISE)).clicked() {
@@ -321,7 +321,7 @@ impl App {
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(h2("Preview of the report"));
-                theme::pill(ui, None, d.kind.github_label(), MUTED);
+                theme::pill(ui, None, d.kind.github_label(), MUTED());
             });
             ui.label(caption("This is the text that will be sent. Personal details were replaced (for example your Windows user name shows as <user>). You can still change anything on GitHub before you submit."));
             ui.add(
@@ -331,7 +331,7 @@ impl App {
                     .desired_width(f32::INFINITY),
             );
             if link.truncated {
-                ui.label(caption(format!("This report is too long for a link ({} characters, the limit is {}). Send will copy the full text to your clipboard and open GitHub with the start of it. Paste to replace the text there.", feedback::pct(&body).len(), feedback::URL_BUDGET)).color(AMBER));
+                ui.label(caption(format!("This report is too long for a link ({} characters, the limit is {}). Send will copy the full text to your clipboard and open GitHub with the start of it. Paste to replace the text there.", feedback::pct(&body).len(), feedback::URL_BUDGET)).color(AMBER()));
             } else {
                 ui.label(caption(format!(
                     "The whole report fits in the link ({} of {} characters).",
@@ -430,7 +430,7 @@ impl App {
             feedback::clear_draft();
         }
         if let Some((ok, m)) = self.feedback.msg.clone() {
-            notice(ui, if ok { GREEN } else { RED }, |ui| {
+            notice(ui, if ok { GREEN() } else { RED() }, |ui| {
                 ui.add(egui::Label::new(ink(m)).wrap());
             });
         }

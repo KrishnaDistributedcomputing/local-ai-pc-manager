@@ -14,6 +14,8 @@ GitHub releases page.
 - **Removed: the GPU Trainer** (idle-time training supervisor), its one-click setup, the bundled training job, its settings, its Guide entry, screenshots and docs. The GPU usage and temperature readings stay. Old settings files still load; a leftover `trainer` folder is ignored.
 - **Fix:** IPv6 addresses were not redacted in MCP output and snapshots; they now become `<ip>` (loopback `::1` and `::` stay).
 - **Fix:** the process tree's cycle check was quadratic, so a very deep tree was slow; it is now linear.
+- **Appearance:** Light is now the default. Earlier versions were always dark and had no theme setting, so nothing was saved; Dark and the new System option (follows Windows) can be picked under **Appearance** at the bottom of the sidebar. The choice is saved in `%LocalAppData%\Windows Toolbox\appearance.txt`.
+- **Fix:** on a PC with many processes, selecting a process left its details panel below all the rows, out of sight. The list and tree now leave room for the details, and the page scrolls.
 - Runs without administrator rights (`asInvoker`), for Microsoft Store packaging later.
 - **Docs:** `AGENTS.md` (points to the Grok Bot engineering rules) and `FEATURE_MAP.md`.
 - **Fixes after testing on a Windows PC as a standard user:** scheduled tasks at logon or boot were missing because a standard user cannot list the task folder; they are now read with schtasks.exe. Store (MSIX) apps, which are signed as a package rather than per file, are no longer marked unsigned. An MCP snapshot reply that was too long because of hundreds of network endpoints was cut mid-JSON; it is now shortened and stays valid JSON, with a note.

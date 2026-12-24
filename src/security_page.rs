@@ -11,9 +11,9 @@ use crate::App;
 
 fn status_color(s: Status) -> Color32 {
     match s {
-        Status::Pass => GREEN,
-        Status::Warn => AMBER,
-        Status::Fail => RED,
+        Status::Pass => GREEN(),
+        Status::Warn => AMBER(),
+        Status::Fail => RED(),
     }
 }
 
@@ -51,9 +51,9 @@ impl App {
                             });
                             ui.horizontal(|ui| {
                                 let (p, w, f) = self.scan.counts();
-                                pill(ui, Some(icon::CHECK_CIRCLE), &format!("{p} pass"), GREEN);
-                                pill(ui, Some(icon::WARNING), &format!("{w} warn"), AMBER);
-                                pill(ui, Some(icon::X_CIRCLE), &format!("{f} fail"), RED);
+                                pill(ui, Some(icon::CHECK_CIRCLE), &format!("{p} pass"), GREEN());
+                                pill(ui, Some(icon::WARNING), &format!("{w} warn"), AMBER());
+                                pill(ui, Some(icon::X_CIRCLE), &format!("{f} fail"), RED());
                             });
                             if self.scan.running() {
                                 ui.label(caption(format!("Scanning… {}/{} checks done", self.scan.done(), Scan::titles().count())));
@@ -76,15 +76,15 @@ impl App {
         });
 
         if !self.scan.admin {
-            notice(ui, AMBER, |ui| {
+            notice(ui, AMBER(), |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(icon::WARNING).size(16.0).color(AMBER));
+                    ui.label(RichText::new(icon::WARNING).size(16.0).color(AMBER()));
                     ui.label(
                         RichText::new(
                             "Not running as administrator. BitLocker, process paths and port owners may be incomplete. \
                              Right-click the app and choose \"Run as administrator\" for full coverage.",
                         )
-                        .color(AMBER),
+                        .color(AMBER()),
                     );
                 });
             });
@@ -138,12 +138,12 @@ impl App {
                                 for d in &c.details {
                                     ui.horizontal_wrapped(|ui| {
                                         let (dot, color) = match d.sev {
-                                            Sev::Info => (icon::DOT_OUTLINE, theme::FAINT),
-                                            Sev::Warn => (icon::WARNING, AMBER),
-                                            Sev::Bad => (icon::X_CIRCLE, RED),
+                                            Sev::Info => (icon::DOT_OUTLINE, theme::FAINT()),
+                                            Sev::Warn => (icon::WARNING, AMBER()),
+                                            Sev::Bad => (icon::X_CIRCLE, RED()),
                                         };
                                         ui.label(RichText::new(dot).color(color));
-                                        ui.label(RichText::new(&d.text).color(if d.sev == Sev::Info { TEXT } else { color }));
+                                        ui.label(RichText::new(&d.text).color(if d.sev == Sev::Info { TEXT() } else { color }));
                                         let startup = c.title.to_ascii_lowercase().contains("startup");
                                         if (startup || d.sev != Sev::Info)
                                             && ui

@@ -123,10 +123,10 @@ fn refresh_button(ui: &mut Ui, busy: bool) -> bool {
 }
 
 fn error_card(ui: &mut Ui, what: &str, e: &str) {
-    notice(ui, AMBER, |ui| {
+    notice(ui, AMBER(), |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(icon::WARNING).size(16.0).color(AMBER));
-            ui.label(RichText::new(format!("{what}: {e}")).color(AMBER));
+            ui.label(RichText::new(icon::WARNING).size(16.0).color(AMBER()));
+            ui.label(RichText::new(format!("{what}: {e}")).color(AMBER()));
         });
         crate::feedback::report_button(ui, what, &format!("{what}: {e}"));
     });
@@ -135,9 +135,9 @@ fn error_card(ui: &mut Ui, what: &str, e: &str) {
 fn level_color(l: Level) -> Color32 {
     match l {
         Level::Critical => Color32::from_rgb(244, 63, 94),
-        Level::Error => RED,
-        Level::Warning => AMBER,
-        Level::AuditFailure => VIOLET,
+        Level::Error => RED(),
+        Level::Warning => AMBER(),
+        Level::AuditFailure => VIOLET(),
     }
 }
 
@@ -152,9 +152,9 @@ fn level_icon(l: Level) -> &'static str {
 
 fn state_color(state: &str) -> Color32 {
     match state {
-        "Running" | "Ready" => GREEN,
-        "Stopped" | "Disabled" => FAINT,
-        _ => AMBER,
+        "Running" | "Ready" => GREEN(),
+        "Stopped" | "Disabled" => FAINT(),
+        _ => AMBER(),
     }
 }
 
@@ -249,11 +249,11 @@ impl App {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
             ui.columns(4, |c| {
-                stat_tile(&mut c[0], icon::LAPTOP, ACCENT, "Device", &g(&inv.system, "Model"), &g(&inv.system, "Manufacturer"));
+                stat_tile(&mut c[0], icon::LAPTOP, ACCENT(), "Device", &g(&inv.system, "Model"), &g(&inv.system, "Manufacturer"));
                 stat_tile(
                     &mut c[1],
                     icon::WINDOWS_LOGO,
-                    TEAL,
+                    TEAL(),
                     "Operating system",
                     &g(&inv.os, "Edition").replace("Microsoft ", ""),
                     &format!("{} · build {}", g(&inv.os, "Version"), g(&inv.os, "Build")),
@@ -261,13 +261,13 @@ impl App {
                 stat_tile(
                     &mut c[2],
                     icon::CPU,
-                    RED,
+                    RED(),
                     "Processor",
                     &short_cpu(&g(&inv.cpu, "Model")),
                     &(g(&inv.cpu, "Cores / threads").replace(" / ", " cores · ") + " threads"),
                 );
                 let slots = inv.mem_slots.map_or(String::new(), |s| format!("{} of {s} slots used", inv.memory.len()));
-                stat_tile(&mut c[3], icon::MEMORY, VIOLET, "Memory", &fmt_bytes(inv.mem_total), &slots);
+                stat_tile(&mut c[3], icon::MEMORY, VIOLET(), "Memory", &fmt_bytes(inv.mem_total), &slots);
             });
         });
 
@@ -275,11 +275,11 @@ impl App {
             ui.spacing_mut().item_spacing.x = 16.0;
             ui.columns(2, |c| {
                 card_eq(&mut c[0], "inv1", 0, |ui| {
-                    section_title(ui, icon::IDENTIFICATION_CARD, ACCENT, "System");
+                    section_title(ui, icon::IDENTIFICATION_CARD, ACCENT(), "System");
                     kv_grid(ui, "inv_sys", &inv.system);
                 });
                 card_eq(&mut c[1], "inv1", 1, |ui| {
-                    section_title(ui, icon::WINDOWS_LOGO, TEAL, "Operating system");
+                    section_title(ui, icon::WINDOWS_LOGO, TEAL(), "Operating system");
                     kv_grid(ui, "inv_os", &inv.os);
                 });
             });
@@ -288,11 +288,11 @@ impl App {
             ui.spacing_mut().item_spacing.x = 16.0;
             ui.columns(2, |c| {
                 card_eq(&mut c[0], "inv2", 0, |ui| {
-                    section_title(ui, icon::CPU, RED, "Processor");
+                    section_title(ui, icon::CPU, RED(), "Processor");
                     kv_grid(ui, "inv_cpu", &inv.cpu);
                 });
                 card_eq(&mut c[1], "inv2", 1, |ui| {
-                    section_title(ui, icon::CIRCUITRY, AMBER, "BIOS and motherboard");
+                    section_title(ui, icon::CIRCUITRY, AMBER(), "BIOS and motherboard");
                     kv_grid(ui, "inv_fw", &inv.firmware);
                 });
             });
@@ -302,7 +302,7 @@ impl App {
             ui.spacing_mut().item_spacing.x = 16.0;
             ui.columns(2, |c| {
                 card_eq(&mut c[0], "inv3", 0, |ui| {
-                    section_title(ui, icon::MEMORY, VIOLET, "Memory modules");
+                    section_title(ui, icon::MEMORY, VIOLET(), "Memory modules");
                     if inv.memory.is_empty() {
                         ui.label(muted("Module details are not available."));
                     }
@@ -321,7 +321,7 @@ impl App {
                     });
                 });
                 card_eq(&mut c[1], "inv3", 1, |ui| {
-                    section_title(ui, icon::HARD_DRIVES, AMBER, "Storage");
+                    section_title(ui, icon::HARD_DRIVES, AMBER(), "Storage");
                     if inv.disks.is_empty() {
                         ui.label(muted("No physical disks reported."));
                     }
@@ -331,7 +331,7 @@ impl App {
                         }
                         ui.horizontal(|ui| {
                             ui.label(
-                                RichText::new(if d.media == "HDD" { icon::HARD_DRIVE } else { icon::LIGHTNING }).size(18.0).color(MUTED),
+                                RichText::new(if d.media == "HDD" { icon::HARD_DRIVE } else { icon::LIGHTNING }).size(18.0).color(MUTED()),
                             );
                             ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 2.0;
@@ -340,10 +340,10 @@ impl App {
                             });
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 let (c, ic) = match d.health.as_str() {
-                                    "Healthy" => (GREEN, icon::CHECK_CIRCLE),
-                                    "Unknown" => (MUTED, icon::QUESTION),
-                                    "Warning" => (AMBER, icon::WARNING),
-                                    _ => (RED, icon::X_CIRCLE),
+                                    "Healthy" => (GREEN(), icon::CHECK_CIRCLE),
+                                    "Unknown" => (MUTED(), icon::QUESTION),
+                                    "Warning" => (AMBER(), icon::WARNING),
+                                    _ => (RED(), icon::X_CIRCLE),
                                 };
                                 pill(ui, Some(ic), &d.health, c);
                             });
@@ -357,7 +357,7 @@ impl App {
             ui.spacing_mut().item_spacing.x = 16.0;
             ui.columns(2, |c| {
                 card_eq(&mut c[0], "inv4", 0, |ui| {
-                    section_title(ui, icon::MONITOR, GREEN, "Graphics");
+                    section_title(ui, icon::MONITOR, GREEN(), "Graphics");
                     for (i, gpu) in inv.gpus.iter().enumerate() {
                         if i > 0 {
                             ui.separator();
@@ -374,7 +374,7 @@ impl App {
                     }
                 });
                 card_eq(&mut c[1], "inv4", 1, |ui| {
-                    section_title(ui, icon::NETWORK, ACCENT, "Network adapters");
+                    section_title(ui, icon::NETWORK, ACCENT(), "Network adapters");
                     for (i, n) in inv.nics.iter().enumerate() {
                         if i > 0 {
                             ui.separator();
@@ -382,7 +382,7 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.label(semi(&n.name));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                pill(ui, None, if n.dhcp { "DHCP" } else { "Static" }, if n.dhcp { ACCENT } else { MUTED });
+                                pill(ui, None, if n.dhcp { "DHCP" } else { "Static" }, if n.dhcp { ACCENT() } else { MUTED() });
                             });
                         });
                         let rows = vec![
@@ -443,7 +443,7 @@ impl App {
         let total = all.len();
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(icon::MAGNIFYING_GLASS).color(MUTED));
+                ui.label(RichText::new(icon::MAGNIFYING_GLASS).color(MUTED()));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.mgmt.sw_search)
                         .hint_text("Search name or publisher")
@@ -485,17 +485,17 @@ impl App {
                 body.rows(34.0, list.len(), |mut row| {
                     let p = &list[row.index()];
                     row.col(|ui| {
-                        row_icon(ui, icon::PACKAGE, if p.scope == "Current user" { TEAL } else { MUTED });
-                        cell_text(ui, RichText::new(&p.name).color(TEXT), &format!("{}\n{}", p.name, p.scope));
+                        row_icon(ui, icon::PACKAGE, if p.scope == "Current user" { TEAL() } else { MUTED() });
+                        cell_text(ui, RichText::new(&p.name).color(TEXT()), &format!("{}\n{}", p.name, p.scope));
                     });
-                    row.col(|ui| cell_text(ui, num(&p.version).color(MUTED), &p.version));
+                    row.col(|ui| cell_text(ui, num(&p.version).color(MUTED()), &p.version));
                     row.col(|ui| cell_text(ui, muted(&p.publisher), &p.publisher));
                     row.col(|ui| {
-                        ui.label(num(if p.installed.is_empty() { "—" } else { &p.installed }).color(MUTED));
+                        ui.label(num(if p.installed.is_empty() { "—" } else { &p.installed }).color(MUTED()));
                     });
                     row.col(|ui| {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(num(p.size_kb.map_or("—".to_owned(), |k| fmt_bytes(k * 1024))).color(MUTED));
+                            ui.label(num(p.size_kb.map_or("—".to_owned(), |k| fmt_bytes(k * 1024))).color(MUTED()));
                         });
                     });
                     row.col(|ui| {
@@ -516,16 +516,16 @@ impl App {
             match imp::plan_uninstall(&p) {
                 Ok(plan) => {
                     let mut lines = vec![
-                        (format!("Start the uninstaller for {} {}?", p.name, p.version), TEXT),
-                        ("The program's own uninstaller opens; nothing is removed until you confirm there.".to_owned(), MUTED),
-                        ("This exact command will run:".to_owned(), MUTED),
-                        (plan.command_line(), FAINT),
+                        (format!("Start the uninstaller for {} {}?", p.name, p.version), TEXT()),
+                        ("The program's own uninstaller opens; nothing is removed until you confirm there.".to_owned(), MUTED()),
+                        ("This exact command will run:".to_owned(), MUTED()),
+                        (plan.command_line(), FAINT()),
                     ];
                     if plan.signature != crate::safety::FileSig::NotChecked {
-                        lines.push((format!("Signature: {}", plan.signature.label()), MUTED));
+                        lines.push((format!("Signature: {}", plan.signature.label()), MUTED()));
                     }
                     for w in &plan.warnings {
-                        lines.push((format!("{} {w}", icon::WARNING), AMBER));
+                        lines.push((format!("{} {w}", icon::WARNING), AMBER()));
                     }
                     self.mgmt.confirm = Some(Confirm {
                         title: "Uninstall program?".to_owned(),
@@ -578,10 +578,10 @@ impl App {
         };
         let age = p.last_install.as_deref().and_then(days_since);
         let (state, state_col, state_ic) = match age {
-            Some(d) if d <= 35 => ("Up to date", GREEN, icon::CHECK_CIRCLE),
-            Some(d) if d <= 90 => ("Check for updates", AMBER, icon::WARNING),
-            Some(_) => ("Out of date", RED, icon::X_CIRCLE),
-            None => ("Unknown", MUTED, icon::QUESTION),
+            Some(d) if d <= 35 => ("Up to date", GREEN(), icon::CHECK_CIRCLE),
+            Some(d) if d <= 90 => ("Check for updates", AMBER(), icon::WARNING),
+            Some(_) => ("Out of date", RED(), icon::X_CIRCLE),
+            None => ("Unknown", MUTED(), icon::QUESTION),
         };
         let security = p.list.iter().filter(|x| x.description.to_lowercase().contains("security")).count();
         ui.scope(|ui| {
@@ -591,7 +591,7 @@ impl App {
                 stat_tile(
                     &mut c[1],
                     icon::CALENDAR_CHECK,
-                    ACCENT,
+                    ACCENT(),
                     "Last update installed",
                     p.last_install.as_deref().unwrap_or("Unknown"),
                     &age.map_or(String::new(), |d| if d == 0 { "today".to_owned() } else { format!("{d} day(s) ago") }),
@@ -599,15 +599,15 @@ impl App {
                 stat_tile(
                     &mut c[2],
                     icon::STACK,
-                    VIOLET,
+                    VIOLET(),
                     "Installed updates",
                     &p.list.len().to_string(),
                     &format!("{security} security updates"),
                 );
                 if p.pending_reboot {
-                    stat_tile(&mut c[3], icon::ARROW_CLOCKWISE, AMBER, "Restart", "Pending", "Restart to finish installing");
+                    stat_tile(&mut c[3], icon::ARROW_CLOCKWISE, AMBER(), "Restart", "Pending", "Restart to finish installing");
                 } else {
-                    stat_tile(&mut c[3], icon::POWER, GREEN, "Restart", "Not needed", "No updates waiting for a restart");
+                    stat_tile(&mut c[3], icon::POWER, GREEN(), "Restart", "Not needed", "No updates waiting for a restart");
                 }
             });
         });
@@ -631,15 +631,15 @@ impl App {
                 body.rows(34.0, p.list.len(), |mut row| {
                     let x = &p.list[row.index()];
                     row.col(|ui| {
-                        row_icon(ui, icon::SEAL_CHECK, ACCENT);
-                        ui.label(num(&x.kb).color(TEXT));
+                        row_icon(ui, icon::SEAL_CHECK, ACCENT());
+                        ui.label(num(&x.kb).color(TEXT()));
                     });
                     row.col(|ui| {
                         let sec = x.description.to_lowercase().contains("security");
-                        pill(ui, sec.then_some(icon::SHIELD_CHECK), &x.description, if sec { TEAL } else { MUTED });
+                        pill(ui, sec.then_some(icon::SHIELD_CHECK), &x.description, if sec { TEAL() } else { MUTED() });
                     });
                     row.col(|ui| {
-                        ui.label(num(if x.installed.is_empty() { "—" } else { &x.installed }).color(MUTED));
+                        ui.label(num(if x.installed.is_empty() { "—" } else { &x.installed }).color(MUTED()));
                     });
                     row.col(|ui| cell_text(ui, muted(&x.installed_by), &x.installed_by));
                 });
@@ -662,14 +662,14 @@ impl App {
             self.mgmt.services.start(ctx, imp::load_services);
         }
         if !self.scan.admin {
-            notice(ui, AMBER, |ui| {
+            notice(ui, AMBER(), |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(icon::SHIELD_WARNING).size(16.0).color(AMBER));
+                    ui.label(RichText::new(icon::SHIELD_WARNING).size(16.0).color(AMBER()));
                     ui.label(
                         RichText::new(
                             "Starting, stopping and reconfiguring services needs administrator rights. Viewing works without them.",
                         )
-                        .color(AMBER),
+                        .color(AMBER()),
                     );
                 });
             });
@@ -702,7 +702,7 @@ impl App {
         let mut explain_svc: Option<crate::explain::Facts> = None;
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(icon::MAGNIFYING_GLASS).color(MUTED));
+                ui.label(RichText::new(icon::MAGNIFYING_GLASS).color(MUTED()));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.mgmt.svc_search)
                         .hint_text("Search services")
@@ -739,8 +739,8 @@ impl App {
                             pending = Some(Confirm {
                                 title: format!("{} service?", op.label()),
                                 lines: vec![
-                                    (format!("{} \"{}\" ({})?", op.label(), s.display, s.name), TEXT),
-                                    ("Programs that rely on this service may stop working until it runs again.".to_owned(), MUTED),
+                                    (format!("{} \"{}\" ({})?", op.label(), s.display, s.name), TEXT()),
+                                    ("Programs that rely on this service may stop working until it runs again.".to_owned(), MUTED()),
                                 ],
                                 button: op.label().to_owned(),
                                 danger: op != SvcOp::Start,
@@ -757,9 +757,9 @@ impl App {
                     });
                     if ui.add_enabled(can, egui::Button::new("Apply…")).clicked() {
                         let t = self.mgmt.svc_start;
-                        let mut lines = vec![(format!("Set \"{}\" to start {}?", s.display, t.label().to_lowercase()), TEXT)];
+                        let mut lines = vec![(format!("Set \"{}\" to start {}?", s.display, t.label().to_lowercase()), TEXT())];
                         if t == StartType::Disabled {
-                            lines.push(("A disabled service cannot be started by Windows or by other programs.".to_owned(), AMBER));
+                            lines.push(("A disabled service cannot be started by Windows or by other programs.".to_owned(), AMBER()));
                         }
                         pending = Some(Confirm {
                             title: "Change start type?".to_owned(),
@@ -770,7 +770,7 @@ impl App {
                         });
                     }
                     if protected {
-                        pill(ui, Some(icon::LOCK_SIMPLE), "Protected Windows service", AMBER);
+                        pill(ui, Some(icon::LOCK_SIMPLE), "Protected Windows service", AMBER());
                     }
                     if ui
                         .button(format!("{}  Explain this", icon::SPARKLE))
@@ -817,16 +817,16 @@ impl App {
                     row.set_selected(sel.as_deref() == Some(s.name.as_str()));
                     row.col(|ui| {
                         let protected = service_protected(&s.name);
-                        row_icon(ui, if protected { icon::LOCK_SIMPLE } else { icon::GEAR_SIX }, if protected { AMBER } else { MUTED });
-                        cell_text(ui, RichText::new(&s.display).color(TEXT), &s.description);
+                        row_icon(ui, if protected { icon::LOCK_SIMPLE } else { icon::GEAR_SIX }, if protected { AMBER() } else { MUTED() });
+                        cell_text(ui, RichText::new(&s.display).color(TEXT()), &s.description);
                     });
-                    row.col(|ui| cell_text(ui, num(&s.name).color(MUTED), &s.path));
+                    row.col(|ui| cell_text(ui, num(&s.name).color(MUTED()), &s.path));
                     row.col(|ui| {
                         let c = state_color(&s.state);
                         pill(ui, Some(if s.state == "Running" { icon::PLAY_CIRCLE } else { icon::STOP_CIRCLE }), &s.state, c);
                     });
                     row.col(|ui| {
-                        ui.label(RichText::new(&s.start).color(if s.start == "Disabled" { FAINT } else { TEXT }));
+                        ui.label(RichText::new(&s.start).color(if s.start == "Disabled" { FAINT() } else { TEXT() }));
                     });
                     row.col(|ui| cell_text(ui, muted(&s.account), &s.account));
                     if row.response().clicked() {
@@ -904,7 +904,7 @@ impl App {
                             .desired_width(200.0)
                             .margin(egui::Margin::symmetric(4, 2)),
                     );
-                    ui.label(RichText::new(icon::FUNNEL).color(MUTED));
+                    ui.label(RichText::new(icon::FUNNEL).color(MUTED()));
                 });
             });
             ui.separator();
@@ -915,11 +915,11 @@ impl App {
                     let on = self.mgmt.ev_levels[i];
                     let c = level_color(l);
                     let text = RichText::new(format!("{}  {}  {}", level_icon(l), l.label(), count(l)))
-                        .color(if on { c } else { FAINT })
+                        .color(if on { c } else { FAINT() })
                         .family(theme::semibold_family());
                     let b = egui::Button::new(text)
                         .fill(if on { c.gamma_multiply(0.14) } else { Color32::TRANSPARENT })
-                        .stroke(egui::Stroke::new(1.0_f32, if on { c.gamma_multiply(0.5) } else { theme::BORDER }))
+                        .stroke(egui::Stroke::new(1.0_f32, if on { c.gamma_multiply(0.5) } else { theme::BORDER() }))
                         .corner_radius(14);
                     if ui.add(b).clicked() {
                         self.mgmt.ev_levels[i] = !on;
@@ -962,7 +962,7 @@ impl App {
         if shown.is_empty() {
             card(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(icon::CHECK_CIRCLE).size(18.0).color(GREEN));
+                    ui.label(RichText::new(icon::CHECK_CIRCLE).size(18.0).color(GREEN()));
                     ui.label(muted("No matching events in this range."));
                 });
             });
@@ -986,7 +986,7 @@ impl App {
                     ui.label(caption(format!("Event {} · {} · {ago}", ev.id, ev.time)));
                 });
                 ui.add(
-                    egui::Label::new(RichText::new(if ev.message.is_empty() { "(no message text)" } else { &ev.message }).color(TEXT))
+                    egui::Label::new(RichText::new(if ev.message.is_empty() { "(no message text)" } else { &ev.message }).color(TEXT()))
                         .wrap(),
                 );
                 if ui
@@ -1031,13 +1031,13 @@ impl App {
                     row.set_selected(sel == Some(i));
                     row.col(|ui| {
                         ui.add_space(4.0);
-                        ui.label(num(&e.time).color(MUTED));
+                        ui.label(num(&e.time).color(MUTED()));
                     });
                     row.col(|ui| pill(ui, Some(level_icon(e.level)), e.level.label(), level_color(e.level)));
-                    row.col(|ui| cell_text(ui, RichText::new(e.source.replace("Microsoft-Windows-", "")).color(TEXT), &e.source));
+                    row.col(|ui| cell_text(ui, RichText::new(e.source.replace("Microsoft-Windows-", "")).color(TEXT()), &e.source));
                     row.col(|ui| {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(num(e.id.to_string()).color(MUTED));
+                            ui.label(num(e.id.to_string()).color(MUTED()));
                         });
                     });
                     row.col(|ui| {
@@ -1104,13 +1104,13 @@ impl App {
                 stat_tile(
                     &mut c[0],
                     icon::CALENDAR_DOTS,
-                    ACCENT,
+                    ACCENT(),
                     "Tasks",
                     &total.to_string(),
                     &format!("{enabled} enabled · {} disabled", total - enabled),
                 );
-                stat_tile(&mut c[1], icon::USERS, VIOLET, "Not from Microsoft", &third_party.to_string(), "Added by apps or users");
-                let (c2, v) = if flagged > 0 { (AMBER, "Run from Temp / AppData") } else { (GREEN, "None found") };
+                stat_tile(&mut c[1], icon::USERS, VIOLET(), "Not from Microsoft", &third_party.to_string(), "Added by apps or users");
+                let (c2, v) = if flagged > 0 { (AMBER(), "Run from Temp / AppData") } else { (GREEN(), "None found") };
                 stat_tile(&mut c[2], icon::WARNING, c2, "Flagged", &flagged.to_string(), v);
             });
         });
@@ -1118,7 +1118,7 @@ impl App {
         let mut pending: Option<Confirm> = None;
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(icon::MAGNIFYING_GLASS).color(MUTED));
+                ui.label(RichText::new(icon::MAGNIFYING_GLASS).color(MUTED()));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.mgmt.task_search)
                         .hint_text("Search name, author or action")
@@ -1147,14 +1147,14 @@ impl App {
                         ui.label(caption("Protected: disabling it would weaken updates or security."));
                     }
                     if ui.add_enabled(!busy && !blocked, egui::Button::new(format!("{ic}  {label}…"))).clicked() {
-                        let mut lines = vec![(format!("{label} the task \"{}\"?", t.path), TEXT)];
+                        let mut lines = vec![(format!("{label} the task \"{}\"?", t.path), TEXT())];
                         if t.is_microsoft() {
                             lines.push((
                                 "This is a Windows task. Disabling it can stop maintenance, updates or security features.".to_owned(),
-                                AMBER,
+                                AMBER(),
                             ));
                         }
-                        lines.push((format!("Runs: {}", t.action), FAINT));
+                        lines.push((format!("Runs: {}", t.action), FAINT()));
                         pending = Some(Confirm {
                             title: format!("{label} task?"),
                             lines,
@@ -1164,7 +1164,7 @@ impl App {
                         });
                     }
                     if let Some(f) = t.flag {
-                        pill(ui, Some(icon::WARNING), f, AMBER);
+                        pill(ui, Some(icon::WARNING), f, AMBER());
                     }
                 }
             });
@@ -1210,19 +1210,21 @@ impl App {
                         match t.flag {
                             Some(f) => {
                                 ui.add_space(4.0);
-                                ui.label(RichText::new(icon::WARNING).size(15.0).color(AMBER)).on_hover_text(f);
+                                ui.label(RichText::new(icon::WARNING).size(15.0).color(AMBER())).on_hover_text(f);
                             }
-                            None => row_icon(ui, icon::CALENDAR_BLANK, if t.is_microsoft() { FAINT } else { MUTED }),
+                            None => row_icon(ui, icon::CALENDAR_BLANK, if t.is_microsoft() { FAINT() } else { MUTED() }),
                         }
-                        cell_text(ui, RichText::new(t.name()).color(if t.enabled { TEXT } else { MUTED }), &t.path);
+                        cell_text(ui, RichText::new(t.name()).color(if t.enabled { TEXT() } else { MUTED() }), &t.path);
                     });
                     row.col(|ui| {
                         let state = if t.enabled { t.status.as_str() } else { "Disabled" };
                         pill(ui, None, state, state_color(state));
                     });
-                    row.col(|ui| cell_text(ui, num(&t.next_run).color(MUTED), ""));
+                    row.col(|ui| cell_text(ui, num(&t.next_run).color(MUTED()), ""));
                     row.col(|ui| cell_text(ui, muted(&t.author), &t.author));
-                    row.col(|ui| cell_text(ui, num(&t.action).color(if t.flag.is_some() { AMBER } else { MUTED }).size(12.0), &t.action));
+                    row.col(|ui| {
+                        cell_text(ui, num(&t.action).color(if t.flag.is_some() { AMBER() } else { MUTED() }).size(12.0), &t.action)
+                    });
                     if row.response().clicked() {
                         clicked = Some(t.path.clone());
                     }
@@ -1291,7 +1293,7 @@ impl App {
             ui.columns(2, |c| {
                 card_eq(&mut c[0], "rep", 0, |ui| {
                     ui.horizontal(|ui| {
-                        theme::icon_badge(ui, icon::FILE_HTML, ACCENT, 40.0);
+                        theme::icon_badge(ui, icon::FILE_HTML, ACCENT(), 40.0);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(theme::h2("System health report"));
@@ -1301,16 +1303,16 @@ impl App {
                     ui.add_space(4.0);
                     for (title, ic, sub, ready, err) in sources {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(ic).size(18.0).color(MUTED));
+                            ui.label(RichText::new(ic).size(18.0).color(MUTED()));
                             ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 0.0;
                                 ui.label(semi(title));
                                 ui.label(caption(sub));
                             });
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| match (ready, err) {
-                                (_, Some(_)) => pill(ui, Some(icon::WARNING), "Unavailable", AMBER),
-                                (true, _) => pill(ui, Some(icon::CHECK_CIRCLE), "Ready", GREEN),
-                                (false, _) => pill(ui, Some(icon::CIRCLE_NOTCH), "Collected on export", MUTED),
+                                (_, Some(_)) => pill(ui, Some(icon::WARNING), "Unavailable", AMBER()),
+                                (true, _) => pill(ui, Some(icon::CHECK_CIRCLE), "Ready", GREEN()),
+                                (false, _) => pill(ui, Some(icon::CIRCLE_NOTCH), "Collected on export", MUTED()),
                             });
                         });
                     }
@@ -1327,7 +1329,7 @@ impl App {
                 });
                 card_eq(&mut c[1], "rep", 1, |ui| {
                     ui.horizontal(|ui| {
-                        theme::icon_badge(ui, icon::FOLDER_OPEN, TEAL, 40.0);
+                        theme::icon_badge(ui, icon::FOLDER_OPEN, TEAL(), 40.0);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(theme::h2("Saved to"));
@@ -1337,13 +1339,13 @@ impl App {
                     match &self.mgmt.report.data {
                         Some(Ok(w)) => {
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new(icon::CHECK_CIRCLE).size(18.0).color(GREEN));
+                                ui.label(RichText::new(icon::CHECK_CIRCLE).size(18.0).color(GREEN()));
                                 ui.label(semi(format!("Report saved at {}", self.mgmt.report.loaded_at.clone().unwrap_or_default())));
                             });
                             for p in [&w.html, &w.csv] {
                                 ui.horizontal(|ui| {
-                                    ui.label(RichText::new(icon::FILE).color(MUTED));
-                                    ui.add(egui::Label::new(num(p.display().to_string()).color(MUTED)).truncate());
+                                    ui.label(RichText::new(icon::FILE).color(MUTED()));
+                                    ui.add(egui::Label::new(num(p.display().to_string()).color(MUTED())).truncate());
                                 });
                             }
                             ui.horizontal(|ui| {
@@ -1376,22 +1378,22 @@ impl App {
                 stat_tile(
                     &mut c[0],
                     icon::DESKTOP_TOWER,
-                    ACCENT,
+                    ACCENT(),
                     "Computer",
                     host.as_deref().unwrap_or("—"),
                     &self.mgmt.inventory.ok().map_or(String::new(), |i| fmt_bytes(i.mem_total) + " RAM"),
                 );
                 let (score, grade_txt, col) = match self.scan.score() {
                     Some(s) => (s.to_string(), crate::security::grade(s).to_owned(), crate::pages::score_color(s)),
-                    None => ("…".to_owned(), "scanning".to_owned(), MUTED),
+                    None => ("…".to_owned(), "scanning".to_owned(), MUTED()),
                 };
                 stat_tile(&mut c[1], icon::SHIELD_CHECK, col, "Security score", &score, &grade_txt);
                 let sw = self.mgmt.software.ok().map_or("—".to_owned(), |s| s.len().to_string());
-                stat_tile(&mut c[2], icon::PACKAGE, TEAL, "Programs", &sw, "installed");
+                stat_tile(&mut c[2], icon::PACKAGE, TEAL(), "Programs", &sw, "installed");
                 let (n, last) = self.mgmt.patches.ok().map_or(("—".to_owned(), String::new()), |p| {
                     (p.list.len().to_string(), p.last_install.clone().map_or(String::new(), |d| format!("newest {d}")))
                 });
-                stat_tile(&mut c[3], icon::BANDAIDS, VIOLET, "Updates", &n, &last);
+                stat_tile(&mut c[3], icon::BANDAIDS, VIOLET(), "Updates", &n, &last);
             });
         });
         if export {
@@ -1415,16 +1417,16 @@ impl App {
         match crate::manage::imp::plan_uninstall(&p) {
             Ok(plan) => {
                 let mut lines = vec![
-                    (format!("Start the uninstaller for {} {}?", p.name, p.version), crate::theme::TEXT),
-                    ("The program's own uninstaller opens; nothing is removed until you confirm there.".to_owned(), crate::theme::MUTED),
-                    ("This exact command will run:".to_owned(), crate::theme::MUTED),
-                    (plan.command_line(), crate::theme::FAINT),
+                    (format!("Start the uninstaller for {} {}?", p.name, p.version), crate::theme::TEXT()),
+                    ("The program's own uninstaller opens; nothing is removed until you confirm there.".to_owned(), crate::theme::MUTED()),
+                    ("This exact command will run:".to_owned(), crate::theme::MUTED()),
+                    (plan.command_line(), crate::theme::FAINT()),
                 ];
                 if plan.signature != crate::safety::FileSig::NotChecked {
-                    lines.push((format!("Signature: {}", plan.signature.label()), crate::theme::MUTED));
+                    lines.push((format!("Signature: {}", plan.signature.label()), crate::theme::MUTED()));
                 }
                 for w in &plan.warnings {
-                    lines.push((format!("{} {w}", crate::icons::WARNING), crate::theme::AMBER));
+                    lines.push((format!("{} {w}", crate::icons::WARNING), crate::theme::AMBER()));
                 }
                 self.mgmt.confirm = Some(Confirm {
                     title: "Uninstall program?".to_owned(),
@@ -1469,7 +1471,7 @@ impl App {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let b = egui::Button::new(RichText::new(&c.button).color(Color32::WHITE).family(theme::semibold_family()))
-                        .fill(if c.danger { RED.gamma_multiply(0.75) } else { ACCENT.gamma_multiply(0.9) });
+                        .fill(if c.danger { RED().gamma_multiply(0.75) } else { ACCENT().gamma_multiply(0.9) });
                     if ui.add(b).clicked() {
                         go = true;
                     }

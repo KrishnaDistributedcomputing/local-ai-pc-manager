@@ -11,10 +11,10 @@ use crate::usage::{collecting_text, covered_text, Metric, Range, RangeStats, Sta
 
 fn color(m: Metric) -> Color32 {
     match m {
-        Metric::Cpu => ACCENT,
-        Metric::Ram => VIOLET,
-        Metric::Gpu => GREEN,
-        Metric::Vram => AMBER,
+        Metric::Cpu => ACCENT(),
+        Metric::Ram => VIOLET(),
+        Metric::Gpu => GREEN(),
+        Metric::Vram => AMBER(),
     }
 }
 
@@ -75,17 +75,17 @@ fn range_card(ui: &mut Ui, store: &Store, now: i64, offset: i64, range: Range, m
                 Some(s) => {
                     let (avg, peak, frac) = figures(m, s, &st);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(m.label()).color(MUTED).size(13.0));
+                        ui.label(RichText::new(m.label()).color(MUTED()).size(13.0));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(caption(peak));
-                            ui.label(RichText::new(avg).size(18.0).family(theme::semibold_family()).color(TEXT));
+                            ui.label(RichText::new(avg).size(18.0).family(theme::semibold_family()).color(TEXT()));
                         });
                     });
                     bar(ui, frac, color(m));
                 }
                 None => {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(m.label()).color(MUTED).size(13.0));
+                        ui.label(RichText::new(m.label()).color(MUTED()).size(13.0));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(caption("no GPU reading on this PC"));
                         });
@@ -102,7 +102,7 @@ pub fn usage_section(ui: &mut Ui, store: &Store, range: &mut Range, metrics: &[M
     let now = crate::cmd::now_unix();
     let offset = crate::cmd::local_offset_secs();
     ui.horizontal(|ui| {
-        theme::icon_badge(ui, icon::CHART_LINE_UP, ACCENT, 28.0);
+        theme::icon_badge(ui, icon::CHART_LINE_UP, ACCENT(), 28.0);
         ui.label(h2("Average usage"));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.label(caption("A reading every 10 s while this app is open · minute averages kept on this PC for 7 days"));
@@ -140,8 +140,8 @@ pub fn usage_section(ui: &mut Ui, store: &Store, range: &mut Range, metrics: &[M
         let r = *range;
         let to_x = move |t: i64| (t - now) as f64 / 60.0;
         Frame::new()
-            .fill(Color32::from_rgb(18, 21, 27))
-            .stroke(Stroke::new(1.0_f32, BORDER))
+            .fill(theme::surface([18, 21, 27], [248, 249, 252]))
+            .stroke(Stroke::new(1.0_f32, BORDER()))
             .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::symmetric(6, 6))
             .show(ui, |ui| {

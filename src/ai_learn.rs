@@ -78,9 +78,9 @@ impl Fit {
     }
     fn color(self) -> Color32 {
         match self {
-            Fit::All => GREEN,
-            Fit::Part => AMBER,
-            Fit::Little => theme::RED,
+            Fit::All => GREEN(),
+            Fit::Part => AMBER(),
+            Fit::Little => theme::RED(),
         }
     }
 }
@@ -98,16 +98,16 @@ fn more(ui: &mut Ui, open: &mut bool, add: impl FnOnce(&mut Ui)) {
 }
 
 fn para(ui: &mut Ui, text: &str) {
-    ui.add(egui::Label::new(RichText::new(text).size(13.5).color(TEXT)).wrap());
+    ui.add(egui::Label::new(RichText::new(text).size(13.5).color(TEXT())).wrap());
 }
 
 fn small(ui: &mut Ui, text: &str) {
-    ui.add(egui::Label::new(RichText::new(text).size(12.5).color(MUTED)).wrap());
+    ui.add(egui::Label::new(RichText::new(text).size(12.5).color(MUTED())).wrap());
 }
 
 fn term(ui: &mut Ui, name: &str, body: &str) {
     ui.add_space(2.0);
-    ui.label(RichText::new(name).size(13.5).family(theme::semibold_family()).color(ACCENT));
+    ui.label(RichText::new(name).size(13.5).family(theme::semibold_family()).color(ACCENT()));
     para(ui, body);
     ui.add_space(4.0);
 }
@@ -143,15 +143,15 @@ fn flow_row(ui: &mut Ui, items: &[(&str, &str, Color32)], height: f32) {
 }
 
 fn node(p: &egui::Painter, r: Rect, color: Color32, title: &str, detail: &str) {
-    p.rect_filled(r, CornerRadius::same(10), CARD);
+    p.rect_filled(r, CornerRadius::same(10), CARD());
     p.rect_stroke(r, CornerRadius::same(10), Stroke::new(1.0_f32, color.gamma_multiply(0.5)), egui::StrokeKind::Inside);
     p.rect_filled(Rect::from_min_size(r.min, Vec2::new(4.0, r.height())), CornerRadius { nw: 10, sw: 10, ne: 0, se: 0 }, color);
     let wrap = (r.width() - 24.0).max(40.0);
-    let tg = p.layout(title.to_owned(), FontId::new(13.0, theme::semibold_family()), TEXT, wrap);
+    let tg = p.layout(title.to_owned(), FontId::new(13.0, theme::semibold_family()), TEXT(), wrap);
     let th = tg.size().y;
-    p.galley(Pos2::new(r.left() + 14.0, r.top() + 8.0), tg, TEXT);
-    let dg = p.layout(detail.to_owned(), FontId::proportional(11.5), MUTED, wrap);
-    p.galley(Pos2::new(r.left() + 14.0, r.top() + 12.0 + th), dg, MUTED);
+    p.galley(Pos2::new(r.left() + 14.0, r.top() + 8.0), tg, TEXT());
+    let dg = p.layout(detail.to_owned(), FontId::proportional(11.5), MUTED(), wrap);
+    p.galley(Pos2::new(r.left() + 14.0, r.top() + 12.0 + th), dg, MUTED());
 }
 
 fn arrow_h(p: &egui::Painter, from: Pos2, to: Pos2, color: Color32) {
@@ -223,7 +223,7 @@ impl App {
                                 ui,
                                 None,
                                 &format!("{n} · {}", if embed { "turns text into numbers for search" } else { "answers questions" }),
-                                if embed { TEAL } else { ACCENT },
+                                if embed { TEAL() } else { ACCENT() },
                             );
                         }
                     });
@@ -250,7 +250,7 @@ impl App {
         // ---- 1 Basics
         go(ui, AiSection::Basics);
         card(ui, |ui| {
-            heading(ui, "1", "What a language model actually does", ACCENT);
+            heading(ui, "1", "What a language model actually does", ACCENT());
             ui.label(semi("1. Your text is cut into tokens"));
             crate::ai_visuals::tokens(ui);
             para(ui, "A model does not read letters or words, only tokens: common words, pieces of words, spaces and punctuation.");
@@ -274,7 +274,7 @@ impl App {
         // ---- 2 Ollama
         go(ui, AiSection::Ollama);
         card(ui, |ui| {
-            heading(ui, "2", "Ollama: running a model on this PC", TEAL);
+            heading(ui, "2", "Ollama: running a model on this PC", TEAL());
             ui.label(semi("Try it: will this model fit?"));
             ui.horizontal_wrapped(|ui| {
                 ui.label(muted("Parameters"));
@@ -301,7 +301,7 @@ impl App {
             let layers = 32usize;
             let on_gpu = ((room / weights.max(0.01)).clamp(0.0, 1.0) * layers as f32).round() as usize;
             layer_strip(ui, layers, on_gpu);
-            ui.label(RichText::new(format!("Weights ≈ {weights:.1} GB (parameters × bits ÷ 8) against about {room:.1} GB usable after leaving 1 GB for context and runtime.")).size(13.0).color(TEXT));
+            ui.label(RichText::new(format!("Weights ≈ {weights:.1} GB (parameters × bits ÷ 8) against about {room:.1} GB usable after leaving 1 GB for context and runtime.")).size(13.0).color(TEXT()));
             ui.label(RichText::new(verdict.text()).size(13.0).color(verdict.color()));
             small(ui, "An estimate for the weights only. Ollama decides the real split itself and `ollama ps` shows it (for example \"100% GPU\" or \"40%/60% CPU/GPU\").");
             more(ui, &mut open[2], |ui| {
@@ -316,14 +316,14 @@ impl App {
         // ---- 3 Chat
         go(ui, AiSection::Chat);
         card(ui, |ui| {
-            heading(ui, "3", "How Chat with your PC uses it", VIOLET);
+            heading(ui, "3", "How Chat with your PC uses it", VIOLET());
             flow_row(
                 ui,
                 &[
-                    ("Your question", "typed on the Chat page", ACCENT),
-                    ("Pick the data", "the app reads the right Windows facts itself", TEAL),
-                    ("Build the prompt", "rules + question + fenced data", VIOLET),
-                    ("Model answers", "Ollama /api/chat, on this PC", GREEN),
+                    ("Your question", "typed on the Chat page", ACCENT()),
+                    ("Pick the data", "the app reads the right Windows facts itself", TEAL()),
+                    ("Build the prompt", "rules + question + fenced data", VIOLET()),
+                    ("Model answers", "Ollama /api/chat, on this PC", GREEN()),
                 ],
                 84.0,
             );
@@ -339,7 +339,7 @@ impl App {
         // ---- 4 Know my PC
         go(ui, AiSection::Know);
         card(ui, |ui| {
-            heading(ui, "4", "Know my PC: retrieval (RAG) step by step", TEAL);
+            heading(ui, "4", "Know my PC: retrieval (RAG) step by step", TEAL());
             crate::ai_visuals::rag(ui);
             para(ui, "Your files are cut into pieces and turned into numbers once. A question becomes numbers too; the closest pieces are handed to the model, which answers from them and names its source.");
             more(ui, &mut open[4], |ui| {
@@ -348,10 +348,10 @@ impl App {
                 flow_row(
                     ui,
                     &[
-                        ("Your files", "only folders you chose; secrets are skipped", ACCENT),
-                        ("Chunk", "pieces of about 3,200 characters, overlapping by 480", AMBER),
-                        ("Embed", "nomic-embed-text turns each chunk into a list of numbers", TEAL),
-                        ("Index file", "chunks + vectors on this PC", GREEN),
+                        ("Your files", "only folders you chose; secrets are skipped", ACCENT()),
+                        ("Chunk", "pieces of about 3,200 characters, overlapping by 480", AMBER()),
+                        ("Embed", "nomic-embed-text turns each chunk into a list of numbers", TEAL()),
+                        ("Index file", "chunks + vectors on this PC", GREEN()),
                     ],
                     92.0,
                 );
@@ -359,10 +359,10 @@ impl App {
                 flow_row(
                     ui,
                     &[
-                        ("Embed the question", "same model, same kind of numbers", TEAL),
-                        ("Cosine search", "which chunks point the same way?", AMBER),
-                        ("Best passages", "up to 6, at most 2 per file", VIOLET),
-                        ("Chat model answers", "from fenced passages, citing [1] [2]", GREEN),
+                        ("Embed the question", "same model, same kind of numbers", TEAL()),
+                        ("Cosine search", "which chunks point the same way?", AMBER()),
+                        ("Best passages", "up to 6, at most 2 per file", VIOLET()),
+                        ("Chat model answers", "from fenced passages, citing [1] [2]", GREEN()),
                     ],
                     92.0,
                 );
@@ -377,7 +377,7 @@ impl App {
         // ---- 5 Training
         go(ui, AiSection::Training);
         card(ui, |ui| {
-            heading(ui, "5", "Training: what it is", AMBER);
+            heading(ui, "5", "Training: what it is", AMBER());
             crate::ai_visuals::training(ui, vram_gb);
             para(ui, "Training shows the model your examples, measures how wrong its guesses are (the loss) and nudges a small add-on called an adapter. The big model stays frozen, so this fits on a small GPU.");
             ui.add_space(4.0);
@@ -387,7 +387,7 @@ impl App {
                 term(ui, "Pretraining versus fine-tuning", "Pretraining is how a model learns language at all: trillions of tokens, thousands of GPUs, months. Nobody does that on a laptop. Fine-tuning starts from a finished model and nudges it with your examples so it picks up a style, a format or a narrow skill. That is what a single GPU can do.");
                 term(ui, "LoRA and QLoRA", "Full fine-tuning changes every weight and needs the memory to hold all of them plus training state. LoRA freezes the original weights and trains two small matrices per layer that are added on top: a tiny adapter file. QLoRA does the same with the frozen base model stored in 4-bit, which is why it is the usual way to fine-tune on a laptop-class GPU.");
                 term(ui, "Dataset format", "Fine-tuning needs examples of the behaviour you want, most often one JSON object per line (JSONL), for example an instruction and the answer you want, or a list of chat messages. A few hundred clean, consistent examples beat thousands of messy ones.");
-                ui.add(egui::Label::new(RichText::new("{\"messages\": [{\"role\": \"user\", \"content\": \"Summarise this ticket: …\"}, {\"role\": \"assistant\", \"content\": \"Printer offline since …\"}]}").monospace().size(12.0).color(MUTED)).wrap());
+                ui.add(egui::Label::new(RichText::new("{\"messages\": [{\"role\": \"user\", \"content\": \"Summarise this ticket: …\"}, {\"role\": \"assistant\", \"content\": \"Printer offline since …\"}]}").monospace().size(12.0).color(MUTED())).wrap());
                 term(ui, "Epochs and loss", "One epoch is one pass over the whole dataset. Loss is a number for how wrong the model's guesses are on the training examples; it should fall. If it stops falling, more epochs are wasted; if it keeps falling on training data while the answers you test get worse or oddly repetitive, the model is memorising (overfitting), so stop earlier or use more varied data.");
                 term(ui, "Checkpoints and resume", "A training program writes its progress to disk every so often (a checkpoint). If it is interrupted, it can start again from the last one instead of from zero.");
                 term(ui, "VRAM limits", "Training needs far more memory than answering: the weights, the adapter, the optimiser's state, and the activations kept for each example. When it runs out, you get an out-of-memory error. The levers are, in order: a smaller base model, QLoRA instead of LoRA, a smaller batch size (with gradient accumulation to make up for it), and shorter examples.");
@@ -396,15 +396,15 @@ impl App {
                 flow_row(
                     ui,
                     &[
-                        ("Merge", "adapter + base model into one full model (in your training tool)", ACCENT),
-                        ("Convert to GGUF", "with llama.cpp's convert script", TEAL),
-                        ("Quantize", "for example to Q4_K_M with llama-quantize", AMBER),
-                        ("Modelfile", "a text file whose FROM line names the .gguf", VIOLET),
-                        ("ollama create", "then ollama run <name>, or pick it in AI settings", GREEN),
+                        ("Merge", "adapter + base model into one full model (in your training tool)", ACCENT()),
+                        ("Convert to GGUF", "with llama.cpp's convert script", TEAL()),
+                        ("Quantize", "for example to Q4_K_M with llama-quantize", AMBER()),
+                        ("Modelfile", "a text file whose FROM line names the .gguf", VIOLET()),
+                        ("ollama create", "then ollama run <name>, or pick it in AI settings", GREEN()),
                     ],
                     104.0,
                 );
-                ui.add(egui::Label::new(RichText::new("FROM ./my-model-Q4_K_M.gguf\nSYSTEM \"You answer IT tickets in two short sentences.\"\n\nollama create my-model -f Modelfile").monospace().size(12.0).color(MUTED)).wrap());
+                ui.add(egui::Label::new(RichText::new("FROM ./my-model-Q4_K_M.gguf\nSYSTEM \"You answer IT tickets in two short sentences.\"\n\nollama create my-model -f Modelfile").monospace().size(12.0).color(MUTED())).wrap());
                 small(ui, "These export steps are run by you in your training environment; Procwell does not run them. For a model family Ollama supports, a Modelfile can also load a LoRA adapter directly with an ADAPTER line, instead of merging; the adapter must come from the same base model that FROM names. Follow the Ollama and llama.cpp documentation for the exact commands of the versions you installed.");
             });
         });
@@ -412,7 +412,7 @@ impl App {
         // ---- 6 Choose
         go(ui, AiSection::Choose);
         card(ui, |ui| {
-            heading(ui, "6", "RAG or fine-tuning: which should you use?", GREEN);
+            heading(ui, "6", "RAG or fine-tuning: which should you use?", GREEN());
             let rows: [(&str, &str, &str); 5] = [
                 (
                     "Answer questions about my files",
@@ -442,9 +442,9 @@ impl App {
                 ui.label(semi("The other one"));
                 ui.end_row();
                 for (a, b, c) in rows {
-                    ui.add(egui::Label::new(RichText::new(a).size(13.0).color(TEXT)).wrap());
-                    ui.add(egui::Label::new(RichText::new(b).size(13.0).color(GREEN)).wrap());
-                    ui.add(egui::Label::new(RichText::new(c).size(13.0).color(MUTED)).wrap());
+                    ui.add(egui::Label::new(RichText::new(a).size(13.0).color(TEXT())).wrap());
+                    ui.add(egui::Label::new(RichText::new(b).size(13.0).color(GREEN())).wrap());
+                    ui.add(egui::Label::new(RichText::new(c).size(13.0).color(MUTED())).wrap());
                     ui.end_row();
                 }
             });
@@ -466,12 +466,12 @@ impl App {
                     ("Hallucination", "a fluent answer that is not true. Retrieval with citations makes it easier to catch."),
                 ] {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(a).size(13.0).family(theme::semibold_family()).color(ACCENT));
-                        ui.label(RichText::new(b).size(13.0).color(MUTED));
+                        ui.label(RichText::new(a).size(13.0).family(theme::semibold_family()).color(ACCENT()));
+                        ui.label(RichText::new(b).size(13.0).color(MUTED()));
                     });
                 }
                 ui.add_space(6.0);
-                ui.label(RichText::new("Nothing on this page is a benchmark: speeds and sizes depend on your driver, model build and settings, so measure with `ollama ps` and your own questions.").size(12.0).color(FAINT));
+                ui.label(RichText::new("Nothing on this page is a benchmark: speeds and sizes depend on your driver, model build and settings, so measure with `ollama ps` and your own questions.").size(12.0).color(FAINT()));
             });
         });
         self.ai_learn.open = open;
@@ -488,9 +488,9 @@ impl App {
 /// A button for the Chat and Know my PC headers.
 pub fn how_button(ui: &mut Ui, label: &str) -> bool {
     ui.add(
-        egui::Button::new(RichText::new(format!("{}  {label}", icon::GRADUATION_CAP)).color(TEXT).size(13.0))
-            .fill(CARD)
-            .stroke(Stroke::new(1.0_f32, BORDER)),
+        egui::Button::new(RichText::new(format!("{}  {label}", icon::GRADUATION_CAP)).color(TEXT()).size(13.0))
+            .fill(CARD())
+            .stroke(Stroke::new(1.0_f32, BORDER())),
     )
     .on_hover_text("A beginner's guide to the AI behind this page")
     .clicked()
@@ -504,14 +504,14 @@ fn layer_strip(ui: &mut Ui, total: usize, on_gpu: usize) {
     let cell = (w / total as f32).min(20.0);
     for i in 0..total {
         let r = Rect::from_min_size(Pos2::new(rect.left() + i as f32 * cell, rect.top()), Vec2::new(cell - 3.0, 22.0));
-        p.rect_filled(r, CornerRadius::same(3), if i < on_gpu { GREEN } else { AMBER }.gamma_multiply(0.8));
+        p.rect_filled(r, CornerRadius::same(3), if i < on_gpu { GREEN() } else { AMBER() }.gamma_multiply(0.8));
     }
     p.text(
         Pos2::new(rect.left(), rect.top() + 34.0),
         Align2::LEFT_CENTER,
         format!("{on_gpu} of {total} layers in VRAM (green), {} in RAM on the CPU (amber)", total - on_gpu),
         FontId::proportional(11.0),
-        MUTED,
+        MUTED(),
     );
 }
 

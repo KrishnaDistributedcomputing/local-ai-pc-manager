@@ -462,7 +462,7 @@ pub fn take_request(ctx: &eframe::egui::Context) -> Option<Prefill> {
 /// A small link-style button for an error box.
 pub fn report_button(ui: &mut eframe::egui::Ui, title: &str, context: &str) {
     use eframe::egui::{Button, CursorIcon, RichText};
-    let label = RichText::new(format!("{}  Report this problem", crate::icons::LIGHTBULB)).size(12.0).color(crate::theme::MUTED);
+    let label = RichText::new(format!("{}  Report this problem", crate::icons::LIGHTBULB)).size(12.0).color(crate::theme::MUTED());
     let r = ui
         .add(Button::new(label).frame(false))
         .on_hover_text("Open Feedback & issues with this message filled in. Nothing is sent until you choose.");

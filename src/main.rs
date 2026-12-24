@@ -225,7 +225,11 @@ impl App {
                 v
             }};
         }
-        timed!("theme", theme::apply_theme(ctx));
+        // Light unless the user saved Dark or System (v0.12.0).
+        timed!("theme", {
+            theme::set_preference(ctx, theme::load_preference());
+            theme::apply_theme(ctx);
+        });
         #[cfg(not(windows))]
         if let Some(ppp) = std::env::var("TOOLBOX_PPP").ok().and_then(|v| v.parse::<f32>().ok()) {
             ctx.set_pixels_per_point(ppp);
@@ -388,18 +392,18 @@ impl App {
         let alerts = self.alerts.active.len();
         let sec_badge = self.scan.score().map(|s| {
             let c = if s >= 85 {
-                GREEN
+                GREEN()
             } else if s >= 65 {
-                AMBER
+                AMBER()
             } else {
-                RED
+                RED()
             };
             (s.to_string(), c)
         });
         egui::Panel::left("nav")
             .exact_size(234.0) // egui 0.38 counts the frame stroke in the outer size; 234 keeps the 0.31 layout
             .resizable(false)
-            .frame(Frame::new().fill(SIDEBAR).inner_margin(Margin::symmetric(16, 20)).stroke(Stroke::new(1.0_f32, BORDER)))
+            .frame(Frame::new().fill(SIDEBAR()).inner_margin(Margin::symmetric(16, 20)).stroke(Stroke::new(1.0_f32, BORDER())))
             .show(root, |ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 ui.horizontal(|ui| {
@@ -410,7 +414,7 @@ impl App {
                         ui.add(egui::Label::new(theme::semi("Procwell").size(13.5)).extend());
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 6.0;
-                            theme::pill(ui, None, "Beta", AMBER);
+                            theme::pill(ui, None, "Beta", AMBER());
                             ui.label(theme::caption("Explained by AI"));
                         });
                     });
@@ -426,7 +430,7 @@ impl App {
                         vec![
                             (Tab::Dashboard, icon::SQUARES_FOUR, "Dashboard", None),
                             (Tab::Processes, icon::LIST_BULLETS, "Processes", None),
-                            (Tab::System, icon::CHART_LINE_UP, "System Monitor", (alerts > 0).then(|| (alerts.to_string(), AMBER))),
+                            (Tab::System, icon::CHART_LINE_UP, "System Monitor", (alerts > 0).then(|| (alerts.to_string(), AMBER()))),
                             (Tab::Battery, battery_page::icon_for(battery_pct, battery_charging), "Battery", battery_badge),
                             (Tab::Network, icon::NETWORK, "Network", None),
                         ],
@@ -444,7 +448,7 @@ impl App {
                                 Tab::Tasks,
                                 icon::CALENDAR_DOTS,
                                 "Scheduled Tasks",
-                                (flagged_tasks > 0).then(|| (flagged_tasks.to_string(), AMBER)),
+                                (flagged_tasks > 0).then(|| (flagged_tasks.to_string(), AMBER())),
                             ),
                             (Tab::Autoruns, icon::PLAY_CIRCLE, "Startup entries", None),
                         ],
@@ -473,14 +477,15 @@ impl App {
                         ],
                     ),
                 ];
-                let list_h = (ui.available_height() - 96.0).max(120.0);
+                // Leave room for the bottom block: appearance, Report a problem, user pill, version.
+                let list_h = (ui.available_height() - 176.0).max(120.0);
                 egui::ScrollArea::vertical().id_salt("nav_scroll").max_height(list_h).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     for (g, (title, items)) in groups.into_iter().enumerate() {
                         if g > 0 {
                             ui.add_space(10.0);
                         }
-                        ui.label(egui::RichText::new(title).size(11.0).color(FAINT).family(theme::semibold_family()));
+                        ui.label(egui::RichText::new(title).size(11.0).color(FAINT()).family(theme::semibold_family()));
                         ui.add_space(2.0);
                         for (tab, ic, label, badge) in items {
                             if nav_item(ui, ic, label, self.tab == tab, badge) {
@@ -494,13 +499,13 @@ impl App {
                     ui.label(theme::caption(format!("Version {}", env!("CARGO_PKG_VERSION"))));
                     ui.add_space(6.0);
                     let (text, color, ic) =
-                        if self.scan.admin { ("Administrator", GREEN, icon::SEAL_CHECK) } else { ("Standard user", MUTED, icon::USER) };
+                        if self.scan.admin { ("Administrator", GREEN(), icon::SEAL_CHECK) } else { ("Standard user", MUTED(), icon::USER) };
                     theme::pill(ui, Some(ic), text, color);
                     ui.add_space(4.0);
                     let r = ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new(format!("{}  Report a problem", icon::LIGHTBULB)).size(12.5).color(MUTED),
+                                egui::RichText::new(format!("{}  Report a problem", icon::LIGHTBULB)).size(12.5).color(MUTED()),
                             )
                             .frame(false),
                         )
@@ -509,6 +514,31 @@ impl App {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                     }
                     report = r.clicked();
+                    ui.add_space(4.0);
+                    // Appearance: Light (default), Dark, or follow Windows.
+                    let mut pick = None;
+                    ui.horizontal(|ui| {
+                        ui.label(theme::caption("Appearance"));
+                        let cur = theme::preference();
+                        egui::ComboBox::from_id_salt("appearance")
+                            .selected_text(egui::RichText::new(cur.label()).size(12.0))
+                            .width(84.0)
+                            .show_ui(ui, |ui| {
+                                for p in theme::ThemePref::ALL {
+                                    if ui.selectable_label(cur == p, p.label()).clicked() && cur != p {
+                                        pick = Some(p);
+                                    }
+                                }
+                            });
+                    })
+                    .response
+                    .on_hover_text("Light is the default. System follows the Windows app colour mode.");
+                    if let Some(p) = pick {
+                        theme::set_preference(ui.ctx(), p);
+                        if let Err(e) = theme::save_preference(p) {
+                            self.status = format!("Appearance changed for now, but could not be saved: {e}");
+                        }
+                    }
                 });
                 if report {
                     let ctx = ui.ctx().clone();
@@ -525,18 +555,18 @@ fn nav_item(ui: &mut egui::Ui, ic: &str, label: &str, selected: bool, badge: Opt
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
     let p = ui.painter();
     if selected {
-        p.rect_filled(rect, CornerRadius::same(10), ACCENT.gamma_multiply(0.16));
+        p.rect_filled(rect, CornerRadius::same(10), ACCENT().gamma_multiply(0.16));
     } else if resp.hovered() {
-        p.rect_filled(rect, CornerRadius::same(10), CARD_HOVER);
+        p.rect_filled(rect, CornerRadius::same(10), CARD_HOVER());
     }
     let text_color = if selected {
-        Color32::WHITE
+        theme::strong_text()
     } else if resp.hovered() {
-        TEXT
+        TEXT()
     } else {
-        MUTED
+        MUTED()
     };
-    let icon_color = if selected { ACCENT } else { text_color };
+    let icon_color = if selected { ACCENT() } else { text_color };
     p.text(rect.left_center() + Vec2::new(14.0, 0.0), Align2::LEFT_CENTER, ic, FontId::proportional(20.0), icon_color);
     let font = if selected { FontId::new(14.0, theme::semibold_family()) } else { FontId::proportional(14.0) };
     p.text(rect.left_center() + Vec2::new(46.0, 0.0), Align2::LEFT_CENTER, label, font, text_color);
@@ -556,6 +586,7 @@ fn nav_item(ui: &mut egui::Ui, ic: &str, label: &str, selected: bool, badge: Opt
 impl eframe::App for App {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &root.ctx().clone();
+        theme::follow_system(ctx);
         let view = pace::View {
             live_page: matches!(self.tab, Tab::Dashboard | Tab::Processes | Tab::System | Tab::Battery),
             minimized: ctx.input(|i| i.viewport().minimized.unwrap_or(false)),
@@ -598,14 +629,14 @@ impl eframe::App for App {
 
         self.sidebar(root);
         egui::Panel::bottom("status")
-            .frame(Frame::new().fill(SIDEBAR).inner_margin(Margin::symmetric(24, 8)).stroke(Stroke::new(1.0_f32, BORDER)))
+            .frame(Frame::new().fill(SIDEBAR()).inner_margin(Margin::symmetric(24, 8)).stroke(Stroke::new(1.0_f32, BORDER())))
             .show(root, |ui| {
                 ui.label(theme::caption(if self.status.is_empty() { "Ready" } else { &self.status }));
             });
         if self.explain_open {
             self.explain_panel(root);
         }
-        egui::CentralPanel::default().frame(Frame::new().fill(theme::BG).inner_margin(Margin::symmetric(28, 24))).show(root, |ui| {
+        egui::CentralPanel::default().frame(Frame::new().fill(theme::BG()).inner_margin(Margin::symmetric(28, 24))).show(root, |ui| {
             // Pages built around a big table scroll inside the table and fill the page.
             match self.tab {
                 Tab::Processes => {

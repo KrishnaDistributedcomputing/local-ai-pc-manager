@@ -155,7 +155,7 @@ impl App {
         let msg = self.agents.chat.setup.msg.clone();
         if state == Readiness::Ready {
             if let Some((true, m)) = &msg {
-                ui.label(RichText::new(format!("{}  {m}", icon::CHECK_CIRCLE)).color(GREEN).size(13.0));
+                ui.label(RichText::new(format!("{}  {m}", icon::CHECK_CIRCLE)).color(GREEN()).size(13.0));
             }
             return state;
         }
@@ -167,7 +167,7 @@ impl App {
         let mut get = false;
         let mut providers = false;
         let mut check = false;
-        notice(ui, AMBER, |ui| {
+        notice(ui, AMBER(), |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             let (title, text) = match state {
                 Readiness::Stopped => (
@@ -184,10 +184,10 @@ impl App {
                 ),
             };
             ui.horizontal(|ui| {
-                theme::icon_badge(ui, icon::SPARKLE, AMBER, 32.0);
+                theme::icon_badge(ui, icon::SPARKLE, AMBER(), 32.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.label(semi(title).size(15.0).color(TEXT));
+                    ui.label(semi(title).size(15.0).color(TEXT()));
                     ui.add(egui::Label::new(muted(text)).wrap());
                 });
             });
@@ -238,7 +238,7 @@ impl App {
                 });
             }
             if let Some((ok, m)) = &msg {
-                ui.add(egui::Label::new(RichText::new(m).color(if *ok { GREEN } else { RED }).size(13.0)).wrap());
+                ui.add(egui::Label::new(RichText::new(m).color(if *ok { GREEN() } else { RED() }).size(13.0)).wrap());
             }
         });
         if start {

@@ -448,7 +448,7 @@ fn inline_job(text: &str, size: f32, color: Color32, width: f32) -> LayoutJob {
         let (font, bg) = match st {
             Style::Plain => (FontId::proportional(size), Color32::TRANSPARENT),
             Style::Bold => (FontId::new(size, theme::semibold_family()), Color32::TRANSPARENT),
-            Style::Code => (FontId::monospace(size - 1.0), theme::BG),
+            Style::Code => (FontId::monospace(size - 1.0), theme::BG()),
         };
         job.append(&t, 0.0, TextFormat { font_id: font, color, background: bg, ..Default::default() });
     }
@@ -492,18 +492,18 @@ pub fn markdown(ui: &mut Ui, text: &str) {
         if t.is_empty() {
             ui.add_space(3.0);
         } else if let Some(h) = t.strip_prefix("### ").or_else(|| t.strip_prefix("## ")).or_else(|| t.strip_prefix("# ")) {
-            ui.add(egui::Label::new(RichText::new(h.replace("**", "")).family(theme::semibold_family()).size(15.0).color(TEXT)).wrap());
+            ui.add(egui::Label::new(RichText::new(h.replace("**", "")).family(theme::semibold_family()).size(15.0).color(TEXT())).wrap());
         } else if let Some((mark, rest)) = list_marker(line) {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 ui.add_space(6.0);
-                ui.label(RichText::new(mark).color(ACCENT));
+                ui.label(RichText::new(mark).color(ACCENT()));
                 let w = ui.available_width();
-                ui.add(egui::Label::new(inline_job(rest, 14.0, TEXT, w)).wrap());
+                ui.add(egui::Label::new(inline_job(rest, 14.0, TEXT(), w)).wrap());
             });
         } else {
             let w = ui.available_width();
-            ui.add(egui::Label::new(inline_job(t, 14.0, TEXT, w)).wrap());
+            ui.add(egui::Label::new(inline_job(t, 14.0, TEXT(), w)).wrap());
         }
     }
     if let Some(c) = code {
@@ -513,13 +513,13 @@ pub fn markdown(ui: &mut Ui, text: &str) {
 
 fn code_block(ui: &mut Ui, text: &str) {
     egui::Frame::new()
-        .fill(theme::BG)
-        .stroke(egui::Stroke::new(1.0_f32, BORDER))
+        .fill(theme::BG())
+        .stroke(egui::Stroke::new(1.0_f32, BORDER()))
         .corner_radius(egui::CornerRadius::same(8))
         .inner_margin(egui::Margin::same(8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.add(egui::Label::new(RichText::new(text.trim_end()).monospace().size(12.5).color(TEXT)).wrap());
+            ui.add(egui::Label::new(RichText::new(text.trim_end()).monospace().size(12.5).color(TEXT())).wrap());
         });
 }
 
@@ -838,7 +838,7 @@ impl App {
                                 if opts.iter().all(|o| o.kind != k) {
                                     ui.add_enabled(
                                         false,
-                                        egui::Label::new(RichText::new(format!("{}  ·  not ready", k.label())).color(theme::FAINT)),
+                                        egui::Label::new(RichText::new(format!("{}  ·  not ready", k.label())).color(theme::FAINT())),
                                     )
                                     .on_disabled_hover_text(why);
                                 }
@@ -850,10 +850,15 @@ impl App {
                 });
                 if let Some(o) = &selected {
                     let (w, cloud) = where_label(&settings, o.kind);
-                    pill(ui, Some(if cloud { icon::GLOBE_SIMPLE } else { icon::LAPTOP }), w, if cloud { AMBER } else { GREEN });
+                    pill(ui, Some(if cloud { icon::GLOBE_SIMPLE } else { icon::LAPTOP }), w, if cloud { AMBER() } else { GREEN() });
                     let redact = settings.redact_for(o.kind, None);
                     if cloud || redact {
-                        pill(ui, None, if redact { "Personal details hidden" } else { "Sent as is" }, if redact { GREEN } else { AMBER });
+                        pill(
+                            ui,
+                            None,
+                            if redact { "Personal details hidden" } else { "Sent as is" },
+                            if redact { GREEN() } else { AMBER() },
+                        );
                     }
                 }
                 if detecting {
@@ -946,7 +951,7 @@ impl App {
                     ui.label(caption("Enter to ask · Shift+Enter for a new line"));
                 });
             });
-            egui::CollapsingHeader::new(RichText::new("Advanced: choose the data yourself").size(12.0).color(theme::MUTED))
+            egui::CollapsingHeader::new(RichText::new("Advanced: choose the data yourself").size(12.0).color(theme::MUTED()))
                 .id_salt("chat_adv")
                 .default_open(false)
                 .show(ui, |ui| {
@@ -1004,7 +1009,7 @@ impl App {
         let mut stop = false;
         let mut retry = false;
         egui::CollapsingHeader::new(
-            RichText::new(format!("{}  Silent speak (Preview){}", icon::CAMERA, if active { "  ·  CAMERA ON" } else { "" })).size(13.0).color(if active { RED } else { theme::MUTED }).family(theme::semibold_family()),
+            RichText::new(format!("{}  Silent speak (Preview){}", icon::CAMERA, if active { "  ·  CAMERA ON" } else { "" })).size(13.0).color(if active { RED() } else { theme::MUTED() }).family(theme::semibold_family()),
         )
         .id_salt("chat_silent")
         .default_open(false)
@@ -1012,13 +1017,13 @@ impl App {
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.horizontal_wrapped(|ui| {
-                pill(ui, None, "Preview", AMBER);
+                pill(ui, None, "Preview", AMBER());
                 if !active {
-                    pill(ui, None, "Camera is off until you turn it on", GREEN);
+                    pill(ui, None, "Camera is off until you turn it on", GREEN());
                 }
-                pill(ui, None, "Stays on this PC", GREEN);
+                pill(ui, None, "Stays on this PC", GREEN());
                 if !c.silent.recognizer_available() {
-                    pill(ui, None, "Recognition: not available yet", AMBER);
+                    pill(ui, None, "Recognition: not available yet", AMBER());
                 }
             });
             ui.add(egui::Label::new(muted("Mouth a question to your camera instead of typing it. In this preview the camera view works but nothing is recognised yet, so it cannot fill the Ask box. Text it recognises in future builds will only fill the Ask box for you to check; it is never sent until you press Ask.")).wrap());
@@ -1034,19 +1039,19 @@ impl App {
             });
             match &state {
                 State::On(name) => {
-                    pill(ui, Some(icon::CAMERA), &format!("CAMERA ON · {name}"), RED);
+                    pill(ui, Some(icon::CAMERA), &format!("CAMERA ON · {name}"), RED());
                 }
                 State::Starting => {
-                    pill(ui, Some(icon::CAMERA), "CAMERA STARTING…", RED);
+                    pill(ui, Some(icon::CAMERA), "CAMERA STARTING…", RED());
                 }
                 State::Stopping(_) => {
-                    pill(ui, Some(icon::CAMERA_SLASH), "Stopping the camera…", AMBER);
+                    pill(ui, Some(icon::CAMERA_SLASH), "Stopping the camera…", AMBER());
                     if c.silent.stop_is_slow() {
                         ui.add(egui::Label::new(caption("The camera is slow to release. It closes when the app closes at the latest.")).wrap());
                     }
                 }
                 State::Failed(e) => {
-                    ui.add(egui::Label::new(RichText::new(format!("{}  {e}", icon::WARNING)).color(RED)).wrap());
+                    ui.add(egui::Label::new(RichText::new(format!("{}  {e}", icon::WARNING)).color(RED())).wrap());
                     retry = ui.button("Try again").clicked();
                 }
                 State::Off => {}
@@ -1322,7 +1327,7 @@ fn files_row(ui: &mut Ui, c: &mut Chat, know: &knowledge::Knowledge, settings: &
             }
             let cloud = c.selected.as_ref().is_some_and(|o| settings.is_cloud(o.kind));
             if c.files_on && cloud {
-                pill(ui, Some(icon::WARNING), if c.files_cloud_ok { "Cloud model: passages leave this PC (allowed this session)" } else { "Cloud model: you will be asked before passages leave this PC" }, AMBER);
+                pill(ui, Some(icon::WARNING), if c.files_cloud_ok { "Cloud model: passages leave this PC (allowed this session)" } else { "Cloud model: you will be asked before passages leave this PC" }, AMBER());
             }
         } else {
             ui.label(caption("Nothing is indexed yet."));
@@ -1346,11 +1351,11 @@ fn sources_ui(ui: &mut Ui, m: &Msg) -> Option<Fix> {
     ui.label(caption(if cited.is_empty() { "Passages searched (the answer cited none of them)" } else { "Sources" }));
     for h in shown {
         ui.horizontal_wrapped(|ui| {
-            pill(ui, None, &format!("[{}]", h.n), VIOLET);
+            pill(ui, None, &format!("[{}]", h.n), VIOLET());
             ui.label(semi(crate::safety::clip_text(&h.title, 80)));
             match h.kind {
                 DocKind::File => {
-                    ui.label(RichText::new(crate::safety::clip_text(&h.path, 110)).monospace().size(11.5).color(theme::MUTED));
+                    ui.label(RichText::new(crate::safety::clip_text(&h.path, 110)).monospace().size(11.5).color(theme::MUTED()));
                     if crate::cmd::can_open_file(&h.path) && ui.small_button(Fix::OpenSource(String::new(), false).label_plain()).clicked()
                     {
                         pressed = Some(Fix::OpenSource(h.path.clone(), false));
@@ -1378,7 +1383,7 @@ fn sources_ui(ui: &mut Ui, m: &Msg) -> Option<Fix> {
                 unknown.join(", ")
             ))
             .size(12.0)
-            .color(AMBER),
+            .color(AMBER()),
         );
     }
     pressed
@@ -1393,13 +1398,13 @@ fn chat_bubble(ui: &mut Ui, m: &Msg, settings: &Settings, last_answer: bool, bus
             ui.horizontal(|ui| {
                 ui.add_space(full * 0.22);
                 egui::Frame::new()
-                    .fill(ACCENT.gamma_multiply(0.20))
-                    .stroke(egui::Stroke::new(1.0_f32, ACCENT.gamma_multiply(0.5)))
+                    .fill(ACCENT().gamma_multiply(0.20))
+                    .stroke(egui::Stroke::new(1.0_f32, ACCENT().gamma_multiply(0.5)))
                     .corner_radius(egui::CornerRadius::same(14))
                     .inner_margin(egui::Margin::symmetric(14, 10))
                     .show(ui, |ui| {
                         ui.set_max_width(full * 0.78 - 30.0);
-                        ui.add(egui::Label::new(RichText::new(&m.text).size(14.5).color(TEXT)).wrap());
+                        ui.add(egui::Label::new(RichText::new(&m.text).size(14.5).color(TEXT())).wrap());
                     });
             });
         }
@@ -1408,21 +1413,21 @@ fn chat_bubble(ui: &mut Ui, m: &Msg, settings: &Settings, last_answer: bool, bus
         }
         Role::Answer { secs, demo } => {
             egui::Frame::new()
-                .fill(CARD)
-                .stroke(egui::Stroke::new(1.0_f32, BORDER))
+                .fill(CARD())
+                .stroke(egui::Stroke::new(1.0_f32, BORDER()))
                 .corner_radius(egui::CornerRadius::same(14))
                 .inner_margin(egui::Margin::same(14))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.spacing_mut().item_spacing.y = 8.0;
                     ui.horizontal_wrapped(|ui| {
-                        theme::icon_badge(ui, icon::SPARKLE, VIOLET, 26.0);
+                        theme::icon_badge(ui, icon::SPARKLE, VIOLET(), 26.0);
                         if let Some((who, cloud)) = &m.meta {
                             ui.label(semi(who.clone()));
-                            pill(ui, None, if *cloud { "Cloud" } else { "On this PC" }, if *cloud { AMBER } else { GREEN });
+                            pill(ui, None, if *cloud { "Cloud" } else { "On this PC" }, if *cloud { AMBER() } else { GREEN() });
                         }
                         if *demo {
-                            pill(ui, Some(icon::SPARKLE), crate::agent_demo::LABEL, VIOLET);
+                            pill(ui, Some(icon::SPARKLE), crate::agent_demo::LABEL, VIOLET());
                         }
                         ui.label(caption(format!("{secs:.1} s")));
                     });
@@ -1465,13 +1470,13 @@ fn chat_bubble(ui: &mut Ui, m: &Msg, settings: &Settings, last_answer: bool, bus
             }
         }
         Role::Problem if m.stale => {
-            ui.label(RichText::new(format!("{}  {}", icon::WARNING, m.title)).size(12.5).color(theme::MUTED));
+            ui.label(RichText::new(format!("{}  {}", icon::WARNING, m.title)).size(12.5).color(theme::MUTED()));
         }
         Role::Problem => {
-            notice(ui, RED, |ui| {
+            notice(ui, RED(), |ui| {
                 ui.spacing_mut().item_spacing.y = 6.0;
-                ui.label(RichText::new(format!("{}  {}", icon::WARNING, m.title)).color(RED).family(theme::semibold_family()));
-                ui.add(egui::Label::new(RichText::new(&m.text).color(TEXT)).wrap());
+                ui.label(RichText::new(format!("{}  {}", icon::WARNING, m.title)).color(RED()).family(theme::semibold_family()));
+                ui.add(egui::Label::new(RichText::new(&m.text).color(TEXT())).wrap());
                 if !m.fixes.is_empty() {
                     ui.horizontal_wrapped(|ui| {
                         for (i, f) in m.fixes.iter().enumerate() {
@@ -1485,11 +1490,11 @@ fn chat_bubble(ui: &mut Ui, m: &Msg, settings: &Settings, last_answer: bool, bus
                 }
                 crate::feedback::report_button(ui, &m.title, &format!("{}: {}", m.title, m.text));
                 if let Some(t) = &m.tech {
-                    egui::CollapsingHeader::new(RichText::new("Technical details").size(12.0).color(theme::MUTED))
+                    egui::CollapsingHeader::new(RichText::new("Technical details").size(12.0).color(theme::MUTED()))
                         .id_salt(("chat_tech", m.id))
                         .default_open(false)
                         .show(ui, |ui| {
-                            ui.add(egui::Label::new(RichText::new(t).monospace().size(11.5).color(theme::MUTED)).wrap());
+                            ui.add(egui::Label::new(RichText::new(t).monospace().size(11.5).color(theme::MUTED())).wrap());
                         });
                 }
                 if let Some(d) = &m.details {
@@ -1505,17 +1510,17 @@ fn chat_bubble(ui: &mut Ui, m: &Msg, settings: &Settings, last_answer: bool, bus
 fn pending_bubble(ui: &mut Ui, label: &str, cloud: bool, stage: llm::Stage, shown: &str, secs: u64) -> bool {
     let mut stop = false;
     egui::Frame::new()
-        .fill(CARD)
-        .stroke(egui::Stroke::new(1.0_f32, VIOLET.gamma_multiply(0.6)))
+        .fill(CARD())
+        .stroke(egui::Stroke::new(1.0_f32, VIOLET().gamma_multiply(0.6)))
         .corner_radius(egui::CornerRadius::same(14))
         .inner_margin(egui::Margin::same(14))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.horizontal(|ui| {
-                theme::icon_badge(ui, icon::SPARKLE, VIOLET, 26.0);
+                theme::icon_badge(ui, icon::SPARKLE, VIOLET(), 26.0);
                 ui.label(semi(label));
-                pill(ui, None, if cloud { "Cloud" } else { "On this PC" }, if cloud { AMBER } else { GREEN });
+                pill(ui, None, if cloud { "Cloud" } else { "On this PC" }, if cloud { AMBER() } else { GREEN() });
                 crate::theme::spinner_sized(ui, 14.0);
                 let what = match stage {
                     llm::Stage::Collecting => "Looking at this PC…".to_owned(),
@@ -1572,8 +1577,8 @@ fn starter_grid(ui: &mut Ui, ready: bool, has_index: bool) -> Option<&'static st
                     ui.painter().rect(
                         rect,
                         egui::CornerRadius::same(10),
-                        if hover { ACCENT.gamma_multiply(0.14) } else { theme::BG },
-                        egui::Stroke::new(1.0_f32, if hover { ACCENT } else { BORDER }),
+                        if hover { ACCENT().gamma_multiply(0.14) } else { theme::BG() },
+                        egui::Stroke::new(1.0_f32, if hover { ACCENT() } else { BORDER() }),
                         egui::StrokeKind::Inside,
                     );
                     let p = rect.left_top() + egui::vec2(12.0, 11.0);
@@ -1582,17 +1587,17 @@ fn starter_grid(ui: &mut Ui, ready: bool, has_index: bool) -> Option<&'static st
                         egui::Align2::LEFT_TOP,
                         *ic,
                         FontId::proportional(18.0),
-                        if ready { ACCENT } else { theme::MUTED },
+                        if ready { ACCENT() } else { theme::MUTED() },
                     );
                     ui.painter().text(
                         p + egui::vec2(28.0, 0.0),
                         egui::Align2::LEFT_TOP,
                         *title,
                         FontId::new(14.0, theme::semibold_family()),
-                        TEXT,
+                        TEXT(),
                     );
                     let sub = crate::safety::clip_text(sub, ((w - 44.0) / 6.2) as usize);
-                    ui.painter().text(p + egui::vec2(28.0, 22.0), egui::Align2::LEFT_TOP, sub, FontId::proportional(12.0), theme::MUTED);
+                    ui.painter().text(p + egui::vec2(28.0, 22.0), egui::Align2::LEFT_TOP, sub, FontId::proportional(12.0), theme::MUTED());
                     let resp = if ready { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp };
                     if resp.clicked() && ready {
                         picked = Some(*q);
@@ -1614,31 +1619,31 @@ impl App {
 fn fix_plan_ui(ui: &mut Ui, id: u64, p: &FixPlan, settings: &Settings) -> bool {
     let mut open = false;
     egui::Frame::new()
-        .fill(CARD)
-        .stroke(egui::Stroke::new(1.0_f32, AMBER.gamma_multiply(0.6)))
+        .fill(CARD())
+        .stroke(egui::Stroke::new(1.0_f32, AMBER().gamma_multiply(0.6)))
         .corner_radius(egui::CornerRadius::same(14))
         .inner_margin(egui::Margin::same(14))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.horizontal_wrapped(|ui| {
-                theme::icon_badge(ui, icon::WRENCH, AMBER, 26.0);
+                theme::icon_badge(ui, icon::WRENCH, AMBER(), 26.0);
                 ui.label(semi("Suggested fixes"));
-                pill(ui, None, if p.cloud { "Cloud" } else { "On this PC" }, if p.cloud { AMBER } else { GREEN });
+                pill(ui, None, if p.cloud { "Cloud" } else { "On this PC" }, if p.cloud { AMBER() } else { GREEN() });
                 if p.demo {
-                    pill(ui, Some(icon::SPARKLE), crate::agent_demo::LABEL, VIOLET);
+                    pill(ui, Some(icon::SPARKLE), crate::agent_demo::LABEL, VIOLET());
                 }
             });
             if p.unstructured {
                 ui.add(egui::Label::new(caption("The model did not answer in the expected format, so its text is shown as is and nothing was queued.")).wrap());
             } else if !p.summary.is_empty() {
-                pill(ui, None, &format!("Seriousness: {}", p.severity.label()), AMBER);
+                pill(ui, None, &format!("Seriousness: {}", p.severity.label()), AMBER());
             }
             if !p.summary.is_empty() {
                 markdown(ui, &p.summary);
             }
             if !p.reasoning.is_empty() {
-                ui.label(RichText::new("Reasoning and manual steps").color(theme::MUTED).size(12.5));
+                ui.label(RichText::new("Reasoning and manual steps").color(theme::MUTED()).size(12.5));
                 for r in &p.reasoning {
                     ui.add(egui::Label::new(format!("•  {r}")).wrap());
                 }
@@ -1646,10 +1651,10 @@ fn fix_plan_ui(ui: &mut Ui, id: u64, p: &FixPlan, settings: &Settings) -> bool {
             if p.proposals.is_empty() {
                 ui.add(egui::Label::new(muted("No allowed action applies here, so nothing was queued. This app can only propose two things: lower a process's priority, or restart a service that is not protected. The steps above are for you to do yourself.")).wrap());
             } else {
-                ui.label(RichText::new("Proposed actions").color(theme::MUTED).size(12.5));
+                ui.label(RichText::new("Proposed actions").color(theme::MUTED()).size(12.5));
                 for a in &p.proposals {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(icon::SHIELD_CHECK).color(AMBER));
+                        ui.label(RichText::new(icon::SHIELD_CHECK).color(AMBER()));
                         ui.label(semi(a.describe()));
                     });
                     if !a.reason.is_empty() {
@@ -1657,7 +1662,7 @@ fn fix_plan_ui(ui: &mut Ui, id: u64, p: &FixPlan, settings: &Settings) -> bool {
                     }
                 }
                 if let Some(e) = &p.queue_error {
-                    ui.add(egui::Label::new(RichText::new(format!("Could not save them to the approval queue: {e}")).color(RED)).wrap());
+                    ui.add(egui::Label::new(RichText::new(format!("Could not save them to the approval queue: {e}")).color(RED())).wrap());
                 } else {
                     let msg = if p.queued == 0 {
                         "Already in the approval queue, so nothing new was added. Nothing runs until you approve it there, and the app re-checks the target first.".to_owned()
@@ -1686,15 +1691,15 @@ fn fix_plan_ui(ui: &mut Ui, id: u64, p: &FixPlan, settings: &Settings) -> bool {
 /// "What data was used": the collected data per tool and, one level deeper, the exact text sent.
 fn details_ui(ui: &mut Ui, id: u64, d: &Details, _settings: &Settings) {
     egui::CollapsingHeader::new(
-        RichText::new(format!("{}  Details: what data was used", icon::LIST_MAGNIFYING_GLASS)).size(12.5).color(theme::MUTED),
+        RichText::new(format!("{}  Details: what data was used", icon::LIST_MAGNIFYING_GLASS)).size(12.5).color(theme::MUTED()),
     )
     .id_salt(("chat_details", id))
     .default_open(false)
     .show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            pill(ui, None, &format!("{} · {}", d.provider, d.model), VIOLET);
-            pill(ui, None, if d.cloud { "Left this PC" } else { "Stayed on this PC" }, if d.cloud { AMBER } else { GREEN });
-            pill(ui, None, if d.redacted { "Personal details hidden" } else { "Not redacted" }, if d.redacted { GREEN } else { AMBER });
+            pill(ui, None, &format!("{} · {}", d.provider, d.model), VIOLET());
+            pill(ui, None, if d.cloud { "Left this PC" } else { "Stayed on this PC" }, if d.cloud { AMBER() } else { GREEN() });
+            pill(ui, None, if d.redacted { "Personal details hidden" } else { "Not redacted" }, if d.redacted { GREEN() } else { AMBER() });
         });
         for t in &d.tools {
             let head = if t.ok {
@@ -1702,14 +1707,14 @@ fn details_ui(ui: &mut Ui, id: u64, d: &Details, _settings: &Settings) {
             } else {
                 format!("{}  {} failed", icon::WARNING, t.tool.label())
             };
-            egui::CollapsingHeader::new(RichText::new(head).color(if t.ok { TEXT } else { AMBER }))
+            egui::CollapsingHeader::new(RichText::new(head).color(if t.ok { TEXT() } else { AMBER() }))
                 .id_salt(("chat_tool", id, t.tool.id()))
                 .default_open(false)
                 .show(ui, |ui| {
                     super::agents_page::code_box(ui, &format!("chat_tool_text_{id}_{}", t.tool.id()), &t.text, 220.0);
                 });
         }
-        egui::CollapsingHeader::new(RichText::new(format!("{}  Exact text sent to the model", icon::EYE)).color(theme::MUTED))
+        egui::CollapsingHeader::new(RichText::new(format!("{}  Exact text sent to the model", icon::EYE)).color(theme::MUTED()))
             .id_salt(("chat_sent", id))
             .default_open(false)
             .show(ui, |ui| {

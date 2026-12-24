@@ -105,7 +105,7 @@ impl App {
         let recent_save = self.agents.saved_at.is_some_and(|t| t.elapsed() < Duration::from_secs(4));
         page_header(ui, icon::PLUGS_CONNECTED, "AI providers", "Which model Chat and agents use. Changes save by themselves.", |ui| {
             if recent_save {
-                pill(ui, Some(icon::CHECK_CIRCLE), "Saved", GREEN);
+                pill(ui, Some(icon::CHECK_CIRCLE), "Saved", GREEN());
                 ui.ctx().request_repaint_after(Duration::from_millis(500));
             }
             if self.agents.detect.loading() {
@@ -159,12 +159,12 @@ impl App {
         let detected = self.agents.detected.clone();
         let detecting = self.agents.detect.loading();
         if let Some((false, m)) = &self.agents.settings_msg {
-            notice(ui, RED, |ui| {
-                ui.add(egui::Label::new(RichText::new(m).color(RED)).wrap());
+            notice(ui, RED(), |ui| {
+                ui.add(egui::Label::new(RichText::new(m).color(RED())).wrap());
             });
         } else if let Some((true, m)) = &self.agents.settings_msg {
-            notice(ui, GREEN, |ui| {
-                ui.add(egui::Label::new(RichText::new(m).color(GREEN)).wrap());
+            notice(ui, GREEN(), |ui| {
+                ui.add(egui::Label::new(RichText::new(m).color(GREEN())).wrap());
             });
         }
         let info = self.gpu.snapshot();
@@ -206,7 +206,7 @@ impl App {
             });
             ui.horizontal(|ui| {
                 if let Some(c) = &current {
-                    theme::icon_badge(ui, icon::CHECK_CIRCLE, GREEN, 40.0);
+                    theme::icon_badge(ui, icon::CHECK_CIRCLE, GREEN(), 40.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         ui.label(theme::h2("You're set up"));
@@ -221,12 +221,12 @@ impl App {
                                 "Runs on this PC, nothing is sent out"
                             })
                             .size(12.5)
-                            .color(if cloud { AMBER } else { GREEN }),
+                            .color(if cloud { AMBER() } else { GREEN() }),
                         );
                         let _ = w;
                     });
                 } else {
-                    theme::icon_badge(ui, icon::WARNING, AMBER, 40.0);
+                    theme::icon_badge(ui, icon::WARNING, AMBER(), 40.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         ui.label(theme::h2("No AI model is ready yet"));
@@ -250,7 +250,7 @@ impl App {
             }
             if !opts.is_empty() {
                 ui.separator();
-                ui.label(semi("Choose the model").color(TEXT));
+                ui.label(semi("Choose the model").color(TEXT()));
                 let hw = {
                     let mut t = match &gpu {
                         Some(g) => format!("Your GPU: {} · {:.1} GB video memory", g.name, f64::from(g.total_mb) / 1024.0),
@@ -268,8 +268,12 @@ impl App {
                     let f = if o.kind == ProviderKind::Ollama { fit(size, vram, ram) } else { Fit::Unknown };
                     let rec = o.kind == ProviderKind::Ollama && recommended.as_deref() == Some(o.model.as_str());
                     egui::Frame::new()
-                        .fill(if is_current { Color32::from_rgb(24, 44, 40) } else { Color32::from_rgb(26, 30, 40) })
-                        .stroke(egui::Stroke::new(1.0, if is_current { GREEN } else { BORDER }))
+                        .fill(if is_current {
+                            theme::surface([24, 44, 40], [226, 244, 236])
+                        } else {
+                            theme::surface([26, 30, 40], [243, 245, 249])
+                        })
+                        .stroke(egui::Stroke::new(1.0, if is_current { GREEN() } else { BORDER() }))
                         .corner_radius(egui::CornerRadius::same(10))
                         .inner_margin(egui::Margin::symmetric(12, 8))
                         .show(ui, |ui| {
@@ -283,26 +287,26 @@ impl App {
                                             ui.label(muted(size_text(size)));
                                         }
                                         if rec {
-                                            pill(ui, Some(icon::STAR), "Recommended for this PC", GREEN);
+                                            pill(ui, Some(icon::STAR), "Recommended for this PC", GREEN());
                                         } else {
                                             match f {
-                                                Fit::Gpu => pill(ui, Some(icon::CHECK), "Fits your GPU", GREEN),
-                                                Fit::Slow => pill(ui, Some(icon::CLOCK), "Slower: uses system memory", AMBER),
-                                                Fit::TooBig => pill(ui, Some(icon::WARNING), "Too big for this PC", RED),
+                                                Fit::Gpu => pill(ui, Some(icon::CHECK), "Fits your GPU", GREEN()),
+                                                Fit::Slow => pill(ui, Some(icon::CLOCK), "Slower: uses system memory", AMBER()),
+                                                Fit::TooBig => pill(ui, Some(icon::WARNING), "Too big for this PC", RED()),
                                                 Fit::Unknown => {}
                                             }
                                         }
                                     });
                                     let (w, cloud) = crate::chat_page::where_label(&s, o.kind);
                                     ui.label(RichText::new(format!("{} · {w}", o.kind.label_short())).size(12.5).color(if cloud {
-                                        AMBER
+                                        AMBER()
                                     } else {
-                                        crate::theme::MUTED
+                                        crate::theme::MUTED()
                                     }));
                                 });
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if is_current {
-                                        pill(ui, Some(icon::CHECK), "In use", GREEN);
+                                        pill(ui, Some(icon::CHECK), "In use", GREEN());
                                     } else if ui.button("Use this one").clicked() {
                                         use_it = Some(o.clone());
                                     }
@@ -367,9 +371,9 @@ impl App {
                     crate::theme::spinner(ui);
                     ui.label(muted("Testing…"));
                 } else if let Some(m) = j.ok() {
-                    ui.add(egui::Label::new(RichText::new(format!("{} {m}", icon::CHECK_CIRCLE)).color(GREEN)).wrap());
+                    ui.add(egui::Label::new(RichText::new(format!("{} {m}", icon::CHECK_CIRCLE)).color(GREEN())).wrap());
                 } else if let Some(e) = j.err() {
-                    ui.add(egui::Label::new(RichText::new(format!("{} {e}", icon::WARNING)).color(RED)).wrap());
+                    ui.add(egui::Label::new(RichText::new(format!("{} {e}", icon::WARNING)).color(RED())).wrap());
                 }
             }
         });
@@ -388,15 +392,15 @@ impl App {
         let elapsed = self.agents.copilot_install_at.map_or(0, |t| t.elapsed().as_secs());
         card(ui, |ui| {
             let status = match (&st, ready) {
-                (_, true) => ("Installed", GREEN),
-                (None, _) => ("Checking…", crate::theme::MUTED),
-                _ => ("Not installed", AMBER),
+                (_, true) => ("Installed", GREEN()),
+                (None, _) => ("Checking…", crate::theme::MUTED()),
+                _ => ("Not installed", AMBER()),
             };
             Self::provider_title(
                 ui,
                 "GitHub Copilot",
                 "Use your Copilot subscription. The app switches every Copilot tool off (no files, shell or web); it only answers questions. Your question goes to GitHub.",
-                ACCENT,
+                ACCENT(),
                 icon::SPARKLE,
                 status,
             );
@@ -430,7 +434,7 @@ impl App {
                         ui.label(num("npm install -g @github/copilot"));
                     });
                 } else if let Some(Err(e)) = self.agents.copilot_install.data.as_ref().map(|r| r.as_ref().map(|_| ())) {
-                    ui.add(egui::Label::new(RichText::new(format!("{} {e}", icon::WARNING)).color(RED).size(12.5)).wrap());
+                    ui.add(egui::Label::new(RichText::new(format!("{} {e}", icon::WARNING)).color(RED()).size(12.5)).wrap());
                 }
                 if let Some(s) = &st {
                     ui.label(caption(copilot_short(s)));
@@ -441,7 +445,7 @@ impl App {
                         sign_in = true;
                     }
                     if is_default {
-                        pill(ui, Some(icon::CHECK), "In use", GREEN);
+                        pill(ui, Some(icon::CHECK), "In use", GREEN());
                     } else if ui.button("Use Copilot for Chat and agents").clicked() {
                         use_it = true;
                     }
@@ -580,9 +584,9 @@ impl App {
                 ui,
                 "OpenAI-compatible",
                 "OpenAI, Azure OpenAI, Groq, LM Studio, or any server with a /chat/completions address. Your question goes to that server.",
-                TEAL,
+                TEAL(),
                 icon::GLOBE_SIMPLE,
-                if ready { ("Ready", GREEN) } else { ("Not set up", AMBER) },
+                if ready { ("Ready", GREEN()) } else { ("Not set up", AMBER()) },
             );
             let o = &mut self.agents.settings_draft.openai;
             egui::Grid::new("openai_form").num_columns(2).spacing([18.0, 10.0]).min_col_width(110.0).show(ui, |ui| {
@@ -628,12 +632,12 @@ impl App {
                 ui.end_row();
             });
             if let Err(e) = llm::validate_base_url(&self.agents.settings_draft.openai.base_url) {
-                ui.add(egui::Label::new(RichText::new(format!("{} {e}", icon::WARNING)).color(AMBER).size(12.5)).wrap());
+                ui.add(egui::Label::new(RichText::new(format!("{} {e}", icon::WARNING)).color(AMBER()).size(12.5)).wrap());
             }
             self.test_row(ui, ctx, ProviderKind::OpenAi);
             if ready {
                 if is_default {
-                    pill(ui, Some(icon::CHECK), "In use", GREEN);
+                    pill(ui, Some(icon::CHECK), "In use", GREEN());
                 } else if ui.button("Use it for Chat and agents").clicked() {
                     use_it = true;
                 }
@@ -706,7 +710,7 @@ impl App {
                 ui.add(egui::Label::new(caption(format!("Before: {sample}"))).wrap());
                 ui.add(
                     egui::Label::new(
-                        caption(format!("Sent as: {}", crate::agents::Redactor::new("dana", "DANA-PC").apply(sample))).color(GREEN),
+                        caption(format!("Sent as: {}", crate::agents::Redactor::new("dana", "DANA-PC").apply(sample))).color(GREEN()),
                     )
                     .wrap(),
                 );

@@ -60,21 +60,21 @@ pub fn icon_for(percent: f32, charging: bool) -> &'static str {
 
 fn charge_color(r: &Reading) -> Color32 {
     if r.state == State::Charging {
-        TEAL
+        TEAL()
     } else if r.percent <= battery::LOW_PCT && r.discharging() {
-        RED
+        RED()
     } else if r.percent <= 30.0 && r.discharging() {
-        AMBER
+        AMBER()
     } else {
-        GREEN
+        GREEN()
     }
 }
 
 fn verdict_color(v: Verdict) -> Color32 {
     match v {
-        Verdict::Good => GREEN,
-        Verdict::Fair => AMBER,
-        Verdict::Worn => RED,
+        Verdict::Good => GREEN(),
+        Verdict::Fair => AMBER(),
+        Verdict::Worn => RED(),
     }
 }
 
@@ -131,7 +131,7 @@ impl App {
                 (
                     r.percent,
                     r.state == State::Charging,
-                    low.then(|| (format!("{:.0}%", r.percent), if r.percent <= battery::LOW_PCT { RED } else { AMBER })),
+                    low.then(|| (format!("{:.0}%", r.percent), if r.percent <= battery::LOW_PCT { RED() } else { AMBER() })),
                 )
             }
             None => (100.0, false, None),
@@ -156,7 +156,7 @@ impl App {
             } else {
                 card(ui, |ui| {
                     ui.horizontal(|ui| {
-                        theme::icon_badge(ui, icon::BATTERY_EMPTY, MUTED, 40.0);
+                        theme::icon_badge(ui, icon::BATTERY_EMPTY, MUTED(), 40.0);
                         ui.vertical(|ui| {
                             ui.label(h2("No battery detected"));
                             ui.label(muted("This PC does not report a battery, which is normal for a desktop. There is nothing to monitor here, and the Dashboard shows no battery tile."));
@@ -193,21 +193,21 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(h2(r.state.label()));
                         let power = match r.on_ac {
-                            Some(true) => Some(("On AC power", ACCENT)),
-                            Some(false) => Some(("On battery power", AMBER)),
+                            Some(true) => Some(("On AC power", ACCENT())),
+                            Some(false) => Some(("On battery power", AMBER())),
                             None => None,
                         };
                         if let Some((t, c)) = power {
                             pill(ui, None, t, c);
                         }
                         if r.critical {
-                            pill(ui, Some(icon::WARNING), "Critical", RED);
+                            pill(ui, Some(icon::WARNING), "Critical", RED());
                         }
                     });
                     ui.label(ink(r.rate_text()));
                     let t = r.time_text();
                     if !t.is_empty() {
-                        ui.label(RichText::new(t).size(18.0).family(theme::semibold_family()).color(TEXT));
+                        ui.label(RichText::new(t).size(18.0).family(theme::semibold_family()).color(TEXT()));
                     }
                     let mut bits = Vec::new();
                     if let (Some(a), Some(b)) = (r.remaining_wh, r.full_wh) {
@@ -241,7 +241,7 @@ impl App {
     fn battery_health_card(&mut self, ui: &mut Ui, r: &Reading) {
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                theme::icon_badge(ui, icon::HEARTBEAT, GREEN, 28.0);
+                theme::icon_badge(ui, icon::HEARTBEAT, GREEN(), 28.0);
                 ui.label(h2("Health"));
                 if let Some(h) = r.health_pct {
                     let v = Verdict::of(h);
@@ -252,7 +252,7 @@ impl App {
                 (Some(h), Some(w)) => {
                     let v = Verdict::of(h);
                     theme::hbar(ui, "Health", h / 100.0, &format!("{h:.0}%"), verdict_color(v));
-                    theme::hbar(ui, "Wear", w / 100.0, &format!("{w:.0}%"), MUTED);
+                    theme::hbar(ui, "Wear", w / 100.0, &format!("{w:.0}%"), MUTED());
                 }
                 _ => {
                     ui.label(muted("Health needs both capacities, and this PC does not report them."));
@@ -273,7 +273,7 @@ impl App {
     fn battery_power_card(&mut self, ui: &mut Ui, r: &Reading) {
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                theme::icon_badge(ui, icon::GEAR_SIX, ACCENT, 28.0);
+                theme::icon_badge(ui, icon::GEAR_SIX, ACCENT(), 28.0);
                 ui.label(h2("Power settings"));
             });
             let rows = vec![
@@ -289,7 +289,7 @@ impl App {
                 }
             });
             if let Some(p) = self.battery_ui.confirm {
-                notice(ui, AMBER, |ui| {
+                notice(ui, AMBER(), |ui| {
                     ui.label(ink(format!("Open Windows Settings: {}?", p.label())));
                     ui.label(caption("This only opens the Windows page. This app never changes a power setting."));
                     ui.horizontal(|ui| {
@@ -319,7 +319,7 @@ impl App {
         let st = &st;
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                theme::icon_badge(ui, icon::CHART_LINE_UP, ACCENT, 28.0);
+                theme::icon_badge(ui, icon::CHART_LINE_UP, ACCENT(), 28.0);
                 ui.label(h2("Charge history"));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(caption("A reading every 10 s while this app is open · minute averages kept for 7 days"));
@@ -351,12 +351,12 @@ impl App {
                     let avg = st.avg_drain_w.map_or_else(|| "collecting…".to_owned(), |w| format!("{w:.1} W"));
                     let sub = st.drain_pct_per_hour.map_or(String::new(), |p| format!("about {p:.0}% an hour"));
                     let run = st.typical_runtime_h.map_or_else(|| "collecting…".to_owned(), battery::fmt_hours);
-                    theme::stat_tile(&mut cols[0], icon::LIGHTNING, AMBER, "Average drain on battery", &avg, &sub);
-                    theme::stat_tile(&mut cols[1], icon::CLOCK, ACCENT, "Typical runtime", &run, "full charge · estimate");
+                    theme::stat_tile(&mut cols[0], icon::LIGHTNING, AMBER(), "Average drain on battery", &avg, &sub);
+                    theme::stat_tile(&mut cols[1], icon::CLOCK, ACCENT(), "Typical runtime", &run, "full charge · estimate");
                     theme::stat_tile(
                         &mut cols[2],
                         icon::BATTERY_CHARGING,
-                        TEAL,
+                        TEAL(),
                         "Charging sessions",
                         &st.charge_sessions.to_string(),
                         if week { "in the last 7 days" } else { "in the last 24 hours" },
@@ -364,7 +364,7 @@ impl App {
                     theme::stat_tile(
                         &mut cols[3],
                         icon::BATTERY_MEDIUM,
-                        GREEN,
+                        GREEN(),
                         "Time on battery",
                         &battery::fmt_hm(st.on_battery_min as u64 * 60),
                         &format!("plugged in {}", battery::fmt_hm(st.on_ac_min as u64 * 60)),
@@ -379,7 +379,7 @@ impl App {
         let items = c.insights.clone();
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                theme::icon_badge(ui, icon::LIGHTBULB, AMBER, 28.0);
+                theme::icon_badge(ui, icon::LIGHTBULB, AMBER(), 28.0);
                 ui.label(h2("What this means"));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(caption("Measured values are exact; \"estimate\" lines are not"));
@@ -390,9 +390,9 @@ impl App {
             }
             for it in items {
                 let (ic, col) = match it.level {
-                    Level::Good => (icon::CHECK_CIRCLE, GREEN),
-                    Level::Warn => (icon::WARNING, AMBER),
-                    Level::Info => (icon::LIGHTBULB, ACCENT),
+                    Level::Good => (icon::CHECK_CIRCLE, GREEN()),
+                    Level::Warn => (icon::WARNING, AMBER()),
+                    Level::Info => (icon::LIGHTBULB, ACCENT()),
                 };
                 ui.horizontal_top(|ui| {
                     ui.label(RichText::new(ic).color(col).size(16.0));
@@ -418,7 +418,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(h2("Battery"));
                         pill(ui, None, &format!("{:.0}%", r.percent), charge_color(&r));
-                        pill(ui, None, r.state.label(), if r.on_ac == Some(true) { ACCENT } else { AMBER });
+                        pill(ui, None, r.state.label(), if r.on_ac == Some(true) { ACCENT() } else { AMBER() });
                     });
                     let mut bits = Vec::new();
                     let t = r.time_text();
@@ -442,7 +442,7 @@ impl App {
                     }
                     let w = (ui.available_width() - 16.0).clamp(60.0, 260.0);
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 8.0), Sense::hover());
-                    ui.painter().rect_filled(rect, CornerRadius::same(4), theme::TRACK);
+                    ui.painter().rect_filled(rect, CornerRadius::same(4), theme::TRACK());
                     let mut f = rect;
                     f.set_width(rect.width() * (r.percent / 100.0).clamp(0.0, 1.0));
                     ui.painter().rect_filled(f, CornerRadius::same(4), charge_color(&r));
@@ -478,8 +478,8 @@ fn battery_chart(ui: &mut Ui, pts: &[battery::Point], now: i64, week: bool) {
         last = Some(p.t);
     }
     Frame::new()
-        .fill(Color32::from_rgb(18, 21, 27))
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(theme::surface([18, 21, 27], [248, 249, 252]))
+        .stroke(Stroke::new(1.0_f32, BORDER()))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::symmetric(6, 6))
         .show(ui, |ui| {
@@ -516,12 +516,12 @@ fn battery_chart(ui: &mut Ui, pts: &[battery::Point], now: i64, week: bool) {
                 .show(ui, |plot| {
                     for (i, seg) in ac.into_iter().filter(|s| s.len() > 1).enumerate() {
                         let pts: PlotPoints = seg.into_iter().collect();
-                        plot.line(Line::new(format!("Plugged in {i}"), pts).color(ACCENT).width(4.0_f32));
+                        plot.line(Line::new(format!("Plugged in {i}"), pts).color(ACCENT()).width(4.0_f32));
                     }
                     for (i, seg) in segs.into_iter().filter(|s| !s.is_empty()).enumerate() {
                         let pts: PlotPoints = seg.into_iter().collect();
                         let name = if i == 0 { "Charge".to_owned() } else { format!("Charge {i}") };
-                        plot.line(Line::new(name, pts).color(GREEN).width(2.0_f32).fill(0.0_f32).fill_alpha(0.08_f32));
+                        plot.line(Line::new(name, pts).color(GREEN()).width(2.0_f32).fill(0.0_f32).fill_alpha(0.08_f32));
                     }
                 });
         });

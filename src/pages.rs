@@ -15,11 +15,11 @@ use crate::{App, SortBy, Tab};
 
 pub fn score_color(score: u32) -> Color32 {
     if score >= 85 {
-        GREEN
+        GREEN()
     } else if score >= 65 {
-        AMBER
+        AMBER()
     } else {
-        RED
+        RED()
     }
 }
 
@@ -79,9 +79,9 @@ impl App {
                             });
                             ui.horizontal(|ui| {
                                 let (p, w, f) = self.scan.counts();
-                                pill(ui, Some(icon::CHECK_CIRCLE), &format!("{p} pass"), GREEN);
-                                pill(ui, Some(icon::WARNING), &format!("{w} warn"), AMBER);
-                                pill(ui, Some(icon::X_CIRCLE), &format!("{f} fail"), RED);
+                                pill(ui, Some(icon::CHECK_CIRCLE), &format!("{p} pass"), GREEN());
+                                pill(ui, Some(icon::WARNING), &format!("{w} warn"), AMBER());
+                                pill(ui, Some(icon::X_CIRCLE), &format!("{f} fail"), RED());
                             });
                             ui.label(caption(if self.scan.running() {
                                 format!("Scanning… {}/{} checks done", self.scan.done(), security::Scan::titles().count())
@@ -197,7 +197,7 @@ impl App {
                 let total = self.sampler.mem_total.max(1) as f32;
                 card_eq(&mut cols[0], "pair1", 0, |ui| {
                     ui.horizontal(|ui| {
-                        icon_badge(ui, icon::CPU, ACCENT, 28.0);
+                        icon_badge(ui, icon::CPU, ACCENT(), 28.0);
                         ui.label(h2("Top 5 by CPU"));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui.small_button("Open Processes").clicked() {
@@ -215,7 +215,7 @@ impl App {
                 });
                 card_eq(&mut cols[1], "pair1", 1, |ui| {
                     ui.horizontal(|ui| {
-                        icon_badge(ui, icon::MEMORY, VIOLET, 28.0);
+                        icon_badge(ui, icon::MEMORY, VIOLET(), 28.0);
                         ui.label(h2("Top 5 by memory"));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui.small_button("Open Processes").clicked() {
@@ -391,7 +391,7 @@ impl App {
                                 self.queue_set_priority(ui.ctx(), r.pid, r.name.clone(), created, p);
                             }
                         }
-                        if ui.add_enabled(can_act, egui::Button::new(RichText::new("End process…").color(RED))).clicked() {
+                        if ui.add_enabled(can_act, egui::Button::new(RichText::new("End process…").color(RED()))).clicked() {
                             let created = self.selected.as_ref().and_then(|s| s.created);
                             self.confirm_kill = Some((r.pid, r.name.clone(), prot, created));
                         }
@@ -405,7 +405,7 @@ impl App {
                             self.explain(f);
                         }
                         if prot == Protection::Critical {
-                            pill(ui, Some(icon::WARNING), "Protected system process", AMBER);
+                            pill(ui, Some(icon::WARNING), "Protected system process", AMBER());
                         }
                     }
                     None => {
@@ -471,17 +471,17 @@ impl App {
                 .collect();
             // Leave room below the table for the details of the selected process.
             let reserve = if self.selected.is_some() { 330.0 } else { 8.0 };
-            let table_height = (ui.available_height() - reserve).max(220.0);
+            let table_height = (crate::inspect_page::visible_below(ui) - reserve).max(220.0);
             let head = |ui: &mut Ui, text: &str, active: bool, right: bool| {
                 let t = RichText::new(text.to_uppercase()).size(11.5).family(theme::semibold_family()).color(if active {
-                    ACCENT
+                    ACCENT()
                 } else {
-                    MUTED
+                    MUTED()
                 });
                 let body = |ui: &mut Ui| {
                     ui.label(t);
                     if active {
-                        ui.label(RichText::new(icon::CARET_DOWN).size(12.0).color(ACCENT));
+                        ui.label(RichText::new(icon::CARET_DOWN).size(12.0).color(ACCENT()));
                     }
                 };
                 if right {
@@ -516,13 +516,13 @@ impl App {
                         let hot = top.contains(&r.pid);
                         row.col(|ui| {
                             ui.add_space(4.0);
-                            ui.label(RichText::new(icon::APP_WINDOW).size(15.0).color(if hot { ACCENT } else { MUTED }));
+                            ui.label(RichText::new(icon::APP_WINDOW).size(15.0).color(if hot { ACCENT() } else { MUTED() }));
                             let t = RichText::new(&r.name);
-                            ui.label(if hot { t.family(theme::semibold_family()).color(Color32::WHITE) } else { t });
+                            ui.label(if hot { t.family(theme::semibold_family()).color(theme::strong_text()) } else { t });
                         });
                         row.col(|ui| {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(num(r.pid.to_string()).color(MUTED));
+                                ui.label(num(r.pid.to_string()).color(MUTED()));
                             });
                         });
                         row.col(|ui| {
@@ -536,13 +536,13 @@ impl App {
                         });
                         row.col(|ui| {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(num(fmt_bps(r.disk_bps)).color(MUTED));
+                                ui.label(num(fmt_bps(r.disk_bps)).color(MUTED()));
                                 ui.add_space(8.0);
                             });
                         });
                         row.col(|ui| {
                             let (label, color, warn, tip) =
-                                list_sigs.get(&r.pid).cloned().unwrap_or_else(|| ("checking...".to_owned(), MUTED, false, String::new()));
+                                list_sigs.get(&r.pid).cloned().unwrap_or_else(|| ("checking...".to_owned(), MUTED(), false, String::new()));
                             let t = RichText::new(label).color(color);
                             ui.label(if warn { t.strong() } else { t }).on_hover_text(tip);
                         });
@@ -571,12 +571,12 @@ impl App {
                 if prot == Protection::Warn {
                     ui.label(
                         RichText::new("Warning: ending Windows Explorer removes the taskbar and desktop until it is restarted.")
-                            .color(AMBER),
+                            .color(AMBER()),
                     );
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.button(RichText::new("End process").color(RED)).clicked() {
+                    if ui.button(RichText::new("End process").color(RED())).clicked() {
                         if procs::protection(pid, &name) == Protection::Critical {
                             self.status = format!("{name} is a protected system process - not ended");
                         } else {
@@ -616,7 +616,7 @@ impl App {
             ui.columns(2, |cols| {
                 card_eq(&mut cols[0], "pair2", 0, |ui| {
                     ui.horizontal(|ui| {
-                        icon_badge(ui, icon::CPU, ACCENT, 28.0);
+                        icon_badge(ui, icon::CPU, ACCENT(), 28.0);
                         ui.label(h2("CPU"));
                         ui.label(
                             RichText::new(format!("{:.0}%", s.total_cpu))
@@ -635,7 +635,7 @@ impl App {
                         &s.history,
                         130.0,
                         100.0,
-                        &[Series { color: ACCENT, y: |p: &Sample| f64::from(p.cpu), legend: "CPU" }],
+                        &[Series { color: ACCENT(), y: |p: &Sample| f64::from(p.cpu), legend: "CPU" }],
                         fmt_pct,
                     );
                     ui.add_space(4.0);
@@ -653,7 +653,7 @@ impl App {
                 });
                 card_eq(&mut cols[1], "pair2", 1, |ui| {
                     ui.horizontal(|ui| {
-                        icon_badge(ui, icon::MEMORY, VIOLET, 28.0);
+                        icon_badge(ui, icon::MEMORY, VIOLET(), 28.0);
                         ui.label(h2("Memory"));
                         ui.label(semi(format!("{} / {}", fmt_bytes(s.mem_used), fmt_bytes(s.mem_total))));
                     });
@@ -670,8 +670,8 @@ impl App {
                         170.0,
                         mem_max,
                         &[
-                            Series { color: GREEN, y: |p: &Sample| p.mem as f64, legend: "Memory" },
-                            Series { color: VIOLET, y: |p: &Sample| p.swap as f64, legend: "Pagefile" },
+                            Series { color: GREEN(), y: |p: &Sample| p.mem as f64, legend: "Memory" },
+                            Series { color: VIOLET(), y: |p: &Sample| p.swap as f64, legend: "Pagefile" },
                         ],
                         fmt_mem,
                     );
@@ -680,10 +680,10 @@ impl App {
                     let total = s.mem_total.max(1) as f32;
                     let avail = s.mem_total.saturating_sub(s.mem_used);
                     hbar(ui, "In use", s.mem_used as f32 / total, &fmt_bytes(s.mem_used), level_color(s.mem_used as f32 / total));
-                    hbar(ui, "Available", avail as f32 / total, &fmt_bytes(avail), GREEN);
+                    hbar(ui, "Available", avail as f32 / total, &fmt_bytes(avail), GREEN());
                     if s.swap_total > 0 {
                         let f = s.swap_used as f32 / s.swap_total as f32;
-                        hbar(ui, "Pagefile", f, &fmt_bytes(s.swap_used), VIOLET);
+                        hbar(ui, "Pagefile", f, &fmt_bytes(s.swap_used), VIOLET());
                     }
                 });
             });
@@ -693,7 +693,7 @@ impl App {
             ui.columns(2, |cols| {
                 card_eq(&mut cols[0], "pair3", 0, |ui| {
                     ui.horizontal(|ui| {
-                        icon_badge(ui, icon::HARD_DRIVES, AMBER, 28.0);
+                        icon_badge(ui, icon::HARD_DRIVES, AMBER(), 28.0);
                         ui.label(h2("Disks"));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(caption(format!("Read {}   Write {}", fmt_bps(s.disk_read_bps), fmt_bps(s.disk_write_bps))));
@@ -716,7 +716,7 @@ impl App {
                 });
                 card_eq(&mut cols[1], "pair3", 1, |ui| {
                     ui.horizontal(|ui| {
-                        icon_badge(ui, icon::WIFI_HIGH, TEAL, 28.0);
+                        icon_badge(ui, icon::WIFI_HIGH, TEAL(), 28.0);
                         ui.label(h2("Network"));
                         ui.label(semi(format!("↓ {}   ↑ {}", fmt_bps(s.net_down_bps), fmt_bps(s.net_up_bps))));
                     });
@@ -728,8 +728,8 @@ impl App {
                         110.0,
                         net_max,
                         &[
-                            Series { color: TEAL, y: |p: &Sample| p.net_down, legend: "Download" },
-                            Series { color: AMBER, y: |p: &Sample| p.net_up, legend: "Upload" },
+                            Series { color: TEAL(), y: |p: &Sample| p.net_down, legend: "Download" },
+                            Series { color: AMBER(), y: |p: &Sample| p.net_up, legend: "Upload" },
                         ],
                         fmt_rate,
                     );
@@ -738,9 +738,9 @@ impl App {
                     }
                     for n in &s.nic_rows {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(&n.name).color(TEXT));
+                            ui.label(RichText::new(&n.name).color(TEXT()));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(num(format!("↓ {}   ↑ {}", fmt_bps(n.down_bps), fmt_bps(n.up_bps))).color(MUTED));
+                                ui.label(num(format!("↓ {}   ↑ {}", fmt_bps(n.down_bps), fmt_bps(n.up_bps))).color(MUTED()));
                             });
                         });
                     }
@@ -758,7 +758,7 @@ impl App {
             ui.columns(2, |cols| {
                 card_eq(&mut cols[0], "pair4", 0, |ui| {
                     ui.horizontal(|ui| {
-                        icon_badge(ui, icon::LIGHTNING, ACCENT, 28.0);
+                        icon_badge(ui, icon::LIGHTNING, ACCENT(), 28.0);
                         ui.label(h2("Top resource consumers"));
                     });
                     for (title, key) in [("By CPU", TopKey::Cpu), ("By memory", TopKey::Memory)] {
@@ -770,7 +770,7 @@ impl App {
                                     TopKey::Memory => fmt_bytes(r.mem_bytes),
                                 };
                                 ui.label(&r.name);
-                                ui.label(num(stat).color(MUTED));
+                                ui.label(num(stat).color(MUTED()));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     let can = procs::protection(r.pid, &r.name) != Protection::Critical;
                                     if ui.add_enabled(can, egui::Button::new("Lower priority").small()).clicked() {
@@ -786,7 +786,7 @@ impl App {
                 });
                 card_eq(&mut cols[1], "pair4", 1, |ui| {
                     ui.horizontal(|ui| {
-                        icon_badge(ui, icon::BELL, AMBER, 28.0);
+                        icon_badge(ui, icon::BELL, AMBER(), 28.0);
                         ui.label(h2("Heavy-usage alerts"));
                     });
                     ui.horizontal_wrapped(|ui| {
@@ -802,16 +802,16 @@ impl App {
                     }
                     for a in &self.alerts.active {
                         egui::Frame::new()
-                            .fill(AMBER.gamma_multiply(0.09))
-                            .stroke(Stroke::new(1.0_f32, AMBER.gamma_multiply(0.35)))
+                            .fill(AMBER().gamma_multiply(0.09))
+                            .stroke(Stroke::new(1.0_f32, AMBER().gamma_multiply(0.35)))
                             .corner_radius(CornerRadius::same(10))
                             .inner_margin(egui::Margin::same(12))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.horizontal(|ui| {
-                                    ui.label(RichText::new(icon::WARNING).color(AMBER));
+                                    ui.label(RichText::new(icon::WARNING).color(AMBER()));
                                     ui.label(semi(&a.name));
-                                    pill(ui, None, &format!("{} {}", a.kind.label(), a.value), AMBER);
+                                    pill(ui, None, &format!("{} {}", a.kind.label(), a.value), AMBER());
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                         ui.label(caption(&a.at));
                                     });
@@ -895,11 +895,11 @@ fn browser_tile(ui: &mut Ui, name: &str, tex: Option<&egui::TextureHandle>, path
                 .as_shape(rect, CornerRadius::same(16)),
         );
     }
-    p.rect_filled(rect, CornerRadius::same(16), if hovered { CARD_HOVER } else { CARD });
+    p.rect_filled(rect, CornerRadius::same(16), if hovered { CARD_HOVER() } else { CARD() });
     p.rect_stroke(
         rect,
         CornerRadius::same(16),
-        Stroke::new(1.0_f32, if hovered { color.gamma_multiply(0.8) } else { BORDER }),
+        Stroke::new(1.0_f32, if hovered { color.gamma_multiply(0.8) } else { BORDER() }),
         egui::StrokeKind::Inside,
     );
     let c = rect.center_top() + Vec2::new(0.0, 74.0);
@@ -914,13 +914,13 @@ fn browser_tile(ui: &mut Ui, name: &str, tex: Option<&egui::TextureHandle>, path
             p.text(c + Vec2::new(0.0, 1.0), Align2::CENTER_CENTER, letter, FontId::new(38.0, theme::semibold_family()), Color32::WHITE);
         }
     }
-    p.text(rect.center_top() + Vec2::new(0.0, 142.0), Align2::CENTER_CENTER, name, FontId::new(16.0, theme::semibold_family()), TEXT);
+    p.text(rect.center_top() + Vec2::new(0.0, 142.0), Align2::CENTER_CENTER, name, FontId::new(16.0, theme::semibold_family()), TEXT());
     p.text(
         rect.center_top() + Vec2::new(0.0, 168.0),
         Align2::CENTER_CENTER,
         if with_url { "Launch and open address" } else { "Click to launch" },
         FontId::proportional(12.0),
-        if hovered { color } else { MUTED },
+        if hovered { color } else { MUTED() },
     );
     if hovered {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

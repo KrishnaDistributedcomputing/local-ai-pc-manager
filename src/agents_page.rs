@@ -284,10 +284,10 @@ impl AgentsState {
 
 fn sev_color(s: Severity) -> Color32 {
     match s {
-        Severity::Info => ACCENT,
-        Severity::Low => TEAL,
-        Severity::Medium => AMBER,
-        Severity::High | Severity::Critical => RED,
+        Severity::Info => ACCENT(),
+        Severity::Low => TEAL(),
+        Severity::Medium => AMBER(),
+        Severity::High | Severity::Critical => RED(),
     }
 }
 
@@ -318,24 +318,24 @@ fn provider_choice_label(c: ProviderChoice, s: &Settings) -> String {
 /// A monospace block of text in a framed, scrollable box.
 pub(crate) fn code_box(ui: &mut Ui, id: &str, text: &str, max_h: f32) {
     egui::Frame::new()
-        .fill(theme::BG)
-        .stroke(egui::Stroke::new(1.0_f32, BORDER))
+        .fill(theme::BG())
+        .stroke(egui::Stroke::new(1.0_f32, BORDER()))
         .corner_radius(egui::CornerRadius::same(8))
         .inner_margin(egui::Margin::same(10))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             egui::ScrollArea::vertical().id_salt(id).max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
-                ui.add(egui::Label::new(RichText::new(text).monospace().size(12.0).color(TEXT)).wrap());
+                ui.add(egui::Label::new(RichText::new(text).monospace().size(12.0).color(TEXT())).wrap());
             });
         });
 }
 
 pub(crate) fn demo_banner(ui: &mut Ui) {
     if llm::demo_mode() {
-        notice(ui, VIOLET, |ui| {
+        notice(ui, VIOLET(), |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(icon::SPARKLE).color(VIOLET));
-                ui.label(semi("Preview build — mock model.").color(VIOLET));
+                ui.label(RichText::new(icon::SPARKLE).color(VIOLET()));
+                ui.label(semi("Preview build — mock model.").color(VIOLET()));
                 ui.label(muted("Answers on these pages come from a built-in mock, are marked DEMO, and no model or network is contacted."));
             });
         });
@@ -357,9 +357,9 @@ impl App {
     pub(crate) fn agents_badge(&self) -> Option<(String, Color32)> {
         let p = self.agents.pending();
         if p > 0 {
-            Some((p.to_string(), AMBER))
+            Some((p.to_string(), AMBER()))
         } else if self.agents.unread > 0 {
-            Some((self.agents.unread.to_string(), ACCENT))
+            Some((self.agents.unread.to_string(), ACCENT()))
         } else {
             None
         }
@@ -383,8 +383,8 @@ impl App {
         demo_banner(ui);
         self.provider_strip(ui, ctx);
         for p in &self.agents.problems {
-            notice(ui, AMBER, |ui| {
-                ui.label(RichText::new(format!("agents.json: {p}")).color(AMBER));
+            notice(ui, AMBER(), |ui| {
+                ui.label(RichText::new(format!("agents.json: {p}")).color(AMBER()));
             });
         }
         self.approvals_card(ui, ctx);
@@ -420,7 +420,7 @@ impl App {
         let mut use_it: Option<llm::ModelOption> = None;
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                theme::icon_badge(ui, icon::SPARKLE, VIOLET, 36.0);
+                theme::icon_badge(ui, icon::SPARKLE, VIOLET(), 36.0);
                 let w = (ui.available_width() - 330.0).max(200.0);
                 ui.vertical(|ui| {
                     ui.set_max_width(w);
@@ -428,8 +428,8 @@ impl App {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(semi(format!("Default model: {} · {}", k.label(), s.model_for(k))));
                         match ready {
-                            Some(true) => pill(ui, Some(icon::CHECK_CIRCLE), "Ready", GREEN),
-                            Some(false) => pill(ui, Some(icon::WARNING), "Not ready", AMBER),
+                            Some(true) => pill(ui, Some(icon::CHECK_CIRCLE), "Ready", GREEN()),
+                            Some(false) => pill(ui, Some(icon::WARNING), "Not ready", AMBER()),
                             None => {
                                 crate::theme::spinner(ui);
                             }
@@ -453,7 +453,7 @@ impl App {
             if let (Some(d), Some(false)) = (&detected, ready) {
                 ui.separator();
                 ui.horizontal_wrapped(|ui| {
-                    ui.add(egui::Label::new(RichText::new(d.problem(k).unwrap_or_default()).color(AMBER)).wrap());
+                    ui.add(egui::Label::new(RichText::new(d.problem(k).unwrap_or_default()).color(AMBER())).wrap());
                 });
                 if let Some(best) = d.best(&s) {
                     ui.horizontal(|ui| {
@@ -496,7 +496,7 @@ impl App {
         let mut reject = None;
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                theme::icon_badge(ui, icon::SHIELD_WARNING, AMBER, 36.0);
+                theme::icon_badge(ui, icon::SHIELD_WARNING, AMBER(), 36.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.label(theme::h2(format!("Waiting for your approval ({})", pending.len())));
@@ -528,7 +528,7 @@ impl App {
                             .add_enabled(
                                 !busy,
                                 egui::Button::new(RichText::new(format!("{}  Approve…", icon::CHECK)).color(Color32::WHITE))
-                                    .fill(GREEN.gamma_multiply(0.55)),
+                                    .fill(GREEN().gamma_multiply(0.55)),
                             )
                             .clicked()
                         {
@@ -563,19 +563,19 @@ impl App {
             let selected = self.agents.selected.as_deref() == Some(a.id.as_str());
             let last = self.agents.runs.get(&a.id).and_then(|r| r.first());
             let resp = egui::Frame::new()
-                .fill(if selected { ACCENT.gamma_multiply(0.12) } else { theme::CARD })
-                .stroke(egui::Stroke::new(1.0_f32, if selected { ACCENT.gamma_multiply(0.6) } else { BORDER }))
+                .fill(if selected { ACCENT().gamma_multiply(0.12) } else { theme::CARD() })
+                .stroke(egui::Stroke::new(1.0_f32, if selected { ACCENT().gamma_multiply(0.6) } else { BORDER() }))
                 .corner_radius(egui::CornerRadius::same(12))
                 .inner_margin(egui::Margin::same(14))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.spacing_mut().item_spacing.y = 4.0;
                     ui.horizontal(|ui| {
-                        let color = if a.enabled { VIOLET } else { FAINT };
+                        let color = if a.enabled { VIOLET() } else { FAINT() };
                         theme::icon_badge(ui, icon::ROBOT, color, 32.0);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;
-                            ui.add(egui::Label::new(semi(&a.name).color(if a.enabled { TEXT } else { MUTED })).truncate());
+                            ui.add(egui::Label::new(semi(&a.name).color(if a.enabled { TEXT() } else { MUTED() })).truncate());
                             let sched = if a.enabled { a.schedule.label() } else { format!("Paused · {}", a.schedule.label()) };
                             ui.add(egui::Label::new(caption(sched)).truncate());
                         });
@@ -594,9 +594,9 @@ impl App {
                             ui.label(caption("Queued…"));
                         } else if let Some(r) = last {
                             let (t, c) = match (&r.result, r.status) {
-                                (_, RunStatus::Failed) => ("Failed".to_owned(), RED),
+                                (_, RunStatus::Failed) => ("Failed".to_owned(), RED()),
                                 (Some(res), _) => (res.severity.label().to_owned(), sev_color(res.severity)),
-                                _ => ("Done".to_owned(), GREEN),
+                                _ => ("Done".to_owned(), GREEN()),
                             };
                             pill(ui, None, &t, c);
                             ui.label(caption(format!("last run {}", ago(r.started))));
@@ -664,8 +664,8 @@ impl App {
                     for (c, t) in cols.iter_mut().zip(row) {
                         let exists = taken.contains(&t.id);
                         egui::Frame::new()
-                            .fill(theme::BG)
-                            .stroke(egui::Stroke::new(1.0_f32, BORDER))
+                            .fill(theme::BG())
+                            .stroke(egui::Stroke::new(1.0_f32, BORDER()))
                             .corner_radius(egui::CornerRadius::same(10))
                             .inner_margin(egui::Margin::same(12))
                             .show(c, |ui| {
@@ -675,7 +675,7 @@ impl App {
                                     ui.spacing_mut().item_spacing.y = 4.0;
                                     ui.label(semi(&t.name));
                                     ui.add(egui::Label::new(caption(&t.description)).wrap());
-                                    ui.label(caption(t.schedule.label()).color(FAINT));
+                                    ui.label(caption(t.schedule.label()).color(FAINT()));
                                     if ui.button(if exists { "Add another" } else { "Use template" }).clicked() {
                                         add = Some(t.clone());
                                     }
@@ -741,8 +741,9 @@ impl App {
                     (View::History, "History", icon::CLOCK_COUNTER_CLOCKWISE),
                 ] {
                     let sel = self.agents.view == v;
-                    let b = egui::Button::new(RichText::new(format!("{ic}  {label}")).color(if sel { Color32::WHITE } else { MUTED }))
-                        .fill(if sel { ACCENT.gamma_multiply(0.25) } else { Color32::TRANSPARENT });
+                    let b =
+                        egui::Button::new(RichText::new(format!("{ic}  {label}")).color(if sel { theme::strong_text() } else { MUTED() }))
+                            .fill(if sel { ACCENT().gamma_multiply(0.25) } else { Color32::TRANSPARENT });
                     if ui.add(b).clicked() {
                         self.agents.view = v;
                         if v == View::Edit && self.agents.draft.as_ref().is_none_or(|d| d.id != id) {
@@ -786,15 +787,15 @@ impl App {
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 match (&rec.result, rec.status) {
-                    (_, RunStatus::Failed) => pill(ui, Some(icon::WARNING), "Failed", RED),
+                    (_, RunStatus::Failed) => pill(ui, Some(icon::WARNING), "Failed", RED()),
                     (Some(r), _) => pill(ui, None, &format!("Severity: {}", r.severity.label()), sev_color(r.severity)),
                     _ => {}
                 }
                 if rec.status == RunStatus::Partial {
-                    pill(ui, Some(icon::WARNING), "Some tools failed", AMBER);
+                    pill(ui, Some(icon::WARNING), "Some tools failed", AMBER());
                 }
                 if rec.demo {
-                    pill(ui, Some(icon::SPARKLE), crate::agent_demo::LABEL, VIOLET);
+                    pill(ui, Some(icon::SPARKLE), crate::agent_demo::LABEL, VIOLET());
                 }
                 ui.label(caption(format!(
                     "{} · {} · {} · {:.1} s · {} · {}",
@@ -807,14 +808,14 @@ impl App {
                 )));
             });
             if let Some(e) = &rec.error {
-                notice(ui, RED, |ui| {
-                    ui.add(egui::Label::new(RichText::new(e).color(RED)).wrap());
+                notice(ui, RED(), |ui| {
+                    ui.add(egui::Label::new(RichText::new(e).color(RED())).wrap());
                 });
             }
             if let Some(r) = &rec.result {
                 ui.add_space(2.0);
                 ui.label(theme::h2("Summary"));
-                ui.add(egui::Label::new(RichText::new(&r.summary).color(TEXT).size(14.0)).wrap());
+                ui.add(egui::Label::new(RichText::new(&r.summary).color(TEXT()).size(14.0)).wrap());
                 if r.unstructured {
                     ui.label(caption("The model did not answer in the requested format; its text is shown as the summary."));
                 }
@@ -823,8 +824,8 @@ impl App {
                     ui.label(theme::h2("Recommendations"));
                     for (i, t) in r.recommendations.iter().enumerate() {
                         ui.horizontal_top(|ui| {
-                            ui.label(RichText::new(format!("{}.", i + 1)).color(ACCENT));
-                            ui.add(egui::Label::new(RichText::new(t).color(TEXT)).wrap());
+                            ui.label(RichText::new(format!("{}.", i + 1)).color(ACCENT()));
+                            ui.add(egui::Label::new(RichText::new(t).color(TEXT())).wrap());
                         });
                     }
                 }
@@ -836,10 +837,10 @@ impl App {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(semi(p.describe()));
                             match state {
-                                Some(ApprovalState::Pending) | None => pill(ui, None, "Waiting for approval", AMBER),
-                                Some(ApprovalState::Done(m)) => pill(ui, Some(icon::CHECK), &crate::safety::clip_text(&m, 60), GREEN),
-                                Some(ApprovalState::Rejected) => pill(ui, None, "Rejected", MUTED),
-                                Some(ApprovalState::Failed(m)) => pill(ui, Some(icon::WARNING), &crate::safety::clip_text(&m, 60), RED),
+                                Some(ApprovalState::Pending) | None => pill(ui, None, "Waiting for approval", AMBER()),
+                                Some(ApprovalState::Done(m)) => pill(ui, Some(icon::CHECK), &crate::safety::clip_text(&m, 60), GREEN()),
+                                Some(ApprovalState::Rejected) => pill(ui, None, "Rejected", MUTED()),
+                                Some(ApprovalState::Failed(m)) => pill(ui, Some(icon::WARNING), &crate::safety::clip_text(&m, 60), RED()),
                             }
                         });
                     }
@@ -866,7 +867,7 @@ impl App {
                     o.millis,
                     if o.ok { "" } else { " · failed" }
                 );
-                egui::CollapsingHeader::new(RichText::new(head).color(if o.ok { TEXT } else { AMBER }))
+                egui::CollapsingHeader::new(RichText::new(head).color(if o.ok { TEXT() } else { AMBER() }))
                     .id_salt(("tool", &rec.id, o.tool.id()))
                     .show(ui, |ui| {
                         code_box(ui, &format!("t{}{}", rec.id, o.tool.id()), &o.text, 260.0);
@@ -909,9 +910,9 @@ impl App {
                     ui.label(num(when(r.started)));
                     ui.label(muted(&r.trigger));
                     let c = match r.status {
-                        RunStatus::Ok => GREEN,
-                        RunStatus::Partial => AMBER,
-                        RunStatus::Failed => RED,
+                        RunStatus::Ok => GREEN(),
+                        RunStatus::Partial => AMBER(),
+                        RunStatus::Failed => RED(),
                     };
                     ui.label(RichText::new(r.status.label()).color(c));
                     match &r.result {
@@ -1058,8 +1059,8 @@ impl App {
             ));
         });
         if let Some(e) = &self.agents.draft_error {
-            notice(ui, RED, |ui| {
-                ui.label(RichText::new(e).color(RED));
+            notice(ui, RED(), |ui| {
+                ui.label(RichText::new(e).color(RED()));
             });
         }
         ui.horizontal(|ui| {
@@ -1075,7 +1076,7 @@ impl App {
             }
             if !self.agents.draft_new {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button(RichText::new(format!("{}  Delete agent", icon::TRASH)).color(RED)).clicked() {
+                    if ui.button(RichText::new(format!("{}  Delete agent", icon::TRASH)).color(RED())).clicked() {
                         delete = true;
                     }
                 });
@@ -1166,18 +1167,18 @@ impl App {
         card(ui, |ui| {
             ui.label(theme::h2("Preview — this is exactly what a run sends"));
             ui.horizontal_wrapped(|ui| {
-                pill(ui, None, &p.provider, VIOLET);
-                pill(ui, None, if p.cloud { "Leaves this PC" } else { "Stays on this PC" }, if p.cloud { AMBER } else { GREEN });
+                pill(ui, None, &p.provider, VIOLET());
+                pill(ui, None, if p.cloud { "Leaves this PC" } else { "Stays on this PC" }, if p.cloud { AMBER() } else { GREEN() });
                 pill(
                     ui,
                     None,
                     if p.redacted { "Names, paths, e-mail, IP and MAC redacted" } else { "Not redacted" },
-                    if p.redacted { GREEN } else { AMBER },
+                    if p.redacted { GREEN() } else { AMBER() },
                 );
                 ui.label(caption(format!("{} tools · {} characters · nothing was sent", p.outputs.len(), p.prompt.chars())));
             });
             for o in p.outputs.iter().filter(|o| !o.ok) {
-                ui.label(RichText::new(format!("{} {} failed: {}", icon::WARNING, o.tool.label(), o.text)).color(AMBER));
+                ui.label(RichText::new(format!("{} {} failed: {}", icon::WARNING, o.tool.label(), o.text)).color(AMBER()));
             }
             code_box(ui, "preview_text", &p.prompt.as_text(), 360.0);
             ui.label(caption("The health report tool is skipped in previews because it writes files."));
@@ -1190,9 +1191,9 @@ impl App {
             Confirm::Approve(a) => (
                 "Approve this action?".to_owned(),
                 vec![
-                    (a.action.describe(), TEXT),
-                    (format!("Proposed by the agent \"{}\". Reason given by the model: {}", a.agent_name, if a.action.reason.is_empty() { "(none)" } else { &a.action.reason }), MUTED),
-                    ("The model's reason is a suggestion, not a fact. The app checks again that the target is the same process or service and is not protected before doing anything.".to_owned(), MUTED),
+                    (a.action.describe(), TEXT()),
+                    (format!("Proposed by the agent \"{}\". Reason given by the model: {}", a.agent_name, if a.action.reason.is_empty() { "(none)" } else { &a.action.reason }), MUTED()),
+                    ("The model's reason is a suggestion, not a fact. The app checks again that the target is the same process or service and is not protected before doing anything.".to_owned(), MUTED()),
                 ],
                 "Approve and run",
                 true,
@@ -1200,16 +1201,16 @@ impl App {
             Confirm::RegisterTask(a) => (
                 "Create a scheduled task?".to_owned(),
                 vec![
-                    (format!("Task Scheduler will run \"{}\" {} even when this app is closed.", a.name, a.schedule.label().to_lowercase()), TEXT),
-                    (format!("Task name: {}", agent_runner::task_name(&a.id)), MUTED),
-                    ("It runs as you, not as administrator, and only starts this app with --run-agent and --headless. Turn the option off to remove it.".to_owned(), MUTED),
+                    (format!("Task Scheduler will run \"{}\" {} even when this app is closed.", a.name, a.schedule.label().to_lowercase()), TEXT()),
+                    (format!("Task name: {}", agent_runner::task_name(&a.id)), MUTED()),
+                    ("It runs as you, not as administrator, and only starts this app with --run-agent and --headless. Turn the option off to remove it.".to_owned(), MUTED()),
                 ],
                 "Create task and save",
                 false,
             ),
             Confirm::Delete(_, name) => (
                 format!("Delete {name}?"),
-                vec![("Its run history is deleted too. Its scheduled task, if any, is removed.".to_owned(), MUTED)],
+                vec![("Its run history is deleted too. Its scheduled task, if any, is removed.".to_owned(), MUTED())],
                 "Delete",
                 true,
             ),
@@ -1228,7 +1229,7 @@ impl App {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let b = egui::Button::new(RichText::new(button).color(Color32::WHITE).family(theme::semibold_family()))
-                        .fill(if danger { RED.gamma_multiply(0.75) } else { ACCENT.gamma_multiply(0.9) });
+                        .fill(if danger { RED().gamma_multiply(0.75) } else { ACCENT().gamma_multiply(0.9) });
                     if ui.add(b).clicked() {
                         go = true;
                     }

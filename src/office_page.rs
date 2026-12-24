@@ -20,7 +20,7 @@ impl App {
         let mut action: Option<(OApp, Mode)> = None;
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                theme::icon_badge(ui, icon::PACKAGE, theme::ACCENT, 34.0);
+                theme::icon_badge(ui, icon::PACKAGE, theme::ACCENT(), 34.0);
                 ui.vertical(|ui| {
                     ui.label(h2("Microsoft Office"));
                     ui.label(caption(match &self.office.c2r {
@@ -91,8 +91,8 @@ impl App {
             }
         });
         if !self.office_status.is_empty() {
-            notice(ui, theme::ACCENT, |ui| {
-                ui.label(egui::RichText::new(&self.office_status).color(TEXT));
+            notice(ui, theme::ACCENT(), |ui| {
+                ui.label(egui::RichText::new(&self.office_status).color(TEXT()));
             });
         }
         if let Some((app, mode)) = action {
@@ -140,11 +140,11 @@ fn office_tile(ui: &mut Ui, app: OApp, tex: Option<&egui::TextureHandle>, store:
                 .as_shape(rect, CornerRadius::same(14)),
         );
     }
-    p.rect_filled(rect, CornerRadius::same(14), if hovered { CARD_HOVER } else { CARD });
+    p.rect_filled(rect, CornerRadius::same(14), if hovered { CARD_HOVER() } else { CARD() });
     p.rect_stroke(
         rect,
         CornerRadius::same(14),
-        Stroke::new(1.0_f32, if hovered { c.gamma_multiply(0.8) } else { BORDER }),
+        Stroke::new(1.0_f32, if hovered { c.gamma_multiply(0.8) } else { BORDER() }),
         egui::StrokeKind::Inside,
     );
     let centre = rect.center_top() + Vec2::new(0.0, 46.0);
@@ -164,13 +164,19 @@ fn office_tile(ui: &mut Ui, app: OApp, tex: Option<&egui::TextureHandle>, store:
             );
         }
     }
-    p.text(rect.center_top() + Vec2::new(0.0, 90.0), Align2::CENTER_CENTER, app.name(), FontId::new(15.0, theme::semibold_family()), TEXT);
+    p.text(
+        rect.center_top() + Vec2::new(0.0, 90.0),
+        Align2::CENTER_CENTER,
+        app.name(),
+        FontId::new(15.0, theme::semibold_family()),
+        TEXT(),
+    );
     p.text(
         rect.center_top() + Vec2::new(0.0, 110.0),
         Align2::CENTER_CENTER,
         if store { "Store app" } else { "Click to launch" },
         FontId::proportional(11.5),
-        if hovered { c } else { MUTED },
+        if hovered { c } else { MUTED() },
     );
     if hovered {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

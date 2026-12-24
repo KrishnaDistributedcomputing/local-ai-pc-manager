@@ -161,17 +161,17 @@ impl DupesUi {
 
 fn conf_color(c: Confidence) -> Color32 {
     match c {
-        Confidence::High => GREEN,
-        Confidence::Medium => AMBER,
-        Confidence::Low => RED,
+        Confidence::High => GREEN(),
+        Confidence::Medium => AMBER(),
+        Confidence::Low => RED(),
     }
 }
 
 fn verdict_color(v: Verdict) -> Color32 {
     match v {
-        Verdict::Keep | Verdict::KeepInUse => GREEN,
-        Verdict::Remove => AMBER,
-        Verdict::Protected(_) | Verdict::NotRemovable(_) => MUTED,
+        Verdict::Keep | Verdict::KeepInUse => GREEN(),
+        Verdict::Remove => AMBER(),
+        Verdict::Protected(_) | Verdict::NotRemovable(_) => MUTED(),
     }
 }
 
@@ -199,8 +199,8 @@ impl App {
             self.dupes.scan.start(ctx, imp::scan);
         }
         if let Some(e) = self.dupes.scan.err() {
-            notice(ui, AMBER, |ui| {
-                ui.label(RichText::new(format!("{} Could not scan installed apps: {e}", icon::WARNING)).color(AMBER));
+            notice(ui, AMBER(), |ui| {
+                ui.label(RichText::new(format!("{} Could not scan installed apps: {e}", icon::WARNING)).color(AMBER()));
             });
             return;
         }
@@ -217,7 +217,7 @@ impl App {
 
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                theme::icon_badge(ui, icon::STACK, ACCENT, 36.0);
+                theme::icon_badge(ui, icon::STACK, ACCENT(), 36.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.label(semi(format!(
@@ -237,8 +237,8 @@ impl App {
             ui.label(muted("Procwell never deletes files itself. A removal runs the program's own uninstaller (or Windows' package manager for Store apps), one at a time, after a System Restore point, and checks afterwards that the entry is gone. Visual C++, .NET, Python, Java, drivers, SDKs and anything this app needs are kept on purpose."));
         });
         if !scanned.admin {
-            notice(ui, AMBER, |ui| {
-                ui.label(RichText::new(format!("{} Procwell is not running as administrator. All-users copies cannot be removed, no restore point can be created, and Prefetch dates cannot be read. Per-user and Store copies can still be removed (after you confirm there is no restore point).", icon::SHIELD_WARNING)).color(AMBER));
+            notice(ui, AMBER(), |ui| {
+                ui.label(RichText::new(format!("{} Procwell is not running as administrator. All-users copies cannot be removed, no restore point can be created, and Prefetch dates cannot be read. Per-user and Store copies can still be removed (after you confirm there is no restore point).", icon::SHIELD_WARNING)).color(AMBER()));
             });
         }
         for n in &scanned.notes {
@@ -250,7 +250,7 @@ impl App {
         let now = crate::cmd::now_unix();
         if scanned.groups.is_empty() {
             card(ui, |ui| {
-                ui.label(RichText::new(format!("{} No duplicate programs were found.", icon::CHECK_CIRCLE)).color(GREEN));
+                ui.label(RichText::new(format!("{} No duplicate programs were found.", icon::CHECK_CIRCLE)).color(GREEN()));
             });
         }
         for g in &with_choice {
@@ -262,7 +262,7 @@ impl App {
                     "Kept on purpose ({} group(s): side-by-side families, system parts, nothing removable)",
                     others.len()
                 ))
-                .color(MUTED),
+                .color(MUTED()),
             )
             .id_salt("dupes_others")
             .default_open(false)
@@ -337,7 +337,7 @@ impl App {
                 theme::icon_badge(
                     ui,
                     if running { icon::CIRCLE_NOTCH } else { icon::CHECK_CIRCLE },
-                    if running { ACCENT } else { GREEN },
+                    if running { ACCENT() } else { GREEN() },
                     32.0,
                 );
                 ui.label(theme::h2(if running { "Removing, one at a time" } else { "Finished" }));
@@ -353,10 +353,10 @@ impl App {
             });
             match &run.restore {
                 Some(Ok(t)) => {
-                    ui.label(RichText::new(format!("{} {t}", icon::SHIELD_CHECK)).color(GREEN));
+                    ui.label(RichText::new(format!("{} {t}", icon::SHIELD_CHECK)).color(GREEN()));
                 }
                 Some(Err(e)) => {
-                    ui.label(RichText::new(format!("{} Restore point: {e}", icon::WARNING)).color(AMBER));
+                    ui.label(RichText::new(format!("{} Restore point: {e}", icon::WARNING)).color(AMBER()));
                 }
                 None if run.finished.is_none() => {
                     ui.label(muted("Creating a System Restore point…"));
@@ -366,10 +366,10 @@ impl App {
             for it in &run.items {
                 ui.horizontal(|ui| {
                     let (glyph, color, text) = match &it.state {
-                        None => (icon::DOT_OUTLINE, FAINT, "waiting".to_owned()),
-                        Some(ItemState::Checking) => (icon::CIRCLE_NOTCH, ACCENT, "checking it is still safe…".to_owned()),
+                        None => (icon::DOT_OUTLINE, FAINT(), "waiting".to_owned()),
+                        Some(ItemState::Checking) => (icon::CIRCLE_NOTCH, ACCENT(), "checking it is still safe…".to_owned()),
                         Some(ItemState::Running) => {
-                            (icon::CIRCLE_NOTCH, ACCENT, "its uninstaller is running (follow its window if one opens)…".to_owned())
+                            (icon::CIRCLE_NOTCH, ACCENT(), "its uninstaller is running (follow its window if one opens)…".to_owned())
                         }
                         Some(ItemState::Done(r)) => (
                             if r.status.success() {
@@ -380,11 +380,11 @@ impl App {
                                 icon::X_CIRCLE
                             },
                             if r.status.success() {
-                                GREEN
+                                GREEN()
                             } else if r.status == Status::Skipped {
-                                FAINT
+                                FAINT()
                             } else {
-                                RED
+                                RED()
                             },
                             format!("{}: {}", r.status.label(), r.detail),
                         ),
@@ -398,7 +398,7 @@ impl App {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.label(semi(&it.name));
                         ui.add(egui::Label::new(caption(text)).wrap());
-                        ui.add(egui::Label::new(RichText::new(&it.detail).monospace().size(11.0).color(FAINT)).truncate());
+                        ui.add(egui::Label::new(RichText::new(&it.detail).monospace().size(11.0).color(FAINT())).truncate());
                     });
                 });
             }
@@ -406,10 +406,10 @@ impl App {
                 ui.separator();
                 ui.label(semi(format!("{removed} removed, {problems} problem(s)")));
                 if let Some(s) = stopped {
-                    ui.label(RichText::new(s).color(if *problems > 0 { AMBER } else { MUTED }));
+                    ui.label(RichText::new(s).color(if *problems > 0 { AMBER() } else { MUTED() }));
                 }
                 if *restart {
-                    ui.label(RichText::new(format!("{} Windows asks for a restart to finish.", icon::INFO)).color(TEAL));
+                    ui.label(RichText::new(format!("{} Windows asks for a restart to finish.", icon::INFO)).color(TEAL()));
                 }
                 ui.horizontal(|ui| {
                     ui.label(caption(format!("Audit log: {}", imp::audit_path().display())));
@@ -458,33 +458,33 @@ impl App {
                     }
                 }
                 ReviewState::Failed(e) => {
-                    ui.label(RichText::new(format!("{} Nothing was started: {e}", icon::WARNING)).color(AMBER));
+                    ui.label(RichText::new(format!("{} Nothing was started: {e}", icon::WARNING)).color(AMBER()));
                     if ui.button("Close").clicked() {
                         close = true;
                     }
                 }
                 ReviewState::Ready { review, read, no_restore } => {
                     ui.set_max_width(660.0);
-                    ui.label(RichText::new(format!("{} item(s), about {}, will be removed, one at a time, in this order. Procwell deletes no files itself: each program's own uninstaller (or Windows' package manager for a Store app) does the removing.", review.items.len(), fmt_bytes(review.total_kb * 1024))).color(TEXT));
+                    ui.label(RichText::new(format!("{} item(s), about {}, will be removed, one at a time, in this order. Procwell deletes no files itself: each program's own uninstaller (or Windows' package manager for a Store app) does the removing.", review.items.len(), fmt_bytes(review.total_kb * 1024))).color(TEXT()));
                     ui.add_space(4.0);
                     let can_restore = review.admin;
                     if can_restore {
-                        ui.label(RichText::new(format!("{} A System Restore point is created first. If that fails, nothing is removed.", icon::SHIELD_CHECK)).color(GREEN));
+                        ui.label(RichText::new(format!("{} A System Restore point is created first. If that fails, nothing is removed.", icon::SHIELD_CHECK)).color(GREEN()));
                     } else {
-                        ui.label(RichText::new(format!("{} Not running as administrator: no restore point can be created.", icon::WARNING)).color(AMBER));
+                        ui.label(RichText::new(format!("{} Not running as administrator: no restore point can be created.", icon::WARNING)).color(AMBER()));
                     }
                     if review.needs_admin() && !review.admin {
-                        ui.label(RichText::new(format!("{} Some items are installed for all users. Start Procwell as administrator to remove them; nothing will run now.", icon::X_CIRCLE)).color(RED));
+                        ui.label(RichText::new(format!("{} Some items are installed for all users. Start Procwell as administrator to remove them; nothing will run now.", icon::X_CIRCLE)).color(RED()));
                     }
                     egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                         for it in &review.items {
                             ui.separator();
                             ui.label(semi(format!("{} {}  ·  {}  ·  {}", it.entry.name, it.entry.version, it.entry.scope.label(), size_text(it.entry.size_kb))));
                             ui.label(caption(format!("Keeps: {}", it.kept)));
-                            ui.add(egui::Label::new(RichText::new(&it.command).monospace().size(12.0).color(TEXT)).wrap());
+                            ui.add(egui::Label::new(RichText::new(&it.command).monospace().size(12.0).color(TEXT())).wrap());
                             ui.label(caption(format!("Signature: {}{}", it.signature, if it.needs_admin { "  ·  needs administrator" } else { "" })));
                             for w in &it.warnings {
-                                ui.add(egui::Label::new(RichText::new(format!("{} {w}", icon::WARNING)).color(AMBER).size(12.5)).wrap());
+                                ui.add(egui::Label::new(RichText::new(format!("{} {w}", icon::WARNING)).color(AMBER()).size(12.5)).wrap());
                             }
                         }
                     });
@@ -499,7 +499,7 @@ impl App {
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         let label = if *no_restore { format!("{}  Remove {} item(s) now", icon::TRASH, review.items.len()) } else { format!("{}  Create restore point and remove {}", icon::TRASH, review.items.len()) };
-                        let b = egui::Button::new(RichText::new(label).color(Color32::WHITE).family(theme::semibold_family())).fill(if ready { RED.gamma_multiply(0.75) } else { theme::TRACK });
+                        let b = egui::Button::new(RichText::new(label).color(Color32::WHITE).family(theme::semibold_family())).fill(if ready { RED().gamma_multiply(0.75) } else { theme::TRACK() });
                         if ui.add_enabled(ready, b).clicked() {
                             go = Some((review.clone(), if *no_restore { RestorePolicy::Skip } else { RestorePolicy::Create }));
                         }
@@ -609,10 +609,10 @@ fn group_card(
                 ui.label(caption(&g.publisher));
             }
             for k in &g.kinds {
-                pill(ui, None, k.label(), ACCENT);
+                pill(ui, None, k.label(), ACCENT());
             }
             if let Some(f) = g.family {
-                pill(ui, Some(icon::LOCK_SIMPLE), f.label(), MUTED);
+                pill(ui, Some(icon::LOCK_SIMPLE), f.label(), MUTED());
             }
             if let Some(c) = g.confidence {
                 pill(ui, None, c.label(), conf_color(c));
@@ -630,7 +630,7 @@ fn group_card(
                 }
             });
         });
-        ui.add(egui::Label::new(RichText::new(&g.summary).color(MUTED).size(13.0)).wrap());
+        ui.add(egui::Label::new(RichText::new(&g.summary).color(MUTED()).size(13.0)).wrap());
         ui.add_space(2.0);
         for m in &g.members {
             ui.horizontal(|ui| {
@@ -642,7 +642,7 @@ fn group_card(
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(format!("{} {}", m.entry.name, m.entry.version)).color(TEXT));
+                        ui.label(RichText::new(format!("{} {}", m.entry.name, m.entry.version)).color(TEXT()));
                         ui.label(RichText::new(m.verdict.label()).color(verdict_color(m.verdict)).family(theme::semibold_family()));
                     });
                     let arch = if m.entry.arch == Arch::Unknown { String::new() } else { format!("{} · ", m.entry.arch.label()) };
@@ -662,7 +662,7 @@ fn group_card(
                         .truncate(),
                     )
                     .on_hover_text(&m.entry.install_location);
-                    ui.add(egui::Label::new(RichText::new(&m.why).size(12.0).color(FAINT)).wrap());
+                    ui.add(egui::Label::new(RichText::new(&m.why).size(12.0).color(FAINT())).wrap());
                 });
             });
         }
@@ -670,5 +670,5 @@ fn group_card(
 }
 
 fn num_text(s: String) -> RichText {
-    theme::num(s).color(MUTED)
+    theme::num(s).color(MUTED())
 }

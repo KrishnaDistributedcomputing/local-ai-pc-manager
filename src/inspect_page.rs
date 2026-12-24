@@ -72,9 +72,9 @@ impl Default for InspectUi {
 
 pub(crate) fn sig_color(s: Sig) -> Color32 {
     match s {
-        Sig::Signed | Sig::SignedCatalog => GREEN,
-        Sig::Unsigned | Sig::Invalid => AMBER,
-        _ => MUTED,
+        Sig::Signed | Sig::SignedCatalog => GREEN(),
+        Sig::Unsigned | Sig::Invalid => AMBER(),
+        _ => MUTED(),
     }
 }
 
@@ -88,6 +88,17 @@ pub(crate) fn sig_text(i: &SigInfo) -> String {
 /// Paths of all processes, by PID (from the same source the snapshot uses).
 fn process_paths() -> Vec<(u32, String)> {
     crate::mcp::host::Host::proc_meta(&crate::mcp::host::RealHost).into_iter().filter_map(|m| m.exe.map(|e| (m.pid, e))).collect()
+}
+
+/// Height still visible below the current cursor. Inside the Processes page scroll
+/// area `available_height()` is unbounded, so the clip rectangle (the viewport) is used.
+pub(crate) fn visible_below(ui: &Ui) -> f32 {
+    let below = ui.clip_rect().bottom() - ui.cursor().top();
+    if below.is_finite() && below > 0.0 {
+        below.min(ui.available_height())
+    } else {
+        ui.available_height()
+    }
 }
 
 impl App {
@@ -182,7 +193,7 @@ impl App {
                     }
                 }
                 Err(e) => {
-                    ui.label(RichText::new(e).color(RED));
+                    ui.label(RichText::new(e).color(RED()));
                 }
             }
         }
@@ -199,7 +210,7 @@ impl App {
         if ui.add_enabled(can, egui::Button::new("Resume")).on_hover_text("Let a suspended process run again").clicked() {
             self.insp.pending = Some(Pending::Resume { pid, name: name.to_owned(), created });
         }
-        if ui.add_enabled(can, egui::Button::new(RichText::new("End process tree…").color(RED))).clicked() {
+        if ui.add_enabled(can, egui::Button::new(RichText::new("End process tree…").color(RED()))).clicked() {
             let pids: Vec<u32> = self.sampler.rows.iter().map(|r| r.pid).collect();
             let desc = inspect::descendants(pid, &pids, &self.sampler.parents, &HashMap::new());
             let members =
@@ -238,7 +249,7 @@ impl App {
                         .map(|(_, cn)| cn.clone())
                         .collect();
                     if !protected.is_empty() {
-                        ui.label(RichText::new(format!("Protected processes in this tree are skipped: {}", protected.join(", "))).color(AMBER));
+                        ui.label(RichText::new(format!("Protected processes in this tree are skipped: {}", protected.join(", "))).color(AMBER()));
                     }
                 }
             }
@@ -326,7 +337,7 @@ impl App {
             let d = match res {
                 Ok(d) => d,
                 Err(e) => {
-                    ui.label(RichText::new(e).color(RED));
+                    ui.label(RichText::new(e).color(RED()));
                     return;
                 }
             };
@@ -379,7 +390,8 @@ impl App {
         let mut clicked = None;
         let sigs: HashMap<u32, SigInfo> = lines.iter().map(|l| (l.pid, self.sig_of(l.pid))).collect();
         // Leave room below the tree for the details of the selected process.
-        let tree_height = if self.selected.is_some() { (ui.available_height() - 330.0).max(200.0) } else { ui.available_height() - 8.0 };
+        let visible = visible_below(ui);
+        let tree_height = if self.selected.is_some() { (visible - 330.0).max(200.0) } else { visible - 8.0 };
         TableBuilder::new(ui)
             .striped(true)
             .sense(egui::Sense::click())
@@ -393,7 +405,7 @@ impl App {
             .header(30.0, |mut h| {
                 for t in ["Process", "PID", "CPU", "Memory", "Signature"] {
                     h.col(|ui| {
-                        ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED));
+                        ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED()));
                     });
                 }
             })
@@ -405,12 +417,12 @@ impl App {
                     row.col(|ui| {
                         ui.add_space(4.0 + l.depth as f32 * 16.0);
                         if l.children > 0 {
-                            ui.label(RichText::new(icon::CARET_DOWN).size(11.0).color(MUTED));
+                            ui.label(RichText::new(icon::CARET_DOWN).size(11.0).color(MUTED()));
                         }
                         ui.label(&r.name);
                     });
                     row.col(|ui| {
-                        ui.label(num(r.pid.to_string()).color(MUTED));
+                        ui.label(num(r.pid.to_string()).color(MUTED()));
                     });
                     row.col(|ui| {
                         ui.label(num(format!("{:.1}%", r.cpu)));
@@ -472,7 +484,7 @@ impl App {
         let all = match res {
             Ok(v) => v,
             Err(e) => {
-                ui.label(RichText::new(e).color(RED));
+                ui.label(RichText::new(e).color(RED()));
                 return;
             }
         };
@@ -490,7 +502,7 @@ impl App {
             .header(30.0, |mut h| {
                 for t in ["Proto", "Local", "Remote", "State", "PID", "Process"] {
                     h.col(|ui| {
-                        ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED));
+                        ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED()));
                     });
                 }
             })
@@ -510,7 +522,7 @@ impl App {
                         ui.label(&e.state);
                     });
                     row.col(|ui| {
-                        ui.label(num(e.pid.to_string()).color(MUTED));
+                        ui.label(num(e.pid.to_string()).color(MUTED()));
                     });
                     row.col(|ui| {
                         ui.label(&e.process);
@@ -556,7 +568,7 @@ impl App {
         let all = match res {
             Ok(v) => v,
             Err(e) => {
-                ui.label(RichText::new(e).color(RED));
+                ui.label(RichText::new(e).color(RED()));
                 return;
             }
         };
@@ -569,10 +581,10 @@ impl App {
             ui.label(caption(format!("{} of {} entries", shown.len(), all.len())));
             let u = autoruns::unsigned_count(all);
             if u > 0 {
-                pill(ui, Some(icon::WARNING), &format!("{u} unsigned or invalid"), AMBER);
+                pill(ui, Some(icon::WARNING), &format!("{u} unsigned or invalid"), AMBER());
             }
         });
-        let _ = ACCENT;
+        let _ = ACCENT();
         TableBuilder::new(ui)
             .striped(true)
             .cell_layout(Layout::left_to_right(Align::Center))
@@ -584,7 +596,7 @@ impl App {
             .header(30.0, |mut h| {
                 for t in ["Type", "Location", "Name", "Program", "Signature"] {
                     h.col(|ui| {
-                        ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED));
+                        ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED()));
                     });
                 }
             })

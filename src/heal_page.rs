@@ -70,9 +70,9 @@ impl HealUi {
     pub fn badge(&self) -> Option<(String, Color32)> {
         let n = self.engine.items.iter().filter(|i| matches!(i.plan, Plan::Ask(_) | Plan::NeedsAdmin(_))).count();
         if n > 0 {
-            Some((n.to_string(), AMBER))
+            Some((n.to_string(), AMBER()))
         } else if self.safe {
-            Some(("!".to_owned(), AMBER))
+            Some(("!".to_owned(), AMBER()))
         } else {
             None
         }
@@ -218,8 +218,8 @@ impl App {
         }
 
         if self.heal.safe {
-            notice(ui, AMBER, |ui| {
-                ui.label(semi(format!("{}  Safe mode", icon::WARNING)).color(AMBER));
+            notice(ui, AMBER(), |ui| {
+                ui.label(semi(format!("{}  Safe mode", icon::WARNING)).color(AMBER()));
                 ui.label(ink("Procwell crashed twice within 5 minutes, so it restarted with the basic renderer. Know my PC re-scans, scheduled agents and automatic fixes are switched off until you close the app and open it again normally."));
                 crate::feedback::report_button(
                     ui,
@@ -236,7 +236,7 @@ impl App {
         self.heal_tuning(ui);
 
         if let Some((ok, m)) = self.heal.msg.clone() {
-            notice(ui, if ok { GREEN } else { RED }, |ui| {
+            notice(ui, if ok { GREEN() } else { RED() }, |ui| {
                 ui.label(ink(m));
             });
         }
@@ -246,22 +246,22 @@ impl App {
     fn heal_status_card(&mut self, ui: &mut Ui, now: i64) {
         let head = self.heal.engine.headline(now);
         let (ic, color, title, sub) = match &head {
-            Headline::AllGood => (icon::CHECK_CIRCLE, GREEN, "All good".to_owned(), "Nothing needs fixing right now.".to_owned()),
+            Headline::AllGood => (icon::CHECK_CIRCLE, GREEN(), "All good".to_owned(), "Nothing needs fixing right now.".to_owned()),
             Headline::FixedToday(n) => (
                 icon::CHECK_CIRCLE,
-                GREEN,
+                GREEN(),
                 format!("Fixed {n} {} today", if *n == 1 { "thing" } else { "things" }),
                 "Everything is fine again. The timeline below says what was done.".to_owned(),
             ),
             Headline::HeadsUp(n) => (
                 icon::WARNING,
-                AMBER,
+                AMBER(),
                 format!("{n} heads-up{}", if *n == 1 { "" } else { "s" }),
                 "Something needs a look, but there is nothing safe to fix by itself.".to_owned(),
             ),
             Headline::NeedsOk(n) => (
                 icon::WARNING,
-                AMBER,
+                AMBER(),
                 format!("Needs your OK: {n}"),
                 "These fixes wait for you. Nothing changes until you press the button.".to_owned(),
             ),
@@ -269,7 +269,7 @@ impl App {
         let enabled = self.heal.engine.settings.enabled;
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                theme::icon_badge(ui, if enabled { ic } else { icon::PLAY_CIRCLE }, if enabled { color } else { MUTED }, 56.0);
+                theme::icon_badge(ui, if enabled { ic } else { icon::PLAY_CIRCLE }, if enabled { color } else { MUTED() }, 56.0);
                 ui.add_space(6.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
@@ -277,7 +277,7 @@ impl App {
                         RichText::new(if enabled { title } else { "Self-healing is paused".to_owned() })
                             .size(24.0)
                             .family(theme::semibold_family())
-                            .color(TEXT),
+                            .color(TEXT()),
                     );
                     ui.label(muted(if enabled { sub } else { "Nothing is checked or fixed until you turn it on.".to_owned() }));
                     let when = match self.heal.engine.last_run {
@@ -320,8 +320,8 @@ impl App {
         let mut open_services = false;
         for it in &items {
             let (color, ic) = match it.finding.sev {
-                Sev::Bad => (RED, icon::WARNING),
-                Sev::Warn => (AMBER, icon::WARNING),
+                Sev::Bad => (RED(), icon::WARNING),
+                Sev::Warn => (AMBER(), icon::WARNING),
             };
             card(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -364,7 +364,7 @@ impl App {
                                 }
                             }
                             (Plan::NeedsAdmin(help), _) => {
-                                notice(ui, AMBER, |ui| {
+                                notice(ui, AMBER(), |ui| {
                                     ui.label(semi("This one needs your OK as administrator"));
                                     ui.add(egui::Label::new(ink(help)).wrap());
                                 });
@@ -466,16 +466,16 @@ impl App {
                     ui.label(caption(label));
                 }
                 let (c, ic) = match e.kind {
-                    EventKind::Fixed => (GREEN, icon::CHECK_CIRCLE),
-                    EventKind::Resolved => (GREEN, icon::CHECK_CIRCLE),
-                    EventKind::FixFailed => (RED, icon::X_CIRCLE),
-                    EventKind::Problem => (AMBER, icon::WARNING),
-                    EventKind::Ask => (AMBER, icon::WRENCH),
-                    EventKind::Note => (MUTED, icon::INFO),
-                    EventKind::Check => (MUTED, icon::CLOCK),
+                    EventKind::Fixed => (GREEN(), icon::CHECK_CIRCLE),
+                    EventKind::Resolved => (GREEN(), icon::CHECK_CIRCLE),
+                    EventKind::FixFailed => (RED(), icon::X_CIRCLE),
+                    EventKind::Problem => (AMBER(), icon::WARNING),
+                    EventKind::Ask => (AMBER(), icon::WRENCH),
+                    EventKind::Note => (MUTED(), icon::INFO),
+                    EventKind::Check => (MUTED(), icon::CLOCK),
                 };
                 ui.horizontal(|ui| {
-                    ui.label(theme::num(&crate::cmd::local_stamp(e.at)[11..16]).color(MUTED));
+                    ui.label(theme::num(&crate::cmd::local_stamp(e.at)[11..16]).color(MUTED()));
                     ui.label(RichText::new(ic).color(c));
                     ui.add(egui::Label::new(ink(&e.text)).wrap());
                 });
@@ -506,11 +506,11 @@ impl App {
                         ui.label(semi(c.title()));
                         ui.add(egui::Label::new(caption(check_blurb(c))).wrap());
                         let (txt, col) = match &st {
-                            CheckStatus::Off => ("Off".to_owned(), MUTED),
-                            CheckStatus::NotYet => ("Not checked yet".to_owned(), MUTED),
-                            CheckStatus::Ok(t) => (format!("OK: {t}"), GREEN),
-                            CheckStatus::Problem(t) => (format!("Needs a look: {t}"), AMBER),
-                            CheckStatus::NotApplicable(t) => (t.clone(), MUTED),
+                            CheckStatus::Off => ("Off".to_owned(), MUTED()),
+                            CheckStatus::NotYet => ("Not checked yet".to_owned(), MUTED()),
+                            CheckStatus::Ok(t) => (format!("OK: {t}"), GREEN()),
+                            CheckStatus::Problem(t) => (format!("Needs a look: {t}"), AMBER()),
+                            CheckStatus::NotApplicable(t) => (t.clone(), MUTED()),
                         };
                         ui.label(RichText::new(txt).size(12.5).color(col));
                     });

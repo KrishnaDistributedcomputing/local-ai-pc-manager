@@ -377,15 +377,15 @@ impl App {
         egui::Panel::right("explain")
             .exact_size(PANEL_WIDTH + 2.0) // outer size incl. stroke since egui 0.38
             .resizable(false)
-            .frame(Frame::new().fill(SIDEBAR).inner_margin(Margin::same(0)).stroke(Stroke::new(1.0_f32, BORDER)))
+            .frame(Frame::new().fill(SIDEBAR()).inner_margin(Margin::same(0)).stroke(Stroke::new(1.0_f32, BORDER())))
             .show(root, |ui| {
                 ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 56.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.add_space(16.0);
-                    icon_badge(ui, icon::INFO, ACCENT, 36.0);
+                    icon_badge(ui, icon::INFO, ACCENT(), 36.0);
                     ui.add_space(8.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.label(RichText::new(format!("How {} works", g.title)).family(theme::semibold_family()).size(16.0).color(TEXT));
+                        ui.label(RichText::new(format!("How {} works", g.title)).family(theme::semibold_family()).size(16.0).color(TEXT()));
                         ui.label(caption("Plain English, from this PC's code"));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -393,7 +393,7 @@ impl App {
                         if ui
                             .add_sized(
                                 Vec2::splat(28.0),
-                                egui::Button::new(RichText::new(icon::X).size(16.0).color(MUTED)).fill(Color32::TRANSPARENT),
+                                egui::Button::new(RichText::new(icon::X).size(16.0).color(MUTED())).fill(Color32::TRANSPARENT),
                             )
                             .on_hover_text("Close (Esc)")
                             .clicked()
@@ -427,22 +427,24 @@ impl App {
                                     section(ui, "Safety notes", g.safety);
 
                                     ui.add_space(4.0);
-                                    ui.label(RichText::new("ENGINEERING CONCEPT").size(11.0).color(FAINT).family(theme::semibold_family()));
+                                    ui.label(
+                                        RichText::new("ENGINEERING CONCEPT").size(11.0).color(FAINT()).family(theme::semibold_family()),
+                                    );
                                     ui.add_space(6.0);
-                                    notice(ui, VIOLET, |ui| {
+                                    notice(ui, VIOLET(), |ui| {
                                         ui.horizontal(|ui| {
-                                            ui.label(RichText::new(icon::LIGHTBULB).size(18.0).color(VIOLET));
+                                            ui.label(RichText::new(icon::LIGHTBULB).size(18.0).color(VIOLET()));
                                             ui.label(semi(g.concept));
                                         });
                                         ui.add_space(4.0);
-                                        ui.label(RichText::new(g.concept_body).size(13.0).color(TEXT));
+                                        ui.label(RichText::new(g.concept_body).size(13.0).color(TEXT()));
                                     });
 
                                     if self.tab != Tab::Guide {
                                         ui.add_space(14.0);
                                         if ui
                                             .add(egui::Button::new(
-                                                RichText::new(format!("{}  Open the Guide", icon::BOOK_OPEN_TEXT)).color(TEXT),
+                                                RichText::new(format!("{}  Open the Guide", icon::BOOK_OPEN_TEXT)).color(TEXT()),
                                             ))
                                             .clicked()
                                         {
@@ -478,28 +480,28 @@ impl App {
             .anchor(Align2::LEFT_BOTTOM, [16.0, -16.0])
             .frame(
                 Frame::new()
-                    .fill(CARD)
-                    .stroke(Stroke::new(1.0_f32, ACCENT.gamma_multiply(0.45)))
+                    .fill(CARD())
+                    .stroke(Stroke::new(1.0_f32, ACCENT().gamma_multiply(0.45)))
                     .corner_radius(CornerRadius::same(12))
                     .inner_margin(Margin::symmetric(14, 10))
                     .shadow(egui::Shadow { offset: [0, 8], blur: 18, spread: 0, color: Color32::from_black_alpha(80) }),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(icon::LIGHTBULB).size(18.0).color(ACCENT));
+                    ui.label(RichText::new(icon::LIGHTBULB).size(18.0).color(ACCENT()));
                     ui.add_space(4.0);
-                    ui.label(RichText::new("New here? Click How it works on any page.").size(13.5).color(TEXT));
+                    ui.label(RichText::new("New here? Click How it works on any page.").size(13.5).color(TEXT()));
                     ui.add_space(10.0);
                     if ui
                         .add(
                             egui::Button::new(RichText::new("Got it").family(theme::semibold_family()).color(Color32::WHITE))
-                                .fill(ACCENT.gamma_multiply(0.9)),
+                                .fill(ACCENT().gamma_multiply(0.9)),
                         )
                         .clicked()
                     {
                         dismiss = true;
                     }
-                    if ui.add(egui::Button::new(RichText::new(icon::X).color(MUTED)).fill(Color32::TRANSPARENT)).clicked() {
+                    if ui.add(egui::Button::new(RichText::new(icon::X).color(MUTED())).fill(Color32::TRANSPARENT)).clicked() {
                         dismiss = true;
                     }
                 });
@@ -541,12 +543,12 @@ impl App {
             ] {
                 ui.horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
-                    ui.painter().circle_filled(rect.center(), 13.0, ACCENT.gamma_multiply(0.18));
-                    ui.painter().text(rect.center(), Align2::CENTER_CENTER, n, FontId::new(13.0, theme::semibold_family()), ACCENT);
+                    ui.painter().circle_filled(rect.center(), 13.0, ACCENT().gamma_multiply(0.18));
+                    ui.painter().text(rect.center(), Align2::CENTER_CENTER, n, FontId::new(13.0, theme::semibold_family()), ACCENT());
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         ui.label(semi(title));
-                        ui.label(RichText::new(body).size(13.0).color(MUTED));
+                        ui.label(RichText::new(body).size(13.0).color(MUTED()));
                     });
                 });
                 ui.add_space(8.0);
@@ -571,13 +573,13 @@ impl App {
             ];
             let mut jump = None;
             for (label, tabs) in groups {
-                ui.label(RichText::new(label.to_uppercase()).size(11.0).color(FAINT).family(theme::semibold_family()));
+                ui.label(RichText::new(label.to_uppercase()).size(11.0).color(FAINT()).family(theme::semibold_family()));
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::splat(8.0);
                     for &tab in tabs {
                         let g = for_tab(tab);
-                        if ui.add(egui::Button::new(RichText::new(format!("{}  {}", tab_icon(tab), g.title)).color(TEXT))).clicked() {
+                        if ui.add(egui::Button::new(RichText::new(format!("{}  {}", tab_icon(tab), g.title)).color(TEXT()))).clicked() {
                             jump = Some(tab);
                         }
                     }
@@ -597,7 +599,7 @@ impl App {
         if help_guide_url().is_some() {
             card(ui, |ui| {
                 ui.horizontal(|ui| {
-                    icon_badge(ui, icon::BOOK_OPEN_TEXT, ACCENT, 40.0);
+                    icon_badge(ui, icon::BOOK_OPEN_TEXT, ACCENT(), 40.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         ui.label(semi("Help guide"));
@@ -609,7 +611,7 @@ impl App {
                                 egui::Button::new(
                                     RichText::new(format!("{}  Open help guide", icon::ARROW_SQUARE_OUT)).color(Color32::WHITE).family(theme::semibold_family()),
                                 )
-                                .fill(ACCENT.gamma_multiply(0.9)),
+                                .fill(ACCENT().gamma_multiply(0.9)),
                             )
                             .clicked()
                         {
@@ -629,7 +631,7 @@ impl App {
         if learn_page_url().is_some() {
             card(ui, |ui| {
                 ui.horizontal(|ui| {
-                    icon_badge(ui, icon::GRADUATION_CAP, VIOLET, 40.0);
+                    icon_badge(ui, icon::GRADUATION_CAP, VIOLET(), 40.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         ui.label(semi("Full learning page"));
@@ -645,7 +647,7 @@ impl App {
                                         .color(Color32::WHITE)
                                         .family(theme::semibold_family()),
                                 )
-                                .fill(ACCENT.gamma_multiply(0.9)),
+                                .fill(ACCENT().gamma_multiply(0.9)),
                             )
                             .clicked()
                         {
@@ -665,18 +667,18 @@ impl App {
 }
 
 fn section(ui: &mut Ui, heading: &str, body: &str) {
-    ui.label(RichText::new(heading.to_uppercase()).size(11.0).color(FAINT).family(theme::semibold_family()));
+    ui.label(RichText::new(heading.to_uppercase()).size(11.0).color(FAINT()).family(theme::semibold_family()));
     if !body.is_empty() {
         ui.add_space(4.0);
-        ui.label(RichText::new(body).size(13.5).color(TEXT));
+        ui.label(RichText::new(body).size(13.5).color(TEXT()));
     }
     ui.add_space(12.0);
 }
 
 fn kv(ui: &mut Ui, key: &str, value: &str) {
     ui.add_space(2.0);
-    ui.label(RichText::new(key).size(12.0).family(theme::semibold_family()).color(ACCENT));
-    ui.label(RichText::new(value).size(13.5).color(TEXT));
+    ui.label(RichText::new(key).size(12.0).family(theme::semibold_family()).color(ACCENT()));
+    ui.label(RichText::new(value).size(13.5).color(TEXT()));
     ui.add_space(8.0);
 }
 
@@ -724,29 +726,29 @@ fn architecture_diagram(ui: &mut Ui) {
     let ui_box = rel(0.145, 0.40, 0.71, 0.22);
     let win = rel(0.145, 0.78, 0.71, 0.22);
 
-    draw_node(&p, sampler, ACCENT, "Sampler", "every 2 seconds");
-    draw_node(&p, scan, VIOLET, "Security scan", "pool of 4 workers");
-    draw_node(&p, jobs, GREEN, "Jobs", "on first open");
-    draw_node(&p, ui_box, ACCENT, "UI thread", "draw, poll, handle clicks");
-    draw_node(&p, win, MUTED, "Windows", "Win32, WMI, registry, tools");
+    draw_node(&p, sampler, ACCENT(), "Sampler", "every 2 seconds");
+    draw_node(&p, scan, VIOLET(), "Security scan", "pool of 4 workers");
+    draw_node(&p, jobs, GREEN(), "Jobs", "on first open");
+    draw_node(&p, ui_box, ACCENT(), "UI thread", "draw, poll, handle clicks");
+    draw_node(&p, win, MUTED(), "Windows", "Win32, WMI, registry, tools");
 
     let gap = 8.0;
     arrow(
         &p,
         mid_bottom(sampler) + Vec2::new(0.0, 1.0),
         Pos2::new(ui_box.left() + ui_box.width() * 0.22, ui_box.top() - 1.0),
-        ACCENT,
+        ACCENT(),
         "Stats",
     );
-    arrow(&p, mid_bottom(scan) + Vec2::new(0.0, 1.0), Pos2::new(ui_box.center().x, ui_box.top() - 1.0), VIOLET, "checks");
+    arrow(&p, mid_bottom(scan) + Vec2::new(0.0, 1.0), Pos2::new(ui_box.center().x, ui_box.top() - 1.0), VIOLET(), "checks");
     arrow(
         &p,
         mid_bottom(jobs) + Vec2::new(0.0, 1.0),
         Pos2::new(ui_box.right() - ui_box.width() * 0.22, ui_box.top() - 1.0),
-        GREEN,
+        GREEN(),
         "loads",
     );
-    arrow(&p, mid_bottom(ui_box) + Vec2::new(0.0, 1.0), mid_top(win) - Vec2::new(0.0, 1.0), MUTED, "confirmed actions");
+    arrow(&p, mid_bottom(ui_box) + Vec2::new(0.0, 1.0), mid_top(win) - Vec2::new(0.0, 1.0), MUTED(), "confirmed actions");
     let _ = gap;
 }
 
@@ -758,7 +760,7 @@ fn mid_top(r: Rect) -> Pos2 {
 }
 
 fn draw_node(p: &egui::Painter, rect: Rect, color: Color32, title: &str, detail: &str) {
-    p.rect_filled(rect, CornerRadius::same(10), CARD);
+    p.rect_filled(rect, CornerRadius::same(10), CARD());
     p.rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.0_f32, color.gamma_multiply(0.45)), egui::StrokeKind::Inside);
     p.rect_filled(Rect::from_min_size(rect.min, Vec2::new(4.0, rect.height())), CornerRadius { nw: 10, sw: 10, ne: 0, se: 0 }, color);
     p.text(
@@ -766,9 +768,9 @@ fn draw_node(p: &egui::Painter, rect: Rect, color: Color32, title: &str, detail:
         Align2::LEFT_CENTER,
         title,
         FontId::new(13.5, theme::semibold_family()),
-        TEXT,
+        TEXT(),
     );
-    p.text(Pos2::new(rect.left() + 16.0, rect.center().y + 10.0), Align2::LEFT_CENTER, detail, FontId::proportional(11.5), MUTED);
+    p.text(Pos2::new(rect.left() + 16.0, rect.center().y + 10.0), Align2::LEFT_CENTER, detail, FontId::proportional(11.5), MUTED());
 }
 
 fn arrow(p: &egui::Painter, from: Pos2, to: Pos2, color: Color32, label: &str) {

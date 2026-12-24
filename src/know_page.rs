@@ -153,15 +153,15 @@ fn step_card(ui: &mut Ui, n: u32, title: &str, state: StepState, body: impl FnOn
         ui.horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::hover());
             let (color, glyph) = match state {
-                StepState::Done => (GREEN, icon::CHECK.to_owned()),
-                StepState::Active => (ACCENT, n.to_string()),
-                StepState::Todo => (MUTED, n.to_string()),
+                StepState::Done => (GREEN(), icon::CHECK.to_owned()),
+                StepState::Active => (ACCENT(), n.to_string()),
+                StepState::Todo => (MUTED(), n.to_string()),
             };
             ui.painter().circle_filled(rect.center(), 14.0, color.gamma_multiply(0.22));
             ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::new(14.0, theme::semibold_family()), color);
-            ui.label(theme::h2(title).color(TEXT));
+            ui.label(theme::h2(title).color(TEXT()));
             if state == StepState::Done {
-                pill(ui, None, "Done", GREEN);
+                pill(ui, None, "Done", GREEN());
             }
         });
         body(ui);
@@ -334,19 +334,19 @@ impl App {
             total: prog.total,
         });
         let tone = match flow.tone {
-            Tone::Good => GREEN,
-            Tone::Info => ACCENT,
-            Tone::Warn => AMBER,
-            Tone::Bad => RED,
+            Tone::Good => GREEN(),
+            Tone::Info => ACCENT(),
+            Tone::Warn => AMBER(),
+            Tone::Bad => RED(),
         };
         notice(ui, tone, |ui| {
-            ui.add(egui::Label::new(RichText::new(&flow.headline).size(15.5).family(theme::semibold_family()).color(TEXT)).wrap());
+            ui.add(egui::Label::new(RichText::new(&flow.headline).size(15.5).family(theme::semibold_family()).color(TEXT())).wrap());
             if !flow.next.is_empty() {
                 ui.add(egui::Label::new(RichText::new(format!("Next: {}", flow.next)).size(13.5).color(tone)).wrap());
             }
         });
         if let Some((ok, m)) = &self.know.msg {
-            ui.add(egui::Label::new(RichText::new(m).color(if *ok { GREEN } else { RED })).wrap());
+            ui.add(egui::Label::new(RichText::new(m).color(if *ok { GREEN() } else { RED() })).wrap());
         }
 
         // ---- step 1: the search model ----------------------------------------------------------
@@ -356,13 +356,13 @@ impl App {
             if step1 {
                 ui.label(
                     RichText::new(format!("{}  Ready: {model_name} is installed in Ollama", icon::CHECK_CIRCLE))
-                        .color(GREEN)
+                        .color(GREEN())
                         .family(theme::semibold_family()),
                 );
             } else if let Some(e) = &ollama_err {
                 ui.label(
                     RichText::new(format!("{}  Ollama is not running on this PC", icon::WARNING))
-                        .color(AMBER)
+                        .color(AMBER())
                         .family(theme::semibold_family()),
                 );
                 ui.add(egui::Label::new(muted("Ollama is the free program that runs AI models locally. Install it, open it once, and this page notices by itself.")).wrap());
@@ -414,7 +414,7 @@ impl App {
                         pull = true;
                     }
                     if self.know.msg.as_ref().is_some_and(|m| !m.0) {
-                        ui.label(RichText::new("The last attempt failed; press the button to try again.").color(AMBER));
+                        ui.label(RichText::new("The last attempt failed; press the button to try again.").color(AMBER()));
                     }
                 });
             }
@@ -451,9 +451,9 @@ impl App {
             }
             for (i, f) in self.know.draft.folders.iter().enumerate() {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(icon::FOLDER).color(ACCENT));
+                    ui.label(RichText::new(icon::FOLDER).color(ACCENT()));
                     let name = f.rsplit(['\\', '/']).next().filter(|n| !n.is_empty()).unwrap_or(f);
-                    ui.label(semi(name).color(TEXT));
+                    ui.label(semi(name).color(TEXT()));
                     ui.add(egui::Label::new(caption(f)).truncate());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.small_button(format!("{}  Remove", icon::X)).clicked() {
@@ -474,20 +474,20 @@ impl App {
         };
         step_card(ui, 3, "Build the index", st3, |ui| {
             ui.horizontal(|ui| {
-                theme::icon_badge(ui, icon::STACK, VIOLET, 36.0);
+                theme::icon_badge(ui, icon::STACK, VIOLET(), 36.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     if self.know.know.loaded() && (stats.files + stats.system) > 0 {
                         ui.label(
                             semi(format!("Searched {} files and {} facts about this PC", thousands(stats.files), thousands(stats.system)))
-                                .color(TEXT),
+                                .color(TEXT()),
                         );
                         ui.label(caption(format!(
                             "{} passages in the index. Chat can now answer from them and name the file.",
                             thousands(stats.chunks)
                         )));
                     } else {
-                        ui.label(semi("Nothing indexed yet").color(TEXT));
+                        ui.label(semi("Nothing indexed yet").color(TEXT()));
                     }
                     if let Some(ts) = prog.last_finished {
                         ui.label(caption(format!("last updated {}", crate::cmd::local_stamp(ts))));
@@ -525,7 +525,7 @@ impl App {
                         "Choose a folder in step 2, or turn on the PC facts below."
                     })
                     .size(12.5)
-                    .color(AMBER),
+                    .color(AMBER()),
                 );
             }
             if running {
@@ -549,10 +549,10 @@ impl App {
                 ctx.request_repaint_after(std::time::Duration::from_millis(300));
             }
             if !prog.message.is_empty() {
-                ui.add(egui::Label::new(RichText::new(&prog.message).color(AMBER)).wrap());
+                ui.add(egui::Label::new(RichText::new(&prog.message).color(AMBER())).wrap());
             }
             if let RunState::Failed(e) = &prog.state {
-                ui.add(egui::Label::new(RichText::new(format!("{}  {e}", icon::WARNING)).color(RED)).wrap());
+                ui.add(egui::Label::new(RichText::new(format!("{}  {e}", icon::WARNING)).color(RED())).wrap());
             }
             let d = &mut self.know.draft;
             let mut changed = false;
@@ -586,7 +586,7 @@ impl App {
             }
             if !prog.skipped.is_empty() {
                 let total: usize = prog.skipped.iter().map(|s| s.1).sum();
-                egui::CollapsingHeader::new(RichText::new(format!("{total} items left out, and why")).size(13.0).color(TEXT))
+                egui::CollapsingHeader::new(RichText::new(format!("{total} items left out, and why")).size(13.0).color(TEXT()))
                     .id_salt("know_skipped")
                     .show(ui, |ui| {
                         for (why, n) in &prog.skipped {
@@ -755,7 +755,7 @@ impl App {
             }
             match &self.know.search.data {
                 Some(Err(e)) => {
-                    ui.label(RichText::new(e).color(RED));
+                    ui.label(RichText::new(e).color(RED()));
                 }
                 Some(Ok(hits)) if hits.is_empty() => {
                     ui.label(muted("Nothing in the index matches that closely enough."));
@@ -786,8 +786,8 @@ impl App {
             });
             if self.know.confirm_delete {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Delete the whole index? You can build it again.").color(AMBER));
-                    if ui.button(RichText::new("Yes, delete it").color(RED)).clicked() {
+                    ui.label(RichText::new("Delete the whole index? You can build it again.").color(AMBER()));
+                    if ui.button(RichText::new("Yes, delete it").color(RED())).clicked() {
                         delete = true;
                     }
                     if ui.button("Cancel").clicked() {
@@ -838,13 +838,13 @@ fn know_index_path_label(k: &Knowledge) -> String {
 /// system document).
 pub fn hit_row(ui: &mut Ui, h: &Hit, open: &mut Option<(String, bool)>, goto: &mut Option<Tab>) {
     ui.horizontal_wrapped(|ui| {
-        pill(ui, None, &format!("[{}]", h.n), VIOLET);
+        pill(ui, None, &format!("[{}]", h.n), VIOLET());
         ui.label(semi(&h.title));
         ui.label(caption(match_label(h.score))).on_hover_text(format!("Similarity score {:.2}", h.score));
     });
     ui.horizontal_wrapped(|ui| match h.kind {
         DocKind::File => {
-            ui.label(RichText::new(crate::safety::clip_text(&h.path, 120)).monospace().size(11.5).color(MUTED));
+            ui.label(RichText::new(crate::safety::clip_text(&h.path, 120)).monospace().size(11.5).color(MUTED()));
             if crate::cmd::can_open_file(&h.path) && ui.small_button(format!("{}  Open", icon::ARROW_SQUARE_OUT)).clicked() {
                 *open = Some((h.path.clone(), false));
             }

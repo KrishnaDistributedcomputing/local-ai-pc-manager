@@ -210,7 +210,7 @@ impl App {
         card(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             ui.horizontal(|ui| {
-                icon_badge(ui, icon::LIGHTBULB, AMBER, 28.0);
+                icon_badge(ui, icon::LIGHTBULB, AMBER(), 28.0);
                 ui.label(h2("What is using your PC"));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(caption("All copies of a program added together"));

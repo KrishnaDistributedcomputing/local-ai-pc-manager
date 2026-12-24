@@ -112,6 +112,10 @@ These pages use an AI model. You do not need them to use the rest of Procwell. B
 
 ---
 
+### Appearance
+
+Procwell starts in **Light** mode. To change it, use **Appearance** at the bottom of the sidebar: **Light**, **Dark**, or **System**, which follows the Windows app colour mode. Your choice is remembered. If you never picked one, Procwell uses Light.
+
 ## 4. Common tasks
 
 ### Find out what is slowing the PC
@@ -214,6 +218,7 @@ The folders are still called **Windows Toolbox** (the app's first name), so sett
 | What | Where |
 | --- | --- |
 | Settings, agents, AI provider list, start-up and crash logs, MCP action log | `%AppData%\Windows Toolbox\` |
+| Appearance (Light, Dark or System) | `%LocalAppData%\Windows Toolbox\appearance.txt` |
 | **Snapshots** | `%LocalAppData%\Windows Toolbox\snapshots\` |
 | Know my PC index | `%LocalAppData%\Windows Toolbox\index\` |
 | Usage history (7 days) | `%LocalAppData%\Windows Toolbox\usage-history\` |

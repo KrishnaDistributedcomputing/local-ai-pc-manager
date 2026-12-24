@@ -17,21 +17,178 @@ use crate::procs::Sample;
 // Palette
 // ---------------------------------------------------------------------------------------------
 
-pub const BG: Color32 = Color32::from_rgb(15, 17, 21);
-pub const SIDEBAR: Color32 = Color32::from_rgb(19, 22, 27);
-pub const CARD: Color32 = Color32::from_rgb(23, 26, 33);
-pub const CARD_HOVER: Color32 = Color32::from_rgb(30, 34, 43);
-pub const BORDER: Color32 = Color32::from_rgb(36, 41, 52);
-pub const TRACK: Color32 = Color32::from_rgb(38, 43, 54);
-pub const TEXT: Color32 = Color32::from_rgb(232, 234, 240);
-pub const MUTED: Color32 = Color32::from_rgb(172, 180, 196);
-pub const FAINT: Color32 = Color32::from_rgb(138, 147, 165);
-pub const ACCENT: Color32 = Color32::from_rgb(88, 142, 255);
-pub const TEAL: Color32 = Color32::from_rgb(45, 212, 191);
-pub const GREEN: Color32 = Color32::from_rgb(52, 211, 153);
-pub const AMBER: Color32 = Color32::from_rgb(251, 191, 36);
-pub const RED: Color32 = Color32::from_rgb(248, 113, 113);
-pub const VIOLET: Color32 = Color32::from_rgb(167, 139, 250);
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+
+// ---------------------------------------------------------------------------------------------
+// Appearance: Light (default), Dark, or follow Windows (System).
+// ---------------------------------------------------------------------------------------------
+
+/// What the user picked. Light is the default on first run and when nothing was saved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ThemePref {
+    #[default]
+    Light,
+    Dark,
+    System,
+}
+
+impl ThemePref {
+    pub const ALL: [ThemePref; 3] = [ThemePref::Light, ThemePref::Dark, ThemePref::System];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ThemePref::Light => "Light",
+            ThemePref::Dark => "Dark",
+            ThemePref::System => "System",
+        }
+    }
+
+    fn code(self) -> u8 {
+        match self {
+            ThemePref::Light => 0,
+            ThemePref::Dark => 1,
+            ThemePref::System => 2,
+        }
+    }
+}
+
+/// Reads a saved preference. Only "light", "dark" or "system" (case-insensitive, trimmed) count;
+/// anything else, including an empty file, is treated as unset and gives Light.
+pub fn parse_pref(text: Option<&str>) -> ThemePref {
+    match text.map(|t| t.trim().trim_start_matches('\u{feff}').trim().to_ascii_lowercase()).as_deref() {
+        Some("dark") => ThemePref::Dark,
+        Some("system") => ThemePref::System,
+        _ => ThemePref::Light,
+    }
+}
+
+static PREF: AtomicU8 = AtomicU8::new(0);
+/// Whether the colours in use are the light ones (resolved from the preference and Windows).
+static LIGHT: AtomicBool = AtomicBool::new(true);
+/// Last known Windows app theme: true when Windows uses light app colours.
+static SYSTEM_LIGHT: AtomicBool = AtomicBool::new(true);
+
+pub fn preference() -> ThemePref {
+    match PREF.load(Ordering::Relaxed) {
+        1 => ThemePref::Dark,
+        2 => ThemePref::System,
+        _ => ThemePref::Light,
+    }
+}
+
+pub fn is_light() -> bool {
+    LIGHT.load(Ordering::Relaxed)
+}
+
+fn resolve(pref: ThemePref, system_light: bool) -> bool {
+    match pref {
+        ThemePref::Light => true,
+        ThemePref::Dark => false,
+        ThemePref::System => system_light,
+    }
+}
+
+/// File that stores the chosen appearance: one word, under %LocalAppData%\Windows Toolbox so it
+/// works with MSIX virtualization. The Linux preview uses the preview settings folder.
+pub fn appearance_path() -> std::path::PathBuf {
+    #[cfg(not(windows))]
+    {
+        crate::cmd::app_config_dir().join("appearance.txt")
+    }
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::Shell::FOLDERID_LocalAppData;
+        if let Some(s) = crate::cmd::known_folder(&FOLDERID_LocalAppData) {
+            return std::path::PathBuf::from(s).join("Windows Toolbox").join("appearance.txt");
+        }
+        std::path::PathBuf::from("appearance.txt")
+    }
+}
+
+/// Loads the saved preference at start-up. A missing file means Light.
+pub fn load_preference() -> ThemePref {
+    let text = std::fs::read_to_string(appearance_path()).ok();
+    parse_pref(text.as_deref())
+}
+
+/// Saves the preference. Called only when the user picks one.
+pub fn save_preference(p: ThemePref) -> Result<(), String> {
+    crate::agents::write_atomic(&appearance_path(), p.label().to_ascii_lowercase().as_str())
+}
+
+/// Sets the preference for this run and applies the colours. Returns true if the colours changed.
+pub fn set_preference(ctx: &egui::Context, p: ThemePref) -> bool {
+    PREF.store(p.code(), Ordering::Relaxed);
+    if let Some(t) = ctx.system_theme() {
+        SYSTEM_LIGHT.store(t == egui::Theme::Light, Ordering::Relaxed);
+    }
+    let light = resolve(p, SYSTEM_LIGHT.load(Ordering::Relaxed));
+    let changed = LIGHT.swap(light, Ordering::Relaxed) != light;
+    if changed {
+        apply_theme(ctx);
+    }
+    changed
+}
+
+/// Called every frame: when the preference is System, follow a change of the Windows theme.
+pub fn follow_system(ctx: &egui::Context) {
+    if preference() != ThemePref::System {
+        return;
+    }
+    if let Some(t) = ctx.system_theme() {
+        let sys = t == egui::Theme::Light;
+        if SYSTEM_LIGHT.swap(sys, Ordering::Relaxed) != sys && LIGHT.swap(sys, Ordering::Relaxed) != sys {
+            apply_theme(ctx);
+        }
+    }
+}
+
+macro_rules! palette {
+    ($($name:ident = $dark:expr, $light:expr;)*) => {
+        $(
+            #[doc = concat!("Palette colour ", stringify!($name), " for the theme in use.")]
+            #[allow(non_snake_case)]
+            pub fn $name() -> Color32 {
+                let (d, l) = ($dark, $light);
+                let (r, g, b) = if is_light() { l } else { d };
+                Color32::from_rgb(r, g, b)
+            }
+        )*
+    };
+}
+
+palette! {
+    BG = (15, 17, 21), (246, 247, 250);
+    SIDEBAR = (19, 22, 27), (255, 255, 255);
+    CARD = (23, 26, 33), (255, 255, 255);
+    CARD_HOVER = (30, 34, 43), (236, 239, 245);
+    BORDER = (36, 41, 52), (216, 221, 230);
+    TRACK = (38, 43, 54), (226, 230, 238);
+    TEXT = (232, 234, 240), (24, 28, 36);
+    MUTED = (172, 180, 196), (82, 92, 110);
+    FAINT = (138, 147, 165), (104, 114, 132);
+    ACCENT = (88, 142, 255), (29, 95, 224);
+    TEAL = (45, 212, 191), (13, 148, 136);
+    GREEN = (52, 211, 153), (4, 130, 92);
+    AMBER = (251, 191, 36), (166, 108, 0);
+    RED = (248, 113, 113), (206, 38, 38);
+    VIOLET = (167, 139, 250), (116, 64, 222);
+}
+
+/// White on dark cards; the normal text colour in light mode (white would vanish).
+pub fn strong_text() -> Color32 {
+    if is_light() {
+        TEXT()
+    } else {
+        Color32::WHITE
+    }
+}
+
+/// A fixed dark-theme colour used as a surface, mapped to its light equivalent in light mode.
+pub fn surface(dark: [u8; 3], light: [u8; 3]) -> Color32 {
+    let [r, g, b] = if is_light() { light } else { dark };
+    Color32::from_rgb(r, g, b)
+}
 
 pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
     let t = t.clamp(0.0, 1.0);
@@ -42,15 +199,15 @@ pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
 /// Green below ~55%, blending to amber by ~70%, to red from ~80% to ~90%.
 pub fn level_color(frac: f32) -> Color32 {
     if frac < 0.55 {
-        GREEN
+        GREEN()
     } else if frac < 0.70 {
-        lerp_color(GREEN, AMBER, (frac - 0.55) / 0.15)
+        lerp_color(GREEN(), AMBER(), (frac - 0.55) / 0.15)
     } else if frac < 0.80 {
-        AMBER
+        AMBER()
     } else if frac < 0.90 {
-        lerp_color(AMBER, RED, (frac - 0.80) / 0.10)
+        lerp_color(AMBER(), RED(), (frac - 0.80) / 0.10)
     } else {
-        RED
+        RED()
     }
 }
 
@@ -90,51 +247,52 @@ fn load_fonts(ctx: &egui::Context) {
 pub fn apply_theme(ctx: &egui::Context) {
     load_fonts(ctx);
 
-    let mut v = egui::Visuals::dark();
-    v.panel_fill = BG;
-    v.window_fill = CARD;
-    v.extreme_bg_color = Color32::from_rgb(12, 14, 18);
-    v.faint_bg_color = Color32::from_rgb(19, 22, 28);
-    v.code.bg_color = TRACK;
-    v.window_stroke = Stroke::new(1.0_f32, BORDER);
+    let light = is_light();
+    let mut v = if light { egui::Visuals::light() } else { egui::Visuals::dark() };
+    v.panel_fill = BG();
+    v.window_fill = CARD();
+    v.extreme_bg_color = surface([12, 14, 18], [255, 255, 255]);
+    v.faint_bg_color = surface([19, 22, 28], [241, 243, 247]);
+    v.code.bg_color = TRACK();
+    v.window_stroke = Stroke::new(1.0_f32, BORDER());
     v.window_corner_radius = CornerRadius::same(14);
     v.menu_corner_radius = CornerRadius::same(10);
-    v.window_shadow = Shadow { offset: [0, 10], blur: 32, spread: 0, color: Color32::from_black_alpha(140) };
-    v.popup_shadow = Shadow { offset: [0, 6], blur: 20, spread: 0, color: Color32::from_black_alpha(120) };
-    v.selection.bg_fill = ACCENT.gamma_multiply(0.22);
-    v.selection.stroke = Stroke::new(1.0_f32, ACCENT);
-    v.hyperlink_color = ACCENT;
-    v.override_text_color = Some(TEXT);
+    v.window_shadow = Shadow { offset: [0, 10], blur: 32, spread: 0, color: Color32::from_black_alpha(if light { 40 } else { 140 }) };
+    v.popup_shadow = Shadow { offset: [0, 6], blur: 20, spread: 0, color: Color32::from_black_alpha(if light { 36 } else { 120 }) };
+    v.selection.bg_fill = ACCENT().gamma_multiply(0.22);
+    v.selection.stroke = Stroke::new(1.0_f32, ACCENT());
+    v.hyperlink_color = ACCENT();
+    v.override_text_color = Some(TEXT());
     // Disabled controls stay legible (egui's default 0.5 made labels near-invisible on the dark cards).
     v.disabled_alpha = 0.8;
     // egui_extras 0.38 tables ignore item_spacing and pad cells with `table.cell_margin` instead;
     // 8 px top/bottom reproduces the 0.31 row pitch (row height + 16).
     v.table.cell_margin = Margin::symmetric(4, 8);
     let r = CornerRadius::same(8);
-    v.widgets.noninteractive.bg_fill = CARD;
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER);
+    v.widgets.noninteractive.bg_fill = CARD();
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER());
     v.widgets.noninteractive.corner_radius = r;
     for (w, fill) in [
-        (&mut v.widgets.inactive, Color32::from_rgb(34, 39, 50)),
-        (&mut v.widgets.hovered, Color32::from_rgb(44, 51, 66)),
-        (&mut v.widgets.active, ACCENT.gamma_multiply(0.45)),
-        (&mut v.widgets.open, Color32::from_rgb(44, 51, 66)),
+        (&mut v.widgets.inactive, surface([34, 39, 50], [234, 237, 243])),
+        (&mut v.widgets.hovered, surface([44, 51, 66], [222, 227, 236])),
+        (&mut v.widgets.active, ACCENT().gamma_multiply(0.45)),
+        (&mut v.widgets.open, surface([44, 51, 66], [222, 227, 236])),
     ] {
         w.weak_bg_fill = fill;
         w.bg_fill = fill;
         w.corner_radius = r;
         w.bg_stroke = Stroke::NONE;
     }
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT.gamma_multiply(0.55));
-    v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT().gamma_multiply(0.55));
+    v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT());
     // Widget text (checkbox and radio labels, collapsing headers, buttons) takes its colour from
     // these strokes, not from override_text_color. egui's defaults are mid-grey, which read as
     // "disabled" on the dark cards.
-    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(214, 219, 230));
-    v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(232, 234, 240));
-    v.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, Color32::WHITE);
-    v.widgets.active.fg_stroke = Stroke::new(2.0_f32, Color32::WHITE);
-    v.widgets.open.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(232, 234, 240));
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, surface([214, 219, 230], [45, 52, 66]));
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT());
+    v.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, if light { Color32::BLACK } else { Color32::WHITE });
+    v.widgets.active.fg_stroke = Stroke::new(2.0_f32, if light { Color32::BLACK } else { Color32::WHITE });
+    v.widgets.open.fg_stroke = Stroke::new(1.0_f32, TEXT());
     v.widgets.hovered.expansion = 0.0;
     v.widgets.active.expansion = 0.0;
     ctx.set_visuals(v);
@@ -176,17 +334,17 @@ pub fn h2(text: impl Into<String>) -> RichText {
 
 /// Body text in the muted colour.
 pub fn muted(text: impl Into<String>) -> RichText {
-    RichText::new(text.into()).color(MUTED)
+    RichText::new(text.into()).color(MUTED())
 }
 
 /// Caption: 12 px muted.
 pub fn caption(text: impl Into<String>) -> RichText {
-    RichText::new(text.into()).size(12.0).color(MUTED)
+    RichText::new(text.into()).size(12.0).color(MUTED())
 }
 
 /// Normal body text in the full text colour (for labels that must always be easy to read).
 pub fn ink(text: impl Into<String>) -> RichText {
-    RichText::new(text.into()).color(TEXT)
+    RichText::new(text.into()).color(TEXT())
 }
 
 /// Tabular numbers (PIDs, sizes, rates).
@@ -200,8 +358,8 @@ pub fn num(text: impl Into<String>) -> RichText {
 
 pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     Frame::new()
-        .fill(CARD)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(CARD())
+        .stroke(Stroke::new(1.0_f32, BORDER()))
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(16))
         .shadow(Shadow { offset: [0, 3], blur: 14, spread: 0, color: Color32::from_black_alpha(70) })
@@ -255,7 +413,7 @@ pub fn take_explain_request(ctx: &egui::Context) -> bool {
 
 pub fn how_it_works_button(ui: &mut Ui) -> bool {
     let label = format!("{}  How it works", crate::icons::INFO);
-    ui.add(egui::Button::new(RichText::new(label).color(TEXT).size(13.0)).fill(CARD).stroke(Stroke::new(1.0_f32, BORDER)))
+    ui.add(egui::Button::new(RichText::new(label).color(TEXT()).size(13.0)).fill(CARD()).stroke(Stroke::new(1.0_f32, BORDER())))
         .on_hover_text("How this page works")
         .clicked()
 }
@@ -308,11 +466,11 @@ pub fn gauge(ui: &mut Ui, id: &str, frac: f32, color: Color32, value: &str, labe
         let n = ((110.0 * f).ceil() as usize).max(2);
         (0..=n).map(|i| point(start + sweep * f * (i as f32 / n as f32))).collect()
     };
-    painter.add(Shape::line(arc(1.0), Stroke::new(thickness, TRACK)));
-    painter.circle_filled(point(start), thickness / 2.0, TRACK);
-    painter.circle_filled(point(start + sweep), thickness / 2.0, TRACK);
+    painter.add(Shape::line(arc(1.0), Stroke::new(thickness, TRACK())));
+    painter.circle_filled(point(start), thickness / 2.0, TRACK());
+    painter.circle_filled(point(start + sweep), thickness / 2.0, TRACK());
     if frac > 0.003 {
-        let dark = lerp_color(color, Color32::from_rgb(20, 24, 32), 0.45);
+        let dark = lerp_color(color, surface([20, 24, 32], [255, 255, 255]), 0.45);
         let stroke = epaint::PathStroke::new_uv(thickness, move |_, p| {
             let a = (p - c).angle();
             let t = ((a - start).rem_euclid(TAU) / sweep).clamp(0.0, 1.0);
@@ -324,12 +482,12 @@ pub fn gauge(ui: &mut Ui, id: &str, frac: f32, color: Color32, value: &str, labe
     }
     let mut vsize = (size * 0.2).clamp(18.0, 34.0);
     let inner = radius * 1.45;
-    let wide = painter.layout_no_wrap(value.to_owned(), FontId::new(vsize, semibold_family()), TEXT).size().x;
+    let wide = painter.layout_no_wrap(value.to_owned(), FontId::new(vsize, semibold_family()), TEXT()).size().x;
     if wide > inner {
         vsize *= inner / wide;
     }
-    painter.text(c + Vec2::new(0.0, -size * 0.02), Align2::CENTER_CENTER, value, FontId::new(vsize, semibold_family()), TEXT);
-    painter.text(c + Vec2::new(0.0, size * 0.15), Align2::CENTER_CENTER, label, FontId::proportional(12.0), MUTED);
+    painter.text(c + Vec2::new(0.0, -size * 0.02), Align2::CENTER_CENTER, value, FontId::new(vsize, semibold_family()), TEXT());
+    painter.text(c + Vec2::new(0.0, size * 0.15), Align2::CENTER_CENTER, label, FontId::proportional(12.0), MUTED());
 }
 
 /// A smooth line with a soft gradient fill underneath.
@@ -374,18 +532,18 @@ pub fn hbar(ui: &mut Ui, label: &str, frac: f32, value: &str, color: Color32) {
     let label_w = (rect.width() * 0.34).min(190.0);
     let value_w = 76.0;
     let name: String = if label.chars().count() > 22 { label.chars().take(21).collect::<String>() + "…" } else { label.to_owned() };
-    p.text(rect.left_center(), Align2::LEFT_CENTER, name, FontId::proportional(14.0), TEXT);
+    p.text(rect.left_center(), Align2::LEFT_CENTER, name, FontId::proportional(14.0), TEXT());
     let bar = Rect::from_min_max(
         Pos2::new(rect.left() + label_w, rect.center().y - 4.0),
         Pos2::new(rect.right() - value_w, rect.center().y + 4.0),
     );
-    p.rect_filled(bar, CornerRadius::same(4), TRACK);
+    p.rect_filled(bar, CornerRadius::same(4), TRACK());
     let w = (bar.width() * frac.clamp(0.0, 1.0)).max(if frac > 0.0 { 10.0 } else { 0.0 });
     if w > 0.0 {
         let fill = Rect::from_min_size(bar.min, Vec2::new(w, bar.height()));
         p.rect_filled(fill, CornerRadius::same(4), color);
     }
-    p.text(rect.right_center(), Align2::RIGHT_CENTER, value, FontId::new(13.0, FontFamily::Monospace), MUTED);
+    p.text(rect.right_center(), Align2::RIGHT_CENTER, value, FontId::new(13.0, FontFamily::Monospace), MUTED());
     resp.on_hover_text(label);
 }
 
@@ -395,12 +553,12 @@ pub fn usage_bar(ui: &mut Ui, frac: f32, text: &str, color: Color32, strong: boo
     let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 22.0), Sense::hover());
     let p = ui.painter_at(rect);
     let font = FontId::new(13.0, FontFamily::Monospace);
-    let galley = p.layout_no_wrap(text.to_owned(), font, if strong { Color32::WHITE } else { TEXT });
+    let galley = p.layout_no_wrap(text.to_owned(), font, if strong { strong_text() } else { TEXT() });
     let tw = galley.size().x;
     let bar_right = (rect.right() - tw - 12.0).max(rect.left() + 24.0);
-    p.galley(Pos2::new(rect.right() - tw, rect.center().y - galley.size().y / 2.0), galley, TEXT);
+    p.galley(Pos2::new(rect.right() - tw, rect.center().y - galley.size().y / 2.0), galley, TEXT());
     let bar = Rect::from_min_max(Pos2::new(rect.left(), rect.center().y - 3.0), Pos2::new(bar_right, rect.center().y + 3.0));
-    p.rect_filled(bar, CornerRadius::same(3), TRACK);
+    p.rect_filled(bar, CornerRadius::same(3), TRACK());
     let frac = frac.clamp(0.0, 1.0);
     if frac > 0.0 {
         let fill = Rect::from_min_size(bar.min, Vec2::new((bar.width() * frac).max(6.0), bar.height()));
@@ -412,10 +570,10 @@ pub fn usage_bar(ui: &mut Ui, frac: f32, text: &str, color: Color32, strong: boo
 pub fn mini_bar(ui: &mut Ui, label: &str, frac: f32, text: &str, color: Color32, width: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 34.0), Sense::hover());
     let p = ui.painter_at(rect);
-    p.text(rect.left_top() + Vec2::new(0.0, 1.0), Align2::LEFT_TOP, label, FontId::proportional(12.0), MUTED);
-    p.text(rect.right_top() + Vec2::new(0.0, 1.0), Align2::RIGHT_TOP, text, FontId::new(12.0, FontFamily::Monospace), TEXT);
+    p.text(rect.left_top() + Vec2::new(0.0, 1.0), Align2::LEFT_TOP, label, FontId::proportional(12.0), MUTED());
+    p.text(rect.right_top() + Vec2::new(0.0, 1.0), Align2::RIGHT_TOP, text, FontId::new(12.0, FontFamily::Monospace), TEXT());
     let bar = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - 7.0), Pos2::new(rect.right(), rect.bottom() - 2.0));
-    p.rect_filled(bar, CornerRadius::same(3), TRACK);
+    p.rect_filled(bar, CornerRadius::same(3), TRACK());
     let frac = frac.clamp(0.0, 1.0);
     if frac > 0.0 {
         let fill = Rect::from_min_size(bar.min, Vec2::new((bar.width() * frac).max(5.0), bar.height()));
@@ -450,7 +608,7 @@ pub fn chart(ui: &mut Ui, id: &str, history: &VecDeque<Sample>, height: f32, y_m
     let now = history.back().map_or(60.0, |s| f64::from(s.t));
     Frame::new()
         .fill(Color32::from_rgb(18, 21, 27))
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .stroke(Stroke::new(1.0_f32, BORDER()))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::symmetric(6, 6))
         .show(ui, |ui| {
@@ -499,7 +657,7 @@ pub fn chart(ui: &mut Ui, id: &str, history: &VecDeque<Sample>, height: f32, y_m
 /// Page title with controls (for example Refresh) aligned to the right.
 pub fn page_header(ui: &mut Ui, icon: &str, title: &str, subtitle: &str, right: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
-        icon_badge(ui, icon, ACCENT, 44.0);
+        icon_badge(ui, icon, ACCENT(), 44.0);
         ui.add_space(4.0);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -523,9 +681,9 @@ pub fn primary_button(ui: &mut Ui, enabled: bool, text: impl Into<String>) -> eg
     ui.add_enabled(
         enabled,
         egui::Button::new(RichText::new(text.into()).color(Color32::WHITE).family(semibold_family())).fill(if enabled {
-            ACCENT.gamma_multiply(0.9)
+            ACCENT().gamma_multiply(0.9)
         } else {
-            TRACK
+            TRACK()
         }),
     )
 }
@@ -539,7 +697,7 @@ pub fn stat_tile(ui: &mut Ui, icon: &str, color: Color32, label: &str, value: &s
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.label(caption(label));
-                ui.add(egui::Label::new(RichText::new(value).family(semibold_family()).size(17.0).color(TEXT)).truncate());
+                ui.add(egui::Label::new(RichText::new(value).family(semibold_family()).size(17.0).color(TEXT())).truncate());
                 if !sub.is_empty() {
                     ui.add(egui::Label::new(caption(sub)).truncate());
                 }
@@ -553,7 +711,7 @@ pub fn kv_grid(ui: &mut Ui, id: &str, rows: &[(String, String)]) {
     egui::Grid::new(id).num_columns(2).spacing([24.0, 8.0]).min_col_width(120.0).show(ui, |ui| {
         for (k, v) in rows {
             ui.label(muted(k));
-            ui.add(egui::Label::new(RichText::new(v).color(TEXT)).wrap());
+            ui.add(egui::Label::new(RichText::new(v).color(TEXT())).wrap());
             ui.end_row();
         }
     });
@@ -561,7 +719,7 @@ pub fn kv_grid(ui: &mut Ui, id: &str, rows: &[(String, String)]) {
 
 /// Upper-case table header cell.
 pub fn table_head(ui: &mut Ui, text: &str, right: bool) {
-    let t = RichText::new(text.to_uppercase()).size(11.5).family(semibold_family()).color(MUTED);
+    let t = RichText::new(text.to_uppercase()).size(11.5).family(semibold_family()).color(MUTED());
     if right {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(t);
@@ -613,11 +771,39 @@ pub fn loading(ui: &mut Ui, text: &str) {
 /// Returns true when it was clicked this frame.
 pub fn disclosure(ui: &mut Ui, open: &mut bool, label: &str) -> bool {
     let arrow = if *open { crate::icons::CARET_DOWN } else { crate::icons::CARET_RIGHT };
-    let r =
-        ui.add(egui::Button::new(RichText::new(format!("{arrow}  {label}")).color(TEXT).family(semibold_family()).size(15.0)).frame(false));
+    let r = ui
+        .add(egui::Button::new(RichText::new(format!("{arrow}  {label}")).color(TEXT()).family(semibold_family()).size(15.0)).frame(false));
     let clicked = r.clicked();
     if clicked {
         *open = !*open;
     }
     clicked
+}
+
+#[cfg(test)]
+mod appearance_tests {
+    use super::*;
+
+    #[test]
+    fn light_is_the_default_when_nothing_is_saved() {
+        assert_eq!(ThemePref::default(), ThemePref::Light);
+        assert_eq!(parse_pref(None), ThemePref::Light);
+        assert_eq!(parse_pref(Some("")), ThemePref::Light);
+        assert_eq!(parse_pref(Some("  \n")), ThemePref::Light);
+        assert_eq!(parse_pref(Some("blue")), ThemePref::Light);
+        assert!(resolve(parse_pref(None), false), "unset preference must resolve to light colours even if Windows is dark");
+    }
+
+    #[test]
+    fn saved_choice_is_respected() {
+        assert_eq!(parse_pref(Some("dark")), ThemePref::Dark);
+        assert_eq!(parse_pref(Some("Dark\n")), ThemePref::Dark);
+        assert_eq!(parse_pref(Some("\u{feff}dark")), ThemePref::Dark);
+        assert_eq!(parse_pref(Some("light")), ThemePref::Light);
+        assert_eq!(parse_pref(Some("system")), ThemePref::System);
+        assert!(!resolve(ThemePref::Dark, true));
+        assert!(resolve(ThemePref::System, true));
+        assert!(!resolve(ThemePref::System, false));
+        assert!(resolve(ThemePref::Light, false));
+    }
 }
