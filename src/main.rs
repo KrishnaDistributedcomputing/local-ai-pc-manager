@@ -488,8 +488,35 @@ impl App {
                         if g > 0 {
                             ui.add_space(10.0);
                         }
-                        ui.label(egui::RichText::new(title).size(11.0).color(FAINT()).family(theme::semibold_family()));
+                        // Secondary groups (AI, Tools, Help) fold away so the sidebar stays short.
+                        // A group always opens when one of its pages is showing.
+                        let foldable = matches!(title, "AI" | "TOOLS" | "HELP");
+                        let holds_current = items.iter().any(|(tab, ..)| *tab == self.tab);
+                        let key = egui::Id::unique(("nav_group_open", title));
+                        let mut open = !foldable || holds_current || ui.data_mut(|d| d.get_persisted::<bool>(key).unwrap_or(false));
+                        if foldable {
+                            let label =
+                                if open { format!("{}  {title}", icon::CARET_DOWN) } else { format!("{}  {title}", icon::CARET_RIGHT) };
+                            let r = ui
+                                .add(
+                                    egui::Label::new(egui::RichText::new(label).size(11.0).color(FAINT()).family(theme::semibold_family()))
+                                        .sense(egui::Sense::click()),
+                                )
+                                .on_hover_text(if open { "Hide these pages" } else { "Show these pages" });
+                            if r.hovered() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if r.clicked() && !holds_current {
+                                open = !open;
+                                ui.data_mut(|d| d.insert_persisted(key, open));
+                            }
+                        } else {
+                            ui.label(egui::RichText::new(title).size(11.0).color(FAINT()).family(theme::semibold_family()));
+                        }
                         ui.add_space(2.0);
+                        if !open {
+                            continue;
+                        }
                         for (tab, ic, label, badge) in items {
                             if nav_item(ui, ic, label, self.tab == tab, badge) {
                                 self.tab = tab;
@@ -555,12 +582,14 @@ impl App {
 type NavEntry = (Tab, &'static str, &'static str, Option<(String, Color32)>);
 
 fn nav_item(ui: &mut egui::Ui, ic: &str, label: &str, selected: bool, badge: Option<(String, Color32)>) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::click());
     let p = ui.painter();
     if selected {
-        p.rect_filled(rect, CornerRadius::same(10), ACCENT().gamma_multiply(0.16));
+        p.rect_filled(rect, CornerRadius::same(6), ACCENT().gamma_multiply(0.12));
+        let bar = egui::Rect::from_center_size(rect.left_center() + Vec2::new(4.0, 0.0), Vec2::new(3.0, 16.0));
+        p.rect_filled(bar, CornerRadius::same(2), ACCENT());
     } else if resp.hovered() {
-        p.rect_filled(rect, CornerRadius::same(10), CARD_HOVER());
+        p.rect_filled(rect, CornerRadius::same(6), CARD_HOVER());
     }
     let text_color = if selected {
         theme::strong_text()

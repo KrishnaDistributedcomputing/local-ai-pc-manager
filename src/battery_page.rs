@@ -507,7 +507,7 @@ fn battery_chart(ui: &mut Ui, pts: &[battery::Point], now: i64, week: bool) {
                         crate::cmd::local_stamp(t)[11..16].to_owned()
                     }
                 })
-                .cursor_color(Color32::from_white_alpha(70))
+                .cursor_color(if theme::is_light() { Color32::from_black_alpha(60) } else { Color32::from_white_alpha(70) })
                 .label_formatter(|pos| match pos {
                     HoverPosition::NearDataPoint { position, .. } | HoverPosition::Elsewhere { position } => {
                         Some(format!("  {:.0}%", position.y))

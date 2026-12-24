@@ -97,3 +97,11 @@ Removed:
 - Entry point: Processes > Export snapshot, procwell.exe --snapshot, MCP snapshot_processes.
 - Expected behavior: schema_version 2; each process has signature; network_endpoints and startup_entries are included; redacted; no command lines.
 - Verification: snapshot tests against docs/snapshot.schema.json.
+
+## Design (v0.13.0)
+
+- Windows 11 style light theme (default): neutral background, white cards with hairline border and soft shadow, single accent #005FB8. Dark and System remain options.
+- Dashboard stat cards (big number, progress bar, trend line) and a Quick actions row linking to Processes, Network, Startup entries, Security and Reports.
+- Sidebar: accent bar on the selected item; AI, Tools and Help groups fold (click the heading); a group opens when one of its pages is shown.
+- End process and End process tree are red outlined buttons and still ask for confirmation.
+- Fonts and icons unchanged: Inter (OFL), JetBrains Mono (OFL), Phosphor (MIT).

@@ -210,7 +210,10 @@ impl App {
         if ui.add_enabled(can, egui::Button::new("Resume")).on_hover_text("Let a suspended process run again").clicked() {
             self.insp.pending = Some(Pending::Resume { pid, name: name.to_owned(), created });
         }
-        if ui.add_enabled(can, egui::Button::new(RichText::new("End process tree…").color(RED()))).clicked() {
+        if crate::theme::danger_button(ui, can, "End process tree…")
+            .on_hover_text("End this process and every process it started. Asks first.")
+            .clicked()
+        {
             let pids: Vec<u32> = self.sampler.rows.iter().map(|r| r.pid).collect();
             let desc = inspect::descendants(pid, &pids, &self.sampler.parents, &HashMap::new());
             let members =

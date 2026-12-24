@@ -169,7 +169,7 @@ pub fn usage_section(ui: &mut Ui, store: &Store, range: &mut Range, metrics: &[M
                             Range::Week => crate::cmd::local_stamp(t)[5..10].to_owned(),
                         }
                     })
-                    .cursor_color(Color32::from_white_alpha(70))
+                    .cursor_color(if theme::is_light() { Color32::from_black_alpha(60) } else { Color32::from_white_alpha(70) })
                     .label_formatter(|pos| {
                         Some(match pos {
                             HoverPosition::NearDataPoint { plot_name, position, .. } => format!("{plot_name}  {:.0}%", position.y),

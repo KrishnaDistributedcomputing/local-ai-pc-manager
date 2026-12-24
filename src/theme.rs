@@ -158,16 +158,16 @@ macro_rules! palette {
 }
 
 palette! {
-    BG = (15, 17, 21), (246, 247, 250);
-    SIDEBAR = (19, 22, 27), (255, 255, 255);
+    BG = (15, 17, 21), (243, 243, 243);
+    SIDEBAR = (19, 22, 27), (249, 249, 249);
     CARD = (23, 26, 33), (255, 255, 255);
     CARD_HOVER = (30, 34, 43), (236, 239, 245);
-    BORDER = (36, 41, 52), (216, 221, 230);
+    BORDER = (36, 41, 52), (229, 229, 229);
     TRACK = (38, 43, 54), (226, 230, 238);
     TEXT = (232, 234, 240), (24, 28, 36);
     MUTED = (172, 180, 196), (82, 92, 110);
     FAINT = (138, 147, 165), (104, 114, 132);
-    ACCENT = (88, 142, 255), (29, 95, 224);
+    ACCENT = (96, 165, 250), (0, 95, 184);
     TEAL = (45, 212, 191), (13, 148, 136);
     GREEN = (52, 211, 153), (4, 130, 92);
     AMBER = (251, 191, 36), (166, 108, 0);
@@ -252,7 +252,7 @@ pub fn apply_theme(ctx: &egui::Context) {
     v.panel_fill = BG();
     v.window_fill = CARD();
     v.extreme_bg_color = surface([12, 14, 18], [255, 255, 255]);
-    v.faint_bg_color = surface([19, 22, 28], [241, 243, 247]);
+    v.faint_bg_color = surface([22, 25, 32], [247, 248, 250]);
     v.code.bg_color = TRACK();
     v.window_stroke = Stroke::new(1.0_f32, BORDER());
     v.window_corner_radius = CornerRadius::same(14);
@@ -267,16 +267,16 @@ pub fn apply_theme(ctx: &egui::Context) {
     v.disabled_alpha = 0.8;
     // egui_extras 0.38 tables ignore item_spacing and pad cells with `table.cell_margin` instead;
     // 8 px top/bottom reproduces the 0.31 row pitch (row height + 16).
-    v.table.cell_margin = Margin::symmetric(4, 8);
-    let r = CornerRadius::same(8);
+    v.table.cell_margin = Margin::symmetric(6, 9);
+    let r = CornerRadius::same(6);
     v.widgets.noninteractive.bg_fill = CARD();
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER());
     v.widgets.noninteractive.corner_radius = r;
     for (w, fill) in [
-        (&mut v.widgets.inactive, surface([34, 39, 50], [234, 237, 243])),
-        (&mut v.widgets.hovered, surface([44, 51, 66], [222, 227, 236])),
+        (&mut v.widgets.inactive, surface([34, 39, 50], [251, 251, 251])),
+        (&mut v.widgets.hovered, surface([44, 51, 66], [245, 245, 245])),
         (&mut v.widgets.active, ACCENT().gamma_multiply(0.45)),
-        (&mut v.widgets.open, surface([44, 51, 66], [222, 227, 236])),
+        (&mut v.widgets.open, surface([44, 51, 66], [245, 245, 245])),
     ] {
         w.weak_bg_fill = fill;
         w.bg_fill = fill;
@@ -290,6 +290,7 @@ pub fn apply_theme(ctx: &egui::Context) {
     // "disabled" on the dark cards.
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, surface([214, 219, 230], [45, 52, 66]));
     v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT());
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, surface([52, 58, 72], [209, 209, 209]));
     v.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, if light { Color32::BLACK } else { Color32::WHITE });
     v.widgets.active.fg_stroke = Stroke::new(2.0_f32, if light { Color32::BLACK } else { Color32::WHITE });
     v.widgets.open.fg_stroke = Stroke::new(1.0_f32, TEXT());
@@ -299,8 +300,8 @@ pub fn apply_theme(ctx: &egui::Context) {
 
     ctx.all_styles_mut(|s| {
         s.spacing.item_spacing = Vec2::new(8.0, 8.0);
-        s.spacing.button_padding = Vec2::new(14.0, 7.0);
-        s.spacing.interact_size = Vec2::new(36.0, 32.0);
+        s.spacing.button_padding = Vec2::new(14.0, 8.0);
+        s.spacing.interact_size = Vec2::new(40.0, 34.0);
         s.spacing.window_margin = Margin::same(16);
         s.spacing.scroll = egui::style::ScrollStyle::solid();
         s.spacing.scroll.bar_width = 8.0;
@@ -310,8 +311,8 @@ pub fn apply_theme(ctx: &egui::Context) {
         s.spacing.scroll.fade = egui::style::ScrollFadeStyle { strength: 0.0, size: 0.0 };
         s.interaction.selectable_labels = false;
         let f = |size: f32| FontId::new(size, FontFamily::Proportional);
-        s.text_styles.insert(TextStyle::Heading, FontId::new(24.0, semibold_family()));
-        s.text_styles.insert(TextStyle::Body, f(14.0));
+        s.text_styles.insert(TextStyle::Heading, FontId::new(26.0, semibold_family()));
+        s.text_styles.insert(TextStyle::Body, f(14.5));
         s.text_styles.insert(TextStyle::Button, f(14.0));
         s.text_styles.insert(TextStyle::Small, f(12.0));
         s.text_styles.insert(TextStyle::Monospace, FontId::new(13.0, FontFamily::Monospace));
@@ -356,13 +357,18 @@ pub fn num(text: impl Into<String>) -> RichText {
 // Containers
 // ---------------------------------------------------------------------------------------------
 
+/// Soft, low elevation: a hairline and a faint drop, like Windows 11 cards.
+pub fn card_shadow() -> Shadow {
+    Shadow { offset: [0, 2], blur: 8, spread: 0, color: Color32::from_black_alpha(if is_light() { 16 } else { 90 }) }
+}
+
 pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     Frame::new()
         .fill(CARD())
         .stroke(Stroke::new(1.0_f32, BORDER()))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(16))
-        .shadow(Shadow { offset: [0, 3], blur: 14, spread: 0, color: Color32::from_black_alpha(70) })
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::same(18))
+        .shadow(card_shadow())
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
@@ -607,7 +613,7 @@ pub fn chart(ui: &mut Ui, id: &str, history: &VecDeque<Sample>, height: f32, y_m
     let y_max = y_max.max(1.0);
     let now = history.back().map_or(60.0, |s| f64::from(s.t));
     Frame::new()
-        .fill(Color32::from_rgb(18, 21, 27))
+        .fill(surface([18, 21, 27], [248, 249, 252]))
         .stroke(Stroke::new(1.0_f32, BORDER()))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::symmetric(6, 6))
@@ -628,7 +634,7 @@ pub fn chart(ui: &mut Ui, id: &str, history: &VecDeque<Sample>, height: f32, y_m
                 .include_y(0.0)
                 .include_y(y_max)
                 .y_grid_spacer(move |_| (1..4).map(|i| GridMark { value: y_max * f64::from(i) / 4.0, step_size: y_max / 4.0 }).collect())
-                .cursor_color(Color32::from_white_alpha(70))
+                .cursor_color(if is_light() { Color32::from_black_alpha(60) } else { Color32::from_white_alpha(70) })
                 .label_formatter(move |pos| {
                     Some(match pos {
                         HoverPosition::NearDataPoint { plot_name, position, .. } => format!("{plot_name}  {}", fmt(position.y)),
@@ -778,6 +784,16 @@ pub fn disclosure(ui: &mut Ui, open: &mut bool, label: &str) -> bool {
         *open = !*open;
     }
     clicked
+}
+
+/// A destructive action (End process, uninstall, delete): red outline and red text so it stands apart
+/// from ordinary buttons. It still opens the usual confirmation.
+pub fn danger_button(ui: &mut Ui, enabled: bool, label: &str) -> egui::Response {
+    let text = if enabled { RED() } else { FAINT() };
+    let b = egui::Button::new(RichText::new(label).color(text).family(semibold_family()))
+        .fill(if enabled { RED().gamma_multiply(0.08) } else { Color32::TRANSPARENT })
+        .stroke(Stroke::new(1.0_f32, if enabled { RED().gamma_multiply(0.55) } else { BORDER() }));
+    ui.add_enabled(enabled, b)
 }
 
 #[cfg(test)]

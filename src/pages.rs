@@ -9,7 +9,7 @@ use crate::procs::{self, fmt_bps, fmt_bytes, fmt_uptime, Priority, ProcRow, Prot
 use crate::security::{self, grade};
 use crate::theme::{
     self, caption, card, card_eq, chart, gauge, h2, hbar, icon_badge, level_color, mini_bar, muted, num, page_title, pill, semi, sparkline,
-    usage_bar, Series, ACCENT, AMBER, BORDER, CARD, CARD_HOVER, GREEN, MUTED, RED, TEAL, TEXT, VIOLET,
+    usage_bar, Series, ACCENT, AMBER, BORDER, CARD, CARD_HOVER, GREEN, MUTED, RED, TEAL, TEXT, TRACK, VIOLET,
 };
 use crate::{App, SortBy, Tab};
 
@@ -56,6 +56,31 @@ fn fmt_rate(v: f64) -> String {
 }
 
 impl App {
+    /// The most common tasks, one click away from the Dashboard.
+    fn quick_actions(&mut self, ui: &mut Ui) {
+        let actions: [(&str, &str, &str, Tab); 5] = [
+            (icon::LIST_BULLETS, "Find what is using CPU", "Open Processes sorted by CPU", Tab::Processes),
+            (icon::NETWORK, "See network connections", "Which programs are talking to the network", Tab::Network),
+            (icon::PLAY_CIRCLE, "Manage startup entries", "Programs that start with Windows", Tab::Autoruns),
+            (icon::SHIELD_CHECK, "Check security", "Read-only security checks and score", Tab::Security),
+            (icon::FILE_TEXT, "Create a report", "Save a snapshot of this PC", Tab::Reports),
+        ];
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+            ui.label(caption("Quick actions"));
+            for (ic, label, tip, tab) in actions {
+                let text = format!("{ic}  {label}");
+                if ui
+                    .add(egui::Button::new(RichText::new(text).size(13.5)).fill(CARD()).stroke(Stroke::new(1.0_f32, BORDER())))
+                    .on_hover_text(tip)
+                    .clicked()
+                {
+                    self.tab = tab;
+                }
+            }
+        });
+    }
+
     // ------------------------------------------------------------------ Dashboard
 
     pub(crate) fn dashboard_ui(&mut self, ui: &mut Ui) {
@@ -184,6 +209,7 @@ impl App {
             });
         });
 
+        self.quick_actions(ui);
         self.battery_tile(ui);
         self.insight_card(ui);
         crate::usage_ui::usage_section(ui, &self.usage, &mut self.usage_range, &crate::usage::Metric::ALL, "dash_usage");
@@ -391,7 +417,10 @@ impl App {
                                 self.queue_set_priority(ui.ctx(), r.pid, r.name.clone(), created, p);
                             }
                         }
-                        if ui.add_enabled(can_act, egui::Button::new(RichText::new("End process…").color(RED()))).clicked() {
+                        if crate::theme::danger_button(ui, can_act, "End process…")
+                            .on_hover_text("End the selected program. Asks first.")
+                            .clicked()
+                        {
                             let created = self.selected.as_ref().and_then(|s| s.created);
                             self.confirm_kill = Some((r.pid, r.name.clone(), prot, created));
                         }
@@ -859,20 +888,35 @@ fn gauge_card(
     spark_max: f32,
     color: Color32,
 ) {
+    let _ = id;
     card(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
         ui.horizontal(|ui| {
-            icon_badge(ui, ic, color, 28.0);
+            icon_badge(ui, ic, color, 26.0);
             ui.label(semi(title));
         });
-        ui.add_space(4.0);
-        ui.vertical_centered(|ui| {
-            let size = (ui.available_width() - 8.0).clamp(120.0, 180.0);
-            gauge(ui, id, frac, color, value, label, size);
-            ui.label(caption(sub));
+        // Big, clear number with a short caption, like a Windows 11 Settings stat tile.
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.label(RichText::new(value).size(32.0).family(theme::semibold_family()).color(TEXT()));
+            ui.label(caption(label));
         });
-        ui.add_space(4.0);
-        sparkline(ui, spark, spark_max, color, 44.0);
+        meter_bar(ui, frac, color);
+        ui.label(caption(sub));
+        sparkline(ui, spark, spark_max, color, 36.0);
     });
+}
+
+/// A thin rounded progress bar.
+fn meter_bar(ui: &mut Ui, frac: f32, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::same(3), TRACK());
+    let f = frac.clamp(0.0, 1.0);
+    if f > 0.0 {
+        let fill = egui::Rect::from_min_size(rect.min, Vec2::new((rect.width() * f).max(6.0), rect.height()));
+        p.rect_filled(fill, CornerRadius::same(3), color);
+    }
 }
 
 fn brand(name: &str) -> (&'static str, Color32) {

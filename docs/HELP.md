@@ -112,6 +112,12 @@ These pages use an AI model. You do not need them to use the rest of Procwell. B
 
 ---
 
+### Finding things quickly (v0.13.0)
+
+- The **Dashboard** has a **Quick actions** row: *Find what is using CPU*, *See network connections*, *Manage startup entries*, *Check security* and *Create a report*.
+- In the sidebar, the **AI**, **TOOLS** and **HELP** groups start folded. Click a group name to show or hide its pages.
+- Buttons with a red outline, such as **End process…**, stop or remove something. Procwell always asks before doing it.
+
 ### Appearance
 
 Procwell starts in **Light** mode. To change it, use **Appearance** at the bottom of the sidebar: **Light**, **Dark**, or **System**, which follows the Windows app colour mode. Your choice is remembered. If you never picked one, Procwell uses Light.

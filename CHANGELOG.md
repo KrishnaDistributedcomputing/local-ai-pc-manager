@@ -3,6 +3,16 @@
 All notable changes, newest first. The project is called **Procwell** since v0.11.0 (formerly **Process Manager**, then **Local AI PC Manager** and, before that, **Windows Toolbox**). Entries below keep the names that were current at the time. Until v0.11.0 the program file was `windows-toolbox.exe`; the data folders are still named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
 GitHub releases page.
 
+## v0.13.0 — Modern, easier-to-use design
+
+- **Look.** A Windows 11 style refresh: a neutral light background, white cards with a hairline border and a soft shadow, slightly smaller corner radius on controls, and one accent blue (#005FB8, the Windows 11 accent). Text is a little larger (body 14.5, headings 26). Light stays the default; Dark and System are unchanged options, and the dark theme keeps its palette.
+- **Dashboard.** The four big ring gauges are now simple stat cards: a large number, a thin progress bar, the detail line and a small trend line. A **Quick actions** row puts common tasks one click away: find what is using CPU, see network connections, manage startup entries, check security, create a report.
+- **System Monitor.** The CPU, memory and network charts had a dark background even in Light mode. They now use a light background in Light mode.
+- **Sidebar.** The selected page has a short accent bar on its left, like Windows 11. The AI, Tools and Help groups start folded to keep the list short; click a group heading to open it, and a group opens by itself when one of its pages is showing.
+- **Tables.** A little more padding in cells, so rows are easier to read and click.
+- **Dangerous actions.** **End process…** and **End process tree…** are red outlined buttons, clearly different from the other buttons. They still ask for confirmation.
+- No new fonts, icons or dependencies: Inter and the Phosphor icon font were already bundled (OFL and MIT).
+
 ## v0.12.0 — Process inspection, network endpoints and startup entries; GPU Trainer removed
 
 - **Processes.** A **Tree** view shows which program started which. Selecting a process shows its details: image path, start time, thread count, handle count, integrity level and loaded modules (DLLs). A **Signature** column in the list and tree views shows signed (with signer), signed by a Windows catalog, unsigned or invalid; unsigned and invalid are highlighted. **Find DLL** lists the processes that have a DLL or file loaded.
