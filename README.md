@@ -23,23 +23,23 @@ action and confirm it.
 
 ## Download
 
-Procwell 0.11.0 and later name the files `procwell-<version>-win32-x64.exe`, `.vsix` and `.mcpb`. The links below are the v0.11.0 release (marked *pre-release* while Procwell is in beta).
+Procwell 0.11.0 and later name the files `procwell-<version>-win32-x64.exe`, `.vsix` and `.mcpb`. The links below are the v0.13.0 release (marked *pre-release* while Procwell is in beta).
 
 | Get | Download | Size |
 | --- | --- | --- |
-| **Procwell for Windows 10/11 (64-bit)**, the app itself. No installer, no administrator rights needed | [procwell-0.11.0-win32-x64.exe](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.11.0/procwell-0.11.0-win32-x64.exe) | 23.2 MB |
-| **VS Code extension** (Windows x64, includes the app) | [procwell-0.11.0-win32-x64.vsix](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.11.0/procwell-0.11.0-win32-x64.vsix) | 10.7 MB |
-| **MCP package for Claude Desktop** (read-only) | [procwell-0.11.0.mcpb](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.11.0/procwell-0.11.0.mcpb) | 9.3 MB |
+| **Procwell for Windows 10/11 (64-bit)**, the app itself. No installer, no administrator rights needed | [procwell-0.13.0-win32-x64.exe](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.13.0/procwell-0.13.0-win32-x64.exe) | 23.6 MB |
+| **VS Code extension** (Windows x64, includes the app) | [procwell-0.13.0-win32-x64.vsix](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.13.0/procwell-0.13.0-win32-x64.vsix) | 10.8 MB |
+| **MCP package for Claude Desktop** (read-only) | [procwell-0.13.0.mcpb](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.13.0/procwell-0.13.0.mcpb) | 9.4 MB |
 
-All files, including the checksums, are on the [v0.11.0 release page](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/tag/v0.11.0). To run the app, download the exe and double-click it.
+All files, including the checksums, are on the [v0.13.0 release page](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/tag/v0.13.0). To run the app, download the exe and double-click it.
 
 **Check the download.** In PowerShell, in the folder with the exe:
 
 ```powershell
-Get-FileHash .\procwell-0.11.0-win32-x64.exe -Algorithm SHA256
+Get-FileHash .\procwell-0.13.0-win32-x64.exe -Algorithm SHA256
 ```
 
-The result should be `7cc6f4530efe493bd5de201087a8e27b9c1c4386651cd2d6f93c66addbec141e`. Do not run a file whose hash is different.
+The result should be `aab482bae7a8413f4aefe2387f8016e03a193e127a2e273d100768c9104bbc9e`. Do not run a file whose hash is different.
 
 **SmartScreen.** The exe is signed with a self-signed certificate, so Windows SmartScreen may say "Windows protected your PC". After the hash matches, click **More info**, then **Run anyway**.
 
