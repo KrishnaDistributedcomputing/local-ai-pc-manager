@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/blob/main/docs/snapshot.schema.json",
   "title": "Procwell process snapshot",
-  "description": "One point-in-time capture of every running process on a Windows PC, written by `procwell.exe --snapshot` and returned by the MCP tool `snapshot_processes` and the resource `procwell://snapshot/latest`. Strings are redacted (user name, PC name, profile folders, e-mail, IP and MAC addresses). Command lines, environment variables, open files and network connections are never collected. New optional fields may be added without a version change; `schema_version` changes only when a field is removed or changes meaning.",
+  "description": "One point-in-time capture of every running process on a Windows PC, written by procwell.exe --snapshot and returned by the MCP tool snapshot_processes and the resource procwell://snapshot/latest. Strings are redacted (user name, PC name, profile folders, e-mail, IP and MAC addresses, including IPv6). Command lines, environment variables and open files are never collected; startup entries list program paths without arguments. New optional fields may be added without a version change; schema_version changes only when a field is removed or changes meaning.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -14,12 +14,15 @@
     "flag_rules",
     "summary",
     "processes",
-    "notes"
+    "notes",
+    "network_endpoints",
+    "network_note",
+    "startup_entries"
   ],
   "properties": {
     "schema_version": {
-      "const": 1,
-      "description": "Version of this schema."
+      "const": 2,
+      "description": "Version of this schema. 2 (Procwell 0.12.0) added processes[].signature, network_endpoints, network_note and startup_entries."
     },
     "generator": {
       "type": "string",
@@ -206,7 +209,8 @@
           "memory_mb",
           "start_time",
           "status",
-          "flags"
+          "flags",
+          "signature"
         ],
         "properties": {
           "pid": {
@@ -265,6 +269,9 @@
               ]
             },
             "description": "Simple hints, not verdicts."
+          },
+          "signature": {
+            "$ref": "#/$defs/signature"
           }
         }
       }
@@ -275,6 +282,144 @@
         "type": "string"
       },
       "description": "What is and is not collected."
+    },
+    "network_endpoints": {
+      "type": "array",
+      "description": "TCP and UDP endpoints (IPv4 and IPv6) with the owning process.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "protocol",
+          "local_address",
+          "local_port",
+          "remote_address",
+          "remote_port",
+          "state",
+          "pid",
+          "process"
+        ],
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "TCP",
+              "TCP6",
+              "UDP",
+              "UDP6"
+            ]
+          },
+          "local_address": {
+            "type": "string"
+          },
+          "local_port": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "remote_address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null for UDP and listening TCP sockets."
+          },
+          "remote_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "state": {
+            "type": "string",
+            "description": "TCP state such as LISTEN or ESTABLISHED; empty for UDP."
+          },
+          "pid": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "process": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "network_note": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Why the endpoint tables could not be read; null when they were read."
+    },
+    "startup_entries": {
+      "type": "array",
+      "description": "What starts automatically: Run/RunOnce keys, Startup folders, tasks at logon or boot, auto-start services.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "location",
+          "name",
+          "program",
+          "enabled",
+          "signature"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "program": {
+            "type": "string",
+            "description": "Program path without arguments."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "signature": {
+            "$ref": "#/$defs/signature"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "signer"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "signed",
+            "signed_catalog",
+            "unsigned",
+            "invalid",
+            "unavailable",
+            "not_checked"
+          ],
+          "description": "signed: valid embedded signature; signed_catalog: signed through a Windows catalog; unsigned; invalid: signature does not verify; unavailable: file missing or not readable."
+        },
+        "signer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Signer name when the file has an embedded signature."
+        }
+      }
     }
   }
 }

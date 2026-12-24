@@ -12,7 +12,7 @@ The program file is named `procwell.exe` (the app is called **Procwell**; it was
 - **No installer, no administrator rights, no Visual C++ Redistributable.** The C runtime is linked in
   (`+crt-static` in `.cargo/config.toml`). Copy the exe and run it.
 - **A GPU is not required** for monitoring, security, management or reports. It only affects how
-  smoothly the window draws, and the optional **GPU Trainer** (NVIDIA only).
+  smoothly the window draws,.
 - **Ollama is optional.** Without it, every page except the AI features works. For Chat, agents and
   Know my PC, install [Ollama](https://ollama.com), then download a small model, for example
   `ollama pull llama3.2:3b` and `ollama pull nomic-embed-text`. The app can also start Ollama and

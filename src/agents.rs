@@ -611,8 +611,56 @@ impl Redactor {
             out = replace_ci(&out, n, label);
         }
         let out = redact_macs(&out);
-        redact_ipv4(&out)
+        redact_ipv4(&redact_ipv6(&out))
     }
+}
+
+/// Replaces IPv6 addresses (which can carry the adapter's hardware id, and global ones identify
+/// the network) with ip placeholder. Loopback ::1 and unspecified :: are kept, like 127.0.0.1 and
+/// 0.0.0.0. A run of hex groups and colons counts only if it parses as an IPv6 address and has
+/// at least two colons, so times such as 12:30:45 are left alone. One trailing colon is treated
+/// as punctuation.
+fn redact_ipv6(s: &str) -> String {
+    if !s.contains(':') {
+        return s.to_owned();
+    }
+    let chars: Vec<char> = s.chars().collect();
+    let is_part = |c: char| c.is_ascii_hexdigit() || c == ':' || c == '.';
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let boundary = i == 0 || !(is_part(chars[i - 1]) || chars[i - 1].is_ascii_alphanumeric());
+        if boundary && (chars[i].is_ascii_hexdigit() || chars[i] == ':') {
+            let mut j = i;
+            while j < chars.len() && is_part(chars[j]) {
+                j += 1;
+            }
+            let run: String = chars[i..j].iter().collect();
+            let cand = run.trim_end_matches('.');
+            let tail = &run[cand.len()..];
+            let whole = cand.parse::<std::net::Ipv6Addr>().ok();
+            let stripped = if whole.is_none() { cand.strip_suffix(':').and_then(|c| c.parse::<std::net::Ipv6Addr>().ok()) } else { None };
+            if let Some(ip) = whole.or(stripped).filter(|_| cand.matches(':').count() >= 2) {
+                if ip.is_loopback() || ip.is_unspecified() {
+                    out.push_str(&ip.to_string());
+                } else {
+                    out.push_str("<ip>");
+                }
+                if whole.is_none() {
+                    out.push(':');
+                }
+                out.push_str(tail);
+                i = j;
+                continue;
+            }
+            out.push_str(&run);
+            i = j;
+            continue;
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
 }
 
 /// Case-insensitive replace (ASCII case folding; other characters must match exactly).
@@ -1646,6 +1694,16 @@ mod tests {
         assert_eq!(Redactor::default().apply("version 10.0.26100.2314"), "version 10.0.26100.2314");
         assert_eq!(Redactor::new("al", "").apply("all calls"), "all calls");
         assert_eq!(Redactor::new("josé", "").apply("JOSÉ josé José"), "JOSÉ <user> <user>");
+    }
+
+    #[test]
+    fn ipv6_addresses_are_redacted() {
+        let r = Redactor::default();
+        assert_eq!(r.apply("[fe80::a4c3:f0ff:fe8b:215e]:52110 -> [2001:db8:85a3::8a2e:370:7334]:443"), "[<ip>]:52110 -> [<ip>]:443");
+        assert_eq!(r.apply("peer 2001:db8::1: done"), "peer <ip>: done");
+        assert_eq!(r.apply("::1 and :: stay"), "::1 and :: stay");
+        assert_eq!(r.apply("at 12:30:45 and std::fmt"), "at 12:30:45 and std::fmt");
+        assert_eq!(r.apply("[::ffff:192.168.1.5]:80"), "[<ip>]:80");
     }
 
     #[test]

@@ -40,7 +40,7 @@ no installer, no service and no driver. It manages **the PC it runs on** only.
 To *run* it: Windows 10 or 11, 64-bit. A GPU is **not required** for the monitoring, security, management and reporting pages.
 A GPU matters only for (a) how smoothly the window renders (any GPU with a Direct3D 12 or Vulkan driver is fine; see
 [section 12](#12-running-without-a-gpu)) and (b) the optional AI features: a local model server (Ollama) runs on a CPU or a GPU, and
-the **GPU Trainer** needs an NVIDIA GPU.
+the GPU reading needs an NVIDIA GPU.
 
 Windows on ARM is not a build target (x86-64 only; running under emulation has not been tested).
 
@@ -352,7 +352,7 @@ file contents or secrets; read them before sharing).
 
 ## 12. Running without a GPU
 
-Everything except the GPU Trainer's automatic mode works on a PC without a discrete GPU. What differs:
+Everything works on a PC without a discrete GPU, except the GPU reading. What differs:
 
 ### 12.1 The window (rendering)
 
@@ -399,14 +399,6 @@ What to expect without a GPU (no benchmark numbers are given because they depend
 - Prefer **local** models for private questions. If you use a cloud provider instead, the AI providers page labels it as cloud and
   the app asks before sending passages of your files to it (see [SECURITY.md](../SECURITY.md)).
 
-### 12.3 The GPU Trainer without an NVIDIA GPU
-
-The GPU page reads the NVIDIA System Management Interface (`nvidia-smi.exe`, installed with the NVIDIA driver). Without it the page
-shows that it needs an NVIDIA GPU with its driver, and the automatic "train while I'm away" decision stays at *Wait: no NVIDIA GPU
-detected*, so the supervisor never starts anything by itself. The page's *Start now* still runs the program you configured (it is
-just a supervised command), but the training itself needs your own tools and, in practice, a GPU. Everything else in the app is
-unaffected.
-
 ## 13. Running with an NVIDIA GPU
 
 1. **Driver.** Install the current NVIDIA driver for your GPU from <https://www.nvidia.com/drivers> (or through GeForce Experience /
@@ -416,15 +408,6 @@ unaffected.
    documentation for the current minimum compute capability and driver version). Check where a model runs with `ollama ps`
    (the `PROCESSOR` column shows `100% GPU`, a CPU/GPU split, or `100% CPU`). A model that does not fit in video memory is split between GPU
    and CPU and is slower; pick a smaller or more quantised model (the *How local AI works* page has a "will it fit?" calculator).
-3. **GPU Trainer.** The page shows load, temperature, video memory and power from `nvidia-smi`. It is only a **supervisor**: it starts
-   *your* training program when the PC has been idle, is on AC power, the GPU is cool and it is inside your allowed hours; it
-   lowers the priority and stops the program when you return. It does not contain machine-learning code. Presets are starting points:
-   - **WSL2 + QLoRA**: training inside Linux on the same NVIDIA GPU. Install the *Windows* NVIDIA driver only (it includes WSL CUDA
-     support; do **not** install a Linux GPU driver inside WSL), run `wsl --install` in an administrator terminal, reboot, then in the
-     distribution run `nvidia-smi` to confirm the GPU is visible. Install Python, PyTorch with CUDA and your training library inside WSL.
-   - **LLaMA-Factory** (started through WSL2) and **Windows Python** presets for the same idea.
-   A confirmation step shows the exact command and fingerprints it; if the command text is later changed in the settings file, the app
-   asks again.
 4. **Turning a trained adapter into an Ollama model** is covered by *How local AI works* (merge, convert to GGUF, quantise, write a
    `Modelfile`, `ollama create`).
 
@@ -435,8 +418,6 @@ unaffected.
   cards are supported through ROCm, some GPUs through an experimental Vulkan path, and other cards fall back to the CPU. Check
   Ollama's current GPU documentation for your exact card. If your GPU is not supported, models run on the CPU as in section 12.2. The
   app works the same either way.
-- **GPU Trainer** needs `nvidia-smi`, so it is NVIDIA-only. On AMD or Intel, train with your own tools and use the app only for chat, files
-  and agents.
 
 ## 15. Enterprise deployment
 
@@ -448,7 +429,7 @@ Preferences, Intune (Win32 app or a PowerShell script), SCCM/Configuration Manag
 path instead. Do not allow-list the `.cer` as a trusted publisher.
 
 **Per-user data.** Every setting lives under the user's profile (section 16). Nothing is written to `Program Files`, the registry (the app
-writes no registry values) or `ProgramData`. Secrets (API keys, a Copilot token, the trainer confirmation fingerprint) are in the user's
+writes no registry values) or `ProgramData`. Secrets (API keys, a Copilot token) are in the user's
 Windows Credential Manager.
 
 **Agents on a schedule.** When a user schedules an agent, the app creates a *user-level* scheduled task named
@@ -481,7 +462,6 @@ paths; monitor the `Agent` scheduled-task folder.
 | Agents, run history, approvals, provider list | `%AppData%\Windows Toolbox\agents\` (`agents.json`, `approvals.json`, `providers.json`, `runs\`) |
 | Know my PC settings | `%AppData%\Windows Toolbox\know.json` |
 | Know my PC index | `%LocalAppData%\Windows Toolbox\index\index.bin` (deleted by the *Delete the index* button) |
-| GPU Trainer settings, stats, log | `%AppData%\Windows Toolbox\trainer\` |
 | Duplicate-apps audit log | `%LocalAppData%\Windows Toolbox\duplicate-apps-audit.log` |
 | Saved reports | `Documents\Windows Toolbox Reports\` |
 | API keys and tokens | Windows Credential Manager, entries beginning `WindowsToolbox/` |
@@ -525,8 +505,7 @@ Review each path before deleting; the commands remove whatever is there.
 | Ollama uses the CPU although you have a GPU | Unsupported card or old driver, model too big for video memory | Update the driver, check Ollama's GPU docs for your card, try a smaller model. |
 | Know my PC finds nothing | No folder added, files excluded, PDF | Add a folder; PDFs are listed but their text is not read yet; secrets/credential-like files are never read. |
 | Embedding step fails | `nomic-embed-text` not pulled | `ollama pull nomic-embed-text`. |
-| GPU page: "nvidia-smi was not found" | No NVIDIA driver, or no NVIDIA GPU | Install the NVIDIA driver; AMD/Intel are not supported by the trainer. |
-| Trainer says *Wait* | A condition is not met (idle time, AC power, GPU temperature, allowed hours, GPU present) | The page shows which one. |
+| GPU page: "nvidia-smi was not found" | No NVIDIA driver, or no NVIDIA GPU | Install the NVIDIA driver; The rest of the app works without it. |
 | Scheduled agent does not run | Task not created, exe moved, user logged off, task disabled | Re-save the schedule in the app; check Task Scheduler's `\Windows Toolbox\` folder. |
 | Duplicate-apps removal says it needs administrator | Copy installed for all users | Start the app with *Run as administrator* for that action. |
 | `cargo audit` reports an advisory | A dependency has a new RustSec notice | Read the advisory; update with `cargo update -p <crate>`; if there is no fix, document it in `SECURITY_REVIEW.md` before ignoring it. |

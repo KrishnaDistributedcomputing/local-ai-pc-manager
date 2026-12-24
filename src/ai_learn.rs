@@ -3,7 +3,7 @@
 //! Ollama, `gemma4`, `llama3.2:3b` and `nomic-embed-text`).
 //!
 //! Everything shown about what Procwell itself does is taken from the code (chunk sizes,
-//! the context size it asks for, whether it streams, what the trainer does and does not do). The
+//! the context size it asks for, whether it streams, what training does and does not do). The
 //! numbers in the pictures that are only there to show an idea are labelled as illustrations;
 //! nothing here is a benchmark.
 
@@ -172,8 +172,8 @@ fn arrow_h(p: &egui::Painter, from: Pos2, to: Pos2, color: Color32) {
 impl App {
     pub(crate) fn local_ai_ui(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 16.0;
-        self.trainer.gpu.want(std::time::Duration::from_secs(8));
-        let gpu = self.trainer.gpu.snapshot();
+        self.gpu.want(std::time::Duration::from_secs(8));
+        let gpu = self.gpu.snapshot();
         let gpu_line = gpu.samples.first().map(|s| (s.name.clone(), s.mem_total_mb));
         page_header(ui, icon::GRADUATION_CAP, "How local AI works", "Pictures first: from a question to training, using this PC", |_| {});
 
@@ -237,7 +237,7 @@ impl App {
                     Some((name, mem)) => small(
                         ui,
                         &format!(
-                            "Your GPU right now: {name}{}. The GPU Trainer page shows its live load and temperature.",
+                            "Your GPU right now: {name}{}. The Dashboard shows its live load and temperature.",
                             mem.map_or(String::new(), |m| format!(", {:.1} GB of video memory (VRAM)", m / 1024.0))
                         ),
                     ),
@@ -377,34 +377,20 @@ impl App {
         // ---- 5 Training
         go(ui, AiSection::Training);
         card(ui, |ui| {
-            heading(ui, "5", "Training: what it is and what the GPU Trainer does", AMBER);
+            heading(ui, "5", "Training: what it is", AMBER);
             crate::ai_visuals::training(ui, vram_gb);
             para(ui, "Training shows the model your examples, measures how wrong its guesses are (the loss) and nudges a small add-on called an adapter. The big model stays frozen, so this fits on a small GPU.");
             ui.add_space(4.0);
             crate::ai_visuals::training_fit(ui, vram_gb);
-            para(ui, "On a 4 GB card only the smallest models can be trained this way. The GPU Trainer's one-click job uses a 0.5-billion-parameter model for that reason.");
+            para(ui, "On a 4 GB card only the smallest models can be trained this way. Small models of about 0.5 billion parameters are the usual choice for that reason.");
             more(ui, &mut open[5], |ui| {
                 term(ui, "Pretraining versus fine-tuning", "Pretraining is how a model learns language at all: trillions of tokens, thousands of GPUs, months. Nobody does that on a laptop. Fine-tuning starts from a finished model and nudges it with your examples so it picks up a style, a format or a narrow skill. That is what a single GPU can do.");
                 term(ui, "LoRA and QLoRA", "Full fine-tuning changes every weight and needs the memory to hold all of them plus training state. LoRA freezes the original weights and trains two small matrices per layer that are added on top: a tiny adapter file. QLoRA does the same with the frozen base model stored in 4-bit, which is why it is the usual way to fine-tune on a laptop-class GPU.");
                 term(ui, "Dataset format", "Fine-tuning needs examples of the behaviour you want, most often one JSON object per line (JSONL), for example an instruction and the answer you want, or a list of chat messages. A few hundred clean, consistent examples beat thousands of messy ones.");
                 ui.add(egui::Label::new(RichText::new("{\"messages\": [{\"role\": \"user\", \"content\": \"Summarise this ticket: …\"}, {\"role\": \"assistant\", \"content\": \"Printer offline since …\"}]}").monospace().size(12.0).color(MUTED)).wrap());
                 term(ui, "Epochs and loss", "One epoch is one pass over the whole dataset. Loss is a number for how wrong the model's guesses are on the training examples; it should fall. If it stops falling, more epochs are wasted; if it keeps falling on training data while the answers you test get worse or oddly repetitive, the model is memorising (overfitting), so stop earlier or use more varied data.");
-                term(ui, "Checkpoints and resume", "A training program writes its progress to disk every so often (a checkpoint). If it is interrupted, it can start again from the last one instead of from zero. This matters for the GPU Trainer, which stops your program the moment you come back to the PC.");
-                term(ui, "VRAM limits", "Training needs far more memory than answering: the weights, the adapter, the optimiser's state, and the activations kept for each example. When it runs out, you get an out-of-memory error. The levers are, in order: a smaller base model, QLoRA instead of LoRA, a smaller batch size (with gradient accumulation to make up for it), and shorter examples. Watch the VRAM bar on the GPU Trainer page.");
-                ui.add_space(4.0);
-                ui.label(semi("The GPU Idle Trainer, as this app does it"));
-                flow_row(
-                    ui,
-                    &[
-                        ("Wait", "no keyboard/mouse for the idle time, on AC power, GPU cool, inside your hours", ACCENT),
-                        ("Start", "your program, as you, below normal priority, after your confirmation", GREEN),
-                        ("Train", "your script saves checkpoints as it goes", AMBER),
-                        ("You return", "the program is stopped (or paused), the GPU is yours again", theme::RED),
-                        ("Resume", "next idle period it continues from the last checkpoint", TEAL),
-                    ],
-                    104.0,
-                );
-                small(ui, "The Trainer app is a supervisor. The training itself is done by a Python job: the bundled small QLoRA job (set up in one click on the GPU Trainer page), or your own script, for example a QLoRA script or LLaMA-Factory started through WSL2. Whichever it is, it must save checkpoints and be able to resume.");
+                term(ui, "Checkpoints and resume", "A training program writes its progress to disk every so often (a checkpoint). If it is interrupted, it can start again from the last one instead of from zero.");
+                term(ui, "VRAM limits", "Training needs far more memory than answering: the weights, the adapter, the optimiser's state, and the activations kept for each example. When it runs out, you get an out-of-memory error. The levers are, in order: a smaller base model, QLoRA instead of LoRA, a smaller batch size (with gradient accumulation to make up for it), and shorter examples.");
                 ui.add_space(4.0);
                 ui.label(semi("From a trained adapter back into Ollama"));
                 flow_row(
@@ -499,7 +485,7 @@ impl App {
     }
 }
 
-/// A button for the Chat, Know my PC and GPU Trainer headers.
+/// A button for the Chat and Know my PC headers.
 pub fn how_button(ui: &mut Ui, label: &str) -> bool {
     ui.add(
         egui::Button::new(RichText::new(format!("{}  {label}", icon::GRADUATION_CAP)).color(TEXT).size(13.0))

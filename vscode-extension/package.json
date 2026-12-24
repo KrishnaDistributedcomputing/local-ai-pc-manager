@@ -2,7 +2,7 @@
   "name": "procwell",
   "displayName": "Procwell",
   "description": "See what is using your Windows PC (processes, CPU, memory, battery, health) in VS Code, and let Copilot and other AI tools ask Procwell about it through MCP.",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "publisher": "krishna-venkataraman",
   "license": "MIT",
   "icon": "media/icon.png",

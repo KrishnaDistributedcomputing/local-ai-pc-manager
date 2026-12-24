@@ -100,7 +100,7 @@ impl App {
     pub(crate) fn agent_settings_ui(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         ui.spacing_mut().item_spacing.y = 14.0;
         self.agents.ensure_detected(ctx, false);
-        self.trainer.gpu.want(Duration::from_secs(10));
+        self.gpu.want(Duration::from_secs(10));
         let mut refresh = false;
         let recent_save = self.agents.saved_at.is_some_and(|t| t.elapsed() < Duration::from_secs(4));
         page_header(ui, icon::PLUGS_CONNECTED, "AI providers", "Which model Chat and agents use. Changes save by themselves.", |ui| {
@@ -167,8 +167,8 @@ impl App {
                 ui.add(egui::Label::new(RichText::new(m).color(GREEN)).wrap());
             });
         }
-        let info = self.trainer.gpu.snapshot();
-        let gpu = crate::trainer_page::gpu_facts(&info);
+        let info = self.gpu.snapshot();
+        let gpu = crate::gpu::gpu_facts(&info);
         let vram = gpu.as_ref().map(|g| g.total_mb);
         let ram = ram_total();
         // sizes of installed models (for the picker)

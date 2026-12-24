@@ -36,9 +36,21 @@ mod heal;
 mod heal_ops;
 mod heal_page;
 
+mod autoruns;
+#[cfg(not(windows))]
+mod autoruns_demo;
+#[cfg(windows)]
+mod autoruns_win;
 mod guide;
 mod icons;
+mod idle;
 mod insight;
+mod inspect;
+#[cfg(not(windows))]
+mod inspect_demo;
+mod inspect_page;
+#[cfg(windows)]
+mod inspect_win;
 mod know_ingest;
 mod know_page;
 mod knowledge;
@@ -52,6 +64,11 @@ mod manage_pages;
 #[cfg(windows)]
 mod manage_win;
 mod mcp;
+mod netconn;
+#[cfg(not(windows))]
+mod netconn_demo;
+#[cfg(windows)]
+mod netconn_win;
 mod office;
 mod office_page;
 mod pace;
@@ -77,10 +94,6 @@ mod snapshot;
 mod snapshot_cli;
 mod startup;
 mod theme;
-mod trainer;
-mod trainer_page;
-mod trainer_setup;
-mod trainer_sys;
 mod usage;
 mod usage_ui;
 mod watchdog;
@@ -128,8 +141,9 @@ pub enum Tab {
     AgentChat,
     AgentSettings,
     Knowledge,
-    Trainer,
     Heal,
+    Network,
+    Autoruns,
     LocalAi,
     Guide,
     Feedback,
@@ -171,6 +185,7 @@ pub struct App {
     proc_ops: Ops,
     /// A snapshot was exported from the Processes page this session (shows the Open folder button).
     snapshot_exported: bool,
+    insp: inspect_page::InspectUi,
     status: String,
     /// Right-hand "How it works" panel for the current page.
     explain_open: bool,
@@ -184,7 +199,7 @@ pub struct App {
     logo: TextureHandle,
     mgmt: manage_pages::Mgmt,
     agents: agents_page::AgentsState,
-    trainer: trainer_page::TrainerUi,
+    gpu: std::sync::Arc<gpu::Gpu>,
     know: know_page::KnowUi,
     dupes: dupes_page::DupesUi,
     heal: heal_page::HealUi,
@@ -236,6 +251,7 @@ impl App {
             confirm_kill: None,
             proc_ops: Ops::new(),
             snapshot_exported: false,
+            insp: inspect_page::InspectUi::default(),
             status: String::new(),
             explain_open: false,
             show_tip: timed!("first-launch tip", crate::guide::should_show_tip()),
@@ -247,7 +263,7 @@ impl App {
             logo,
             mgmt: timed!("management pages", manage_pages::Mgmt::new()),
             agents: timed!("agents", agents_page::AgentsState::new(ctx)),
-            trainer: timed!("trainer", trainer_page::TrainerUi::new(ctx)),
+            gpu: timed!("gpu", gpu::Gpu::spawn(ctx.clone())),
             know: timed!("know my pc", know_page::KnowUi::new(ctx)),
             dupes: dupes_page::DupesUi::new(),
             heal: timed!("self-healing", heal_page::HealUi::new()),
@@ -287,12 +303,12 @@ impl App {
         if llm::demo_mode() {
             return;
         }
-        self.trainer.gpu.want_slow(Duration::from_secs(30));
+        self.gpu.want_slow(Duration::from_secs(30));
         ctx.request_repaint_after(usage::SAMPLE_EVERY);
         if !self.usage.due() || self.sampler.rows.is_empty() || self.sampler.mem_total == 0 {
             return;
         }
-        let gpu = self.trainer.gpu.snapshot();
+        let gpu = self.gpu.snapshot();
         let battery = self.battery.snapshot();
         let fresh = gpu.status == gpu::GpuStatus::Ok && gpu.updated.is_some_and(|t| t.elapsed() < Duration::from_secs(25));
         let g = gpu.samples.first().filter(|_| fresh);
@@ -412,6 +428,7 @@ impl App {
                             (Tab::Processes, icon::LIST_BULLETS, "Processes", None),
                             (Tab::System, icon::CHART_LINE_UP, "System Monitor", (alerts > 0).then(|| (alerts.to_string(), AMBER))),
                             (Tab::Battery, battery_page::icon_for(battery_pct, battery_charging), "Battery", battery_badge),
+                            (Tab::Network, icon::NETWORK, "Network", None),
                         ],
                     ),
                     (
@@ -429,6 +446,7 @@ impl App {
                                 "Scheduled Tasks",
                                 (flagged_tasks > 0).then(|| (flagged_tasks.to_string(), AMBER)),
                             ),
+                            (Tab::Autoruns, icon::PLAY_CIRCLE, "Startup entries", None),
                         ],
                     ),
                     (
@@ -443,7 +461,6 @@ impl App {
                             (Tab::Agents, icon::ROBOT, "Agents", agents_badge),
                             (Tab::Heal, icon::HEARTBEAT, "Self-healing", heal_badge),
                             (Tab::AgentSettings, icon::PLUGS_CONNECTED, "AI providers", None),
-                            (Tab::Trainer, icon::CIRCUITRY, "GPU Trainer", None),
                             (Tab::LocalAi, icon::GRADUATION_CAP, "How local AI works", None),
                         ],
                     ),
@@ -540,10 +557,9 @@ impl eframe::App for App {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &root.ctx().clone();
         let view = pace::View {
-            live_page: matches!(self.tab, Tab::Dashboard | Tab::Processes | Tab::System | Tab::Trainer | Tab::Battery),
+            live_page: matches!(self.tab, Tab::Dashboard | Tab::Processes | Tab::System | Tab::Battery),
             minimized: ctx.input(|i| i.viewport().minimized.unwrap_or(false)),
             focused: ctx.input(|i| i.viewport().focused.unwrap_or(true)),
-            trainer_page: self.tab == Tab::Trainer,
             processes_page: self.tab == Tab::Processes,
         };
         if pace::publish(view) {
@@ -592,7 +608,10 @@ impl eframe::App for App {
         egui::CentralPanel::default().frame(Frame::new().fill(theme::BG).inner_margin(Margin::symmetric(28, 24))).show(root, |ui| {
             // Pages built around a big table scroll inside the table and fill the page.
             match self.tab {
-                Tab::Processes => return self.processes_ui(ui),
+                Tab::Processes => {
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("processes_page").show(ui, |ui| self.processes_ui(ui));
+                    return;
+                }
                 Tab::Software => return self.software_ui(ui, ctx),
                 Tab::Patches => return self.patches_ui(ui, ctx),
                 Tab::Services => return self.services_ui(ui, ctx),
@@ -606,6 +625,8 @@ impl eframe::App for App {
                     Tab::Browsers => self.browsers_ui(ui),
                     Tab::System => self.system_ui(ui),
                     Tab::Battery => self.battery_ui(ui),
+                    Tab::Network => self.network_ui(ui),
+                    Tab::Autoruns => self.autoruns_ui(ui),
                     Tab::Security => self.security_ui(ui, ctx),
                     Tab::Inventory => self.inventory_ui(ui, ctx),
                     Tab::Reports => self.reports_ui(ui, ctx),
@@ -614,7 +635,6 @@ impl eframe::App for App {
                     Tab::AgentSettings => self.agent_settings_ui(ui, ctx),
                     Tab::Knowledge => self.know_ui(ui, ctx),
                     Tab::Duplicates => self.dupes_ui(ui, ctx),
-                    Tab::Trainer => self.trainer_ui(ui, ctx),
                     Tab::Heal => self.heal_ui(ui, ctx),
                     Tab::LocalAi => self.local_ai_ui(ui),
                     Tab::Guide => self.guide_ui(ui),
@@ -624,6 +644,7 @@ impl eframe::App for App {
             }
         });
         self.confirm_dialog(ctx);
+        self.pending_dialog(ctx);
         self.mgmt_confirm_dialog(ctx);
         self.agents_confirm_dialog(ctx);
         self.first_launch_tip(ctx);

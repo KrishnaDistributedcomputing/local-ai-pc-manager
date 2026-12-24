@@ -14,9 +14,6 @@ use std::fmt;
 /// Credential Manager target names (shown in Control Panel › Credential Manager).
 pub const OPENAI_KEY: &str = "WindowsToolbox/llm/openai-compatible";
 pub const COPILOT_TOKEN: &str = "WindowsToolbox/llm/github-copilot-token";
-/// Fingerprint of the GPU trainer command the owner confirmed (not a secret; kept here so that
-/// editing a file in AppData cannot confirm anything).
-pub const TRAINER_CONFIRM: &str = "WindowsToolbox/trainer/confirmed-command";
 
 /// Longest secret accepted (Credential Manager allows 2560 bytes for a generic credential).
 pub const MAX_SECRET: usize = 2048;

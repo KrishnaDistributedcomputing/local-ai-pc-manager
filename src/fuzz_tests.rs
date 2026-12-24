@@ -344,7 +344,7 @@ proptest! {
         check_plan(&s)?;
     }
 
-    // ---- GPU Trainer (v0.8.2) --------------------------------------------------------------
+    // ---- nvidia-smi output --------------------------------------------------------------
 
     #[test]
     fn fuzz_nvidia_smi_output(s in "\\PC{0,300}") {
@@ -365,69 +365,6 @@ proptest! {
         prop_assert!(r.is_ok());
     }
 
-    #[test]
-    fn fuzz_training_output_lines(chunks in proptest::collection::vec(proptest::collection::vec(any::<u8>(), 0..300), 0..8)) {
-        let mut a = crate::trainer::LineAsm::default();
-        let mut n = 0usize;
-        for c in &chunks {
-            a.feed(c, &mut |s, _| {
-                n += 1;
-                assert!(!s.chars().any(char::is_control));
-                assert!(s.chars().count() <= crate::trainer::MAX_LOG_LINE + 1);
-            });
-        }
-        a.finish(&mut |s, _| {
-            n += 1;
-            assert!(!s.chars().any(char::is_control));
-        });
-        prop_assert!(n <= chunks.iter().map(Vec::len).sum::<usize>() + 1);
-    }
-
-    #[test]
-    fn fuzz_trainer_config_validation(
-        prog in prop_oneof![Just("wsl.exe".to_owned()), Just(r"C:\\Python312\\python.exe".to_owned()), Just(r"C:\\Windows\\System32\\cmd.exe".to_owned()), "\\PC{0,60}".prop_map(String::from)],
-        args in proptest::collection::vec("\\PC{0,40}".prop_map(String::from), 0..6),
-        dir in prop_oneof![Just(String::new()), Just(r"D:\\train".to_owned()), "\\PC{0,40}".prop_map(String::from)],
-        idle in 0u32..500, temp in 0u32..120, a in 0u16..2000, b in 0u16..2000,
-    ) {
-        let c = crate::trainer::TrainerConfig { program: prog, args, work_dir: dir, idle_minutes: idle, max_temp_c: temp, window_enabled: true, window_start_min: a, window_end_min: b, ..Default::default() };
-        if c.validate().is_ok() {
-            // Whatever passes is something the starter can rely on.
-            let p = c.resolved_program().to_ascii_lowercase();
-            prop_assert!(p.ends_with(".exe"));
-            prop_assert!(!p.ends_with("cmd.exe") && !p.ends_with("powershell.exe"));
-            prop_assert!(c.args.iter().all(|x| !x.contains('\n') && !x.contains('\0')));
-            prop_assert!((1..=240).contains(&c.idle_minutes) && (50..=95).contains(&c.max_temp_c));
-            prop_assert!(a < 1440 && b < 1440 && a != b);
-        }
-        let _ = c.fingerprint();
-        let _ = c.command_preview();
-    }
-
-    #[test]
-    fn fuzz_trainer_decisions(
-        idle in 0u64..100_000, ac in prop_oneof![Just(None), Just(Some(true)), Just(Some(false))],
-        temp in prop_oneof![Just(None), (0.0f32..120.0).prop_map(Some)], present in any::<bool>(), minute in 0u16..1440, admin in any::<bool>(),
-        run in prop_oneof![Just(crate::trainer::RunState::None), Just(crate::trainer::RunState::Running), Just(crate::trainer::RunState::Paused)],
-        manual in any::<bool>(), hold in any::<bool>(), enabled in any::<bool>(), pause in any::<bool>(),
-    ) {
-        use crate::trainer::{decide, Conditions, Decision, Mode, OnActivity, RunState, TrainerConfig};
-        let cfg = TrainerConfig { enabled, on_activity: if pause { OnActivity::Pause } else { OnActivity::Stop }, ..Default::default() };
-        let c = Conditions { idle_secs: idle, on_ac: ac, gpu_temp: temp, gpu_present: present, minute_of_day: minute, elevated: admin, ..Conditions::default() };
-        let d = decide(&cfg, &c, run, if manual { Mode::Manual } else { Mode::Auto }, hold);
-        // Never start while elevated or too hot; never "resume/pause/continue" nothing.
-        if admin || temp.is_some_and(|t| t > cfg.max_temp_c as f32 - crate::trainer::COOL_MARGIN) {
-            prop_assert!(!matches!(d, Decision::Start));
-        }
-        if run == RunState::None {
-            prop_assert!(matches!(d, Decision::Start | Decision::Wait(_)));
-        } else {
-            prop_assert!(!matches!(d, Decision::Start | Decision::Wait(_)));
-        }
-        if admin && run != RunState::None {
-            prop_assert!(matches!(d, Decision::Stop(_)));
-        }
-    }
 
     // ---- URLs ------------------------------------------------------------------------------
 

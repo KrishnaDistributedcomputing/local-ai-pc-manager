@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.0
+
+- Works with Procwell 0.12.0. The MCP server it registers has the new read tools `process_modules`, `find_dll`, `process_signatures`, `network_endpoints` and `startup_entries`, and snapshots use schema version 2. With actions allowed, `suspend_process`, `resume_process` and `end_process_tree` are also available, each with confirmation.
+
 ## 0.11.0
 
 - **Renamed to Procwell** (formerly Process Manager). The extension ID is now `krishna-venkataraman.procwell`; commands are *Procwell: …* and settings are under `procwell.`. If you had changed `processManager.executablePath` or `processManager.allowActions`, set the new `procwell.` settings again.

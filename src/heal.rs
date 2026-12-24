@@ -190,18 +190,13 @@ pub fn allowed(check: Check, fix: &Fix) -> bool {
 }
 
 /// The small settings files that are checked, and backed up. (File name, folder).
-pub const SETTINGS_FILES: [(&str, Folder); 4] = [
-    ("know.json", Folder::Config),
-    ("providers.json", Folder::Agents),
-    ("config.json", Folder::Trainer),
-    ("self-healing.json", Folder::Config),
-];
+pub const SETTINGS_FILES: [(&str, Folder); 3] =
+    [("know.json", Folder::Config), ("providers.json", Folder::Agents), ("self-healing.json", Folder::Config)];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Folder {
     Config,
     Agents,
-    Trainer,
 }
 
 pub fn settings_path(name: &str) -> Option<PathBuf> {
@@ -210,7 +205,6 @@ pub fn settings_path(name: &str) -> Option<PathBuf> {
     Some(match f {
         Folder::Config => base.join(name),
         Folder::Agents => base.join("agents").join(name),
-        Folder::Trainer => base.join("trainer").join(name),
     })
 }
 
@@ -493,7 +487,10 @@ impl HogTracker {
     }
 }
 
-pub fn eval_gpu(temp: Option<f32>, limit_c: u32, trainer_running: bool) -> Option<Finding> {
+/// GPU temperature (degrees C) above which self-healing reports a hot GPU.
+pub const GPU_TEMP_LIMIT_C: u32 = 83;
+
+pub fn eval_gpu(temp: Option<f32>, limit_c: u32) -> Option<Finding> {
     let t = temp?;
     if t <= limit_c as f32 {
         return None;
@@ -504,12 +501,7 @@ pub fn eval_gpu(temp: Option<f32>, limit_c: u32, trainer_running: bool) -> Optio
         sev: Sev::Bad,
         short: format!("GPU at {t:.0} °C"),
         detail: format!(
-            "The GPU is at {t:.0} °C, above the {limit_c} °C limit. {}",
-            if trainer_running {
-                "The GPU Trainer stops its own run above this limit; check the fans and airflow."
-            } else {
-                "The GPU Trainer is not running, so something else is heating it. Check the Processes page and the fans."
-            }
+            "The GPU is at {t:.0} °C, above the {limit_c} °C limit. Check the Processes page for what is using the PC, and check the fans and airflow.",
         ),
         fix: None,
     })
@@ -663,7 +655,7 @@ pub fn eval_crash(prev: Option<&CrashObs>, safe_mode: bool, acknowledged: i64) -
             key: "safe_mode".to_owned(),
             sev: Sev::Warn,
             short: "Running in safe mode".to_owned(),
-            detail: "Procwell crashed twice within 5 minutes, so it restarted with the basic renderer and with the GPU Trainer, Know my PC re-scans, scheduled agents and automatic fixes switched off. Close it and open it again normally when you are ready.".to_owned(),
+            detail: "Procwell crashed twice within 5 minutes, so it restarted with the basic renderer and with Know my PC re-scans, scheduled agents and automatic fixes switched off. Close it and open it again normally when you are ready.".to_owned(),
             fix: None,
         });
     }
@@ -891,7 +883,6 @@ pub struct Observation {
     pub procs: Option<Vec<ProcRow>>,
     pub gpu_temp: Option<f32>,
     pub gpu_limit: u32,
-    pub trainer_running: bool,
     /// None: no battery in this PC, or the check is off.
     pub battery: Option<crate::battery::Obs>,
     pub files: Option<Vec<FileObs>>,
@@ -1109,7 +1100,7 @@ impl Engine {
         if !on(Check::GpuTemp) {
             self.status.insert(Check::GpuTemp, CheckStatus::Off);
         } else if let Some(t) = obs.gpu_temp {
-            let f = eval_gpu(Some(t), obs.gpu_limit, obs.trainer_running);
+            let f = eval_gpu(Some(t), obs.gpu_limit);
             let txt = format!("{t:.0} °C (limit {} °C)", obs.gpu_limit);
             self.status.insert(Check::GpuTemp, if f.is_some() { CheckStatus::Problem(txt) } else { CheckStatus::Ok(txt) });
             evaluated.insert(Check::GpuTemp);

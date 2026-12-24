@@ -298,3 +298,142 @@ impl Token {
         self.expires = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now);
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// v0.12.0: suspend, resume, end a process tree
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ProcAction {
+    Suspend,
+    Resume,
+    EndTree,
+}
+
+impl ProcAction {
+    fn id(self) -> &'static str {
+        match self {
+            ProcAction::Suspend => "suspend_process",
+            ProcAction::Resume => "resume_process",
+            ProcAction::EndTree => "end_process_tree",
+        }
+    }
+}
+
+/// Shared target check: the PID is running, the name matches, and the program is not one MCP
+/// never touches. Returns (row name, child processes as (pid, name, created) for a tree).
+/// (pid, program name, lower-case name, child processes as (pid, name)).
+type Target = (u32, String, String, Vec<(u32, String)>);
+
+fn target(srv: &Server, args: &Value, act: ProcAction) -> Result<Target, String> {
+    let pid = args.get("pid").and_then(Value::as_u64).and_then(|p| u32::try_from(p).ok()).ok_or("pid is required (a whole number)")?;
+    let name = args
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .ok_or("name is required: the program name exactly as list_top_processes shows it")?;
+    let stats = srv.host.stats();
+    let Some(row) = stats.rows.iter().find(|r| r.pid == pid) else {
+        return Err(format!("no program with PID {pid} is running (it may have ended, or the PID was reused)"));
+    };
+    if !row.name.eq_ignore_ascii_case(name) {
+        return Err(format!("PID {pid} is {}, not {name}; nothing was changed", row.name));
+    }
+    let meta = srv.host.proc_meta();
+    let exe = meta.iter().find(|m| m.pid == pid).and_then(|m| m.exe.clone());
+    if let Some(why) = refusal(pid, &row.name, exe.as_deref(), srv.host.windows_dir().as_deref()) {
+        log(srv, act.id(), &format!("{} ({pid})", row.name), &format!("refused: {why}"));
+        return Err(format!("{why}; nothing was changed"));
+    }
+    let mut members = Vec::new();
+    if act == ProcAction::EndTree {
+        let parents: std::collections::HashMap<u32, u32> = meta.iter().filter_map(|m| m.parent.map(|p| (m.pid, p))).collect();
+        let started: std::collections::HashMap<u32, u64> = meta.iter().map(|m| (m.pid, m.start_unix)).collect();
+        let pids: Vec<u32> = stats.rows.iter().map(|r| r.pid).collect();
+        for d in crate::inspect::descendants(pid, &pids, &parents, &started) {
+            if let Some(r) = stats.rows.iter().find(|r| r.pid == d) {
+                members.push((d, r.name.clone()));
+            }
+        }
+    }
+    Ok((pid, row.name.clone(), name.to_ascii_lowercase(), members))
+}
+
+pub fn process_action(srv: &mut Server, io: &mut dyn Io, args: &Value, act: ProcAction) -> Result<Value, String> {
+    let (pid, pname, lower, members) = target(srv, args, act)?;
+    let token = args.get("confirm_token").and_then(Value::as_str);
+    let created = srv.host.creation_time(pid);
+    let summary = match act {
+        ProcAction::Suspend => format!("Suspend {pname} (PID {pid}): it stops running until it is resumed."),
+        ProcAction::Resume => format!("Resume {pname} (PID {pid})."),
+        ProcAction::EndTree => format!(
+            "End {pname} (PID {pid}) and its {} child process(es): {}. Anything unsaved in them is lost.",
+            members.len(),
+            members.iter().map(|(p, n)| format!("{n} ({p})")).collect::<Vec<_>>().join(", ")
+        ),
+    };
+    let key = format!("{}:{pid}:{lower}", act.id());
+    let preview = json!({
+        "action": act.id(),
+        "will_do": summary,
+        "program": { "pid": pid, "name": pname },
+        "children": members.iter().map(|(p, n)| json!({ "pid": p, "name": n })).collect::<Vec<_>>(),
+    });
+    let started = match gate(srv, io, &key, &format!("Procwell: {summary}"), preview, token, created)? {
+        Gate::Reply(v) => {
+            let outcome = v["status"].as_str().unwrap_or("?").to_owned();
+            log(srv, act.id(), &format!("{pname} ({pid})"), &outcome);
+            return Ok(v);
+        }
+        Gate::Go(c) => c,
+    };
+    let result = match act {
+        ProcAction::Suspend => srv.host.suspend(pid, &pname, started).map(|()| format!("Suspended {pname} (PID {pid}).")),
+        ProcAction::Resume => srv.host.resume(pid, &pname, started).map(|()| format!("Resumed {pname} (PID {pid}).")),
+        ProcAction::EndTree => {
+            // Children first (deepest last in the list, so reversed), then the root.
+            let mut ended = 0;
+            let mut failed = Vec::new();
+            let mut skipped = Vec::new();
+            for (cp, cn) in members.iter().rev() {
+                if procs::protection(*cp, cn) == Protection::Critical {
+                    skipped.push(format!("{cn} ({cp})"));
+                    continue;
+                }
+                let c = srv.host.creation_time(*cp);
+                match srv.host.terminate(*cp, cn, c) {
+                    Ok(()) => ended += 1,
+                    Err(e) => failed.push(format!("{cn} ({cp}): {e}")),
+                }
+            }
+            srv.host.terminate(pid, &pname, started).map(|()| {
+                let mut m = format!("Ended {pname} (PID {pid}) and {ended} child process(es).");
+                if !skipped.is_empty() {
+                    m.push_str(&format!(" Protected processes were skipped: {}.", skipped.join(", ")));
+                }
+                if !failed.is_empty() {
+                    m.push_str(&format!(" {} could not be ended: {}", failed.len(), failed.join("; ")));
+                }
+                m
+            })
+        }
+    };
+    match result {
+        Ok(message) => {
+            log(srv, act.id(), &format!("{pname} ({pid})"), "done");
+            Ok(json!({ "status": "done", "message": message }))
+        }
+        Err(e) => {
+            log(srv, act.id(), &format!("{pname} ({pid})"), &format!("failed: {e}"));
+            Err(format!(
+                "could not {} {pname} (PID {pid}): {e}",
+                match act {
+                    ProcAction::Suspend => "suspend",
+                    ProcAction::Resume => "resume",
+                    ProcAction::EndTree => "end",
+                }
+            ))
+        }
+    }
+}

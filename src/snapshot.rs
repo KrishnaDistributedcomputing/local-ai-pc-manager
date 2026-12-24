@@ -3,9 +3,11 @@
 //! redacts with the same [Redactor] the MCP server uses, and renders text. The command line
 //! lives in `snapshot_cli`.
 //!
+//! Schema version 2 (v0.12.0) adds the digital signature of each process, the TCP/UDP endpoints
+//! with their owning process, and the startup entries, each with its signature.
+//!
 //! Not collected, on purpose: command lines (they often hold passwords and tokens), environment
-//! variables, open files and network connections. Not checked: whether a program is signed
-//! (a per-process signature check is slow and would make a snapshot take minutes).
+//! variables and open files. Startup entries list the program path without its arguments.
 
 #![forbid(unsafe_code)]
 use std::collections::{HashMap, HashSet};
@@ -19,7 +21,7 @@ use crate::mcp::host::Host;
 use crate::procs::fmt_uptime;
 
 /// Bumped only when a field is removed or changes meaning (adding fields does not bump it).
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 /// How many entries the top lists hold unless the caller asks for another number.
 pub const DEFAULT_TOP_N: usize = 10;
 pub const MAX_TOP_N: usize = 50;
@@ -40,7 +42,59 @@ pub struct Snapshot {
     pub flag_rules: FlagRules,
     pub summary: Summary,
     pub processes: Vec<Proc>,
+    /// TCP and UDP endpoints (schema version 2).
+    pub network_endpoints: Vec<NetEndpoint>,
+    /// Set when the endpoint tables could not be read.
+    pub network_note: Option<String>,
+    /// What starts automatically (schema version 2).
+    pub startup_entries: Vec<StartupEntry>,
     pub notes: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Signature {
+    /// signed, signed_catalog, unsigned, invalid or unavailable.
+    pub status: String,
+    /// The signer's name, when the file carries an embedded signature.
+    pub signer: Option<String>,
+}
+
+impl From<&crate::inspect::SigInfo> for Signature {
+    fn from(s: &crate::inspect::SigInfo) -> Self {
+        use crate::inspect::Sig;
+        let status = match s.status {
+            Sig::NotChecked => "not_checked",
+            Sig::Signed => "signed",
+            Sig::SignedCatalog => "signed_catalog",
+            Sig::Unsigned => "unsigned",
+            Sig::Invalid => "invalid",
+            Sig::Unavailable => "unavailable",
+        };
+        Signature { status: status.to_owned(), signer: s.signer.clone() }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct NetEndpoint {
+    pub protocol: String,
+    pub local_address: String,
+    pub local_port: u16,
+    pub remote_address: Option<String>,
+    pub remote_port: Option<u16>,
+    pub state: String,
+    pub pid: u32,
+    pub process: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct StartupEntry {
+    pub kind: String,
+    pub location: String,
+    pub name: String,
+    /// Program path without arguments; empty when it could not be worked out.
+    pub program: String,
+    pub enabled: bool,
+    pub signature: Signature,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -100,6 +154,8 @@ pub struct Proc {
     pub start_time: Option<String>,
     pub status: String,
     pub flags: Vec<String>,
+    /// Digital signature of the program file (schema version 2).
+    pub signature: Signature,
 }
 
 fn r1(x: f64) -> f64 {
@@ -148,6 +204,9 @@ pub fn build(h: &dyn Host, red: &Redactor, top_n: usize) -> Snapshot {
     let s = h.stats();
     let meta: HashMap<u32, crate::mcp::host::ProcMeta> = h.proc_meta().into_iter().map(|m| (m.pid, m)).collect();
     let clean = |x: &str| red.apply(x);
+    let exe_paths: Vec<String> = meta.values().filter_map(|m| m.exe.clone()).collect();
+    let sigs = h.signatures(&exe_paths);
+    let no_sig = crate::inspect::SigInfo { status: crate::inspect::Sig::Unavailable, signer: None };
 
     let mut processes: Vec<Proc> = s
         .rows
@@ -166,6 +225,7 @@ pub fn build(h: &dyn Host, red: &Redactor, top_n: usize) -> Snapshot {
                 start_time: m.filter(|m| m.start_unix > 0).map(|m| iso_utc(m.start_unix as i64)),
                 status: m.map_or_else(|| "unknown".to_owned(), |m| clean(&m.status)),
                 flags: flags_for(r.pid, cpu, r.mem_bytes, s.mem_total, exe),
+                signature: Signature::from(exe.and_then(|e| sigs.get(e)).unwrap_or(&no_sig)),
             }
         })
         .collect();
@@ -177,6 +237,40 @@ pub fn build(h: &dyn Host, red: &Redactor, top_n: usize) -> Snapshot {
     let mut by_mem: Vec<&Proc> = processes.iter().collect();
     by_mem.sort_by(|a, b| b.memory_mb.total_cmp(&a.memory_mb).then(a.pid.cmp(&b.pid)));
     let top_memory = by_mem.iter().take(top_n).map(|p| TopMemory { pid: p.pid, name: p.name.clone(), memory_mb: p.memory_mb }).collect();
+
+    let (network_endpoints, network_note) = match h.endpoints() {
+        Ok(list) => (
+            list.iter()
+                .map(|e| {
+                    let remote = !e.remote().is_empty();
+                    NetEndpoint {
+                        protocol: e.proto.label().to_owned(),
+                        local_address: clean(&e.local_addr),
+                        local_port: e.local_port,
+                        remote_address: remote.then(|| clean(&e.remote_addr)),
+                        remote_port: if remote { e.remote_port } else { None },
+                        state: clean(&e.state),
+                        pid: e.pid,
+                        process: clean(&e.process),
+                    }
+                })
+                .collect(),
+            None,
+        ),
+        Err(e) => (Vec::new(), Some(clean(&e))),
+    };
+    let startup_entries: Vec<StartupEntry> = h
+        .autoruns()
+        .iter()
+        .map(|e| StartupEntry {
+            kind: e.kind.label().to_owned(),
+            location: clean(&e.location),
+            name: clean(&e.name),
+            program: clean(&e.program),
+            enabled: e.enabled,
+            signature: Signature { signer: e.signature.signer.as_deref().map(&clean), ..Signature::from(&e.signature) },
+        })
+        .collect();
 
     let used_pct = if s.mem_total == 0 { 0.0 } else { s.mem_used as f64 * 100.0 / s.mem_total as f64 };
     Snapshot {
@@ -208,9 +302,12 @@ pub fn build(h: &dyn Host, red: &Redactor, top_n: usize) -> Snapshot {
             top_memory,
         },
         processes,
+        network_endpoints,
+        network_note,
+        startup_entries,
         notes: vec![
-            "Command lines, environment variables, open files and network connections are not collected.".to_owned(),
-            "Whether a program is digitally signed is not checked, so there is no unsigned-binary flag.".to_owned(),
+            "Command lines, environment variables and open files are not collected; startup entries list program paths without arguments.".to_owned(),
+            "signature.status: signed (embedded signature, with signer), signed_catalog (signed through a Windows catalog), unsigned, invalid, or unavailable (file missing or not readable).".to_owned(),
             "cpu_percent is the share of the whole CPU (all cores) over about one second; a flag is a hint to look closer, not a verdict."
                 .to_owned(),
             "User name, PC name, profile folders, e-mail, IP and MAC addresses are replaced (for example <user>, <pc>).".to_owned(),
@@ -335,6 +432,70 @@ impl Snapshot {
                 cell(&p.status),
                 if p.flags.is_empty() { "-".to_owned() } else { p.flags.join(", ") },
                 p.exe_path.as_deref().map_or_else(|| "-".to_owned(), code)
+            );
+        }
+        let bad: Vec<&Proc> =
+            self.processes.iter().filter(|p| p.signature.status == "unsigned" || p.signature.status == "invalid").collect();
+        let _ = writeln!(o, "\n## Unsigned or invalid signatures\\n");
+        if bad.is_empty() {
+            let _ = writeln!(o, "None.");
+        } else {
+            let _ = writeln!(o, "| PID | Process | Signature | Path |\n|---:|---|---|---|");
+            for p in bad {
+                let _ = writeln!(
+                    o,
+                    "| {} | {} | {} | {} |",
+                    p.pid,
+                    code(&p.name),
+                    p.signature.status,
+                    p.exe_path.as_deref().map_or_else(|| "-".to_owned(), code)
+                );
+            }
+        }
+        let _ = writeln!(o, "\n## Network endpoints ({})\n", self.network_endpoints.len());
+        if let Some(n) = &self.network_note {
+            let _ = writeln!(o, "Could not be read: {}", cell(n));
+        } else {
+            let _ = writeln!(o, "| Protocol | Local | Remote | State | PID | Process |\n|---|---|---|---|---:|---|");
+            for e in &self.network_endpoints {
+                let local = if e.local_address.contains(':') {
+                    format!("[{}]:{}", e.local_address, e.local_port)
+                } else {
+                    format!("{}:{}", e.local_address, e.local_port)
+                };
+                let remote = match (&e.remote_address, e.remote_port) {
+                    (Some(a), Some(p)) if a.contains(':') => format!("[{a}]:{p}"),
+                    (Some(a), Some(p)) => format!("{a}:{p}"),
+                    _ => "-".to_owned(),
+                };
+                let _ = writeln!(
+                    o,
+                    "| {} | {} | {} | {} | {} | {} |",
+                    e.protocol,
+                    code(&local),
+                    code(&remote),
+                    cell(&e.state),
+                    e.pid,
+                    code(&e.process)
+                );
+            }
+        }
+        let _ = writeln!(o, "\n## Startup entries ({})\n", self.startup_entries.len());
+        let _ = writeln!(o, "| Kind | Location | Name | Program | Enabled | Signature |\n|---|---|---|---|---|---|");
+        for e in &self.startup_entries {
+            let sig = match &e.signature.signer {
+                Some(sg) => format!("{} ({})", e.signature.status, sg),
+                None => e.signature.status.clone(),
+            };
+            let _ = writeln!(
+                o,
+                "| {} | {} | {} | {} | {} | {} |",
+                e.kind,
+                cell(&e.location),
+                cell(&e.name),
+                code(&e.program),
+                if e.enabled { "yes" } else { "no" },
+                cell(&sig)
             );
         }
         let _ = writeln!(o, "\n## Notes\n");

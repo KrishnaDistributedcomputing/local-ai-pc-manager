@@ -3,6 +3,20 @@
 All notable changes, newest first. The project is called **Procwell** since v0.11.0 (formerly **Process Manager**, then **Local AI PC Manager** and, before that, **Windows Toolbox**). Entries below keep the names that were current at the time. Until v0.11.0 the program file was `windows-toolbox.exe`; the data folders are still named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
 GitHub releases page.
 
+## v0.12.0 — Process inspection, network endpoints and startup entries; GPU Trainer removed
+
+- **Processes.** A **Tree** view shows which program started which. Selecting a process shows its details: image path, start time, thread count, handle count, integrity level and loaded modules (DLLs). A **Signature** column in the list and tree views shows signed (with signer), signed by a Windows catalog, unsigned or invalid; unsigned and invalid are highlighted. **Find DLL** lists the processes that have a DLL or file loaded.
+- **Network** (Monitor): TCP and UDP endpoints (IPv4 and IPv6) with local and remote address and port, state and owning process, with protocol filters and a text filter.
+- **Startup entries** (Manage), read-only: Run and RunOnce (HKCU and HKLM), Startup folders, scheduled tasks at logon or boot, and auto-start services, each with its program path (no arguments) and signature.
+- **Suspend, Resume and End process tree** on the Processes page, each behind a confirmation dialog. Protected processes are refused, and access denied is reported as "access denied (needs admin)".
+- **MCP:** new read tools `process_modules`, `find_dll`, `process_signatures`, `network_endpoints` and `startup_entries`. With `--allow-actions`: `suspend_process`, `resume_process` and `end_process_tree`, each confirmed like `end_process`.
+- **Snapshots, schema version 2:** each process has its digital signature; the snapshot also lists network endpoints and startup entries. Still redacted, still no command lines.
+- **Removed: the GPU Trainer** (idle-time training supervisor), its one-click setup, the bundled training job, its settings, its Guide entry, screenshots and docs. The GPU usage and temperature readings stay. Old settings files still load; a leftover `trainer` folder is ignored.
+- **Fix:** IPv6 addresses were not redacted in MCP output and snapshots; they now become `<ip>` (loopback `::1` and `::` stay).
+- **Fix:** the process tree's cycle check was quadratic, so a very deep tree was slow; it is now linear.
+- Runs without administrator rights (`asInvoker`), for Microsoft Store packaging later.
+- **Docs:** `AGENTS.md` (points to the Grok Bot engineering rules) and `FEATURE_MAP.md`.
+
 ## v0.11.0 — Renamed to Procwell, and process snapshots
 
 - **New name: Procwell** (formerly Process Manager, Local AI PC Manager and Windows Toolbox). The new name is in the window title, the sidebar header, notifications, the program's file properties, the README and every document, the VS Code extension and the MCP server. The program file is now **`procwell.exe`**. Release files are named `procwell-<version>-win32-x64.exe`, `.vsix` and `.mcpb`.

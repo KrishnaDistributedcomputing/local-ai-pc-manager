@@ -382,7 +382,6 @@ impl App {
         }
         demo_banner(ui);
         self.provider_strip(ui, ctx);
-        self.trainer_mini_card(ui);
         for p in &self.agents.problems {
             notice(ui, AMBER, |ui| {
                 ui.label(RichText::new(format!("agents.json: {p}")).color(AMBER));

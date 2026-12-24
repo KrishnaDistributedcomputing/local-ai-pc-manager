@@ -1,18 +1,16 @@
 //! NVIDIA GPU monitor (v0.8.2). Reads utilization, temperature, memory, power and clocks by
 //! running the driver's own `nvidia-smi.exe` (no shell, absolute path from a folder only an
 //! administrator can write to, output size and time limited) every few seconds, and only while a
-//! page that shows it is open or the trainer needs the numbers.
+//! page that shows it is open.
 //!
 //! The parser is pure and fuzzed: whatever the tool prints, it returns samples or an error.
 
 #![forbid(unsafe_code)]
-use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Samples kept for the charts (one every 3 seconds, so about 6 minutes).
-pub const HISTORY: usize = 120;
 const POLL: Duration = Duration::from_secs(3);
 const RECHECK_MISSING: Duration = Duration::from_secs(60);
 /// How often the GPU is read just for the usage history (no GPU page open).
@@ -36,15 +34,6 @@ pub struct GpuSample {
     pub sm_mhz: Option<f32>,
     pub mem_mhz: Option<f32>,
     pub fan_pct: Option<f32>,
-}
-
-impl GpuSample {
-    pub fn mem_frac(&self) -> Option<f32> {
-        match (self.mem_used_mb, self.mem_total_mb) {
-            (Some(u), Some(t)) if t > 0.0 => Some((u / t).clamp(0.0, 1.0)),
-            _ => None,
-        }
-    }
 }
 
 /// One value of the CSV: laptops print `[N/A]` or `[Not Supported]` for what they cannot read.
@@ -103,56 +92,48 @@ pub enum GpuStatus {
     Error(String),
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct GpuPoint {
-    pub util: f32,
-    pub temp: f32,
-}
-
 #[derive(Clone, Debug)]
 pub struct GpuInfo {
     pub status: GpuStatus,
     pub samples: Vec<GpuSample>,
-    pub history: VecDeque<GpuPoint>,
     pub updated: Option<Instant>,
+}
+
+impl GpuSample {
+    /// Share of video memory in use, 0..1.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn mem_frac(&self) -> Option<f32> {
+        match (self.mem_used_mb, self.mem_total_mb) {
+            (Some(u), Some(t)) if t > 0.0 => Some((u / t).clamp(0.0, 1.0)),
+            _ => None,
+        }
+    }
 }
 
 impl GpuInfo {
     fn new() -> Self {
-        Self { status: GpuStatus::Starting, samples: Vec::new(), history: VecDeque::new(), updated: None }
+        Self { status: GpuStatus::Starting, samples: Vec::new(), updated: None }
     }
 
-    /// The hottest reading across GPUs, used by the trainer's safety limit.
+    /// The hottest reading across GPUs, used by the GPU heat check.
     pub fn max_temp(&self) -> Option<f32> {
         self.samples.iter().filter_map(|s| s.temp).fold(None, |a: Option<f32>, t| Some(a.map_or(t, |x| x.max(t))))
     }
 
-    pub fn present(&self) -> bool {
-        self.status == GpuStatus::Ok && !self.samples.is_empty()
-    }
-
     fn push(&mut self, samples: Vec<GpuSample>) {
-        if let Some(s) = samples.first() {
-            if self.history.len() >= HISTORY {
-                self.history.pop_front();
-            }
-            self.history.push_back(GpuPoint { util: s.util.unwrap_or(0.0), temp: s.temp.unwrap_or(0.0) });
-        }
         self.samples = samples;
         self.status = GpuStatus::Ok;
         self.updated = Some(Instant::now());
     }
 }
 
-/// Shared handle: the UI and the trainer read `info`; the sampler thread writes it.
+/// Shared handle: the UI reads `info`; the sampler thread writes it.
 pub struct Gpu {
     pub info: Mutex<GpuInfo>,
     epoch: Instant,
     want_until_ms: AtomicU64,
     /// The usage history wants a reading every 10 seconds, even when no GPU page is open.
     slow_until_ms: AtomicU64,
-    /// Preview build only: the trainer says whether the fake GPU is busy.
-    pub demo_load: AtomicBool,
 }
 
 impl Gpu {
@@ -162,7 +143,6 @@ impl Gpu {
             epoch: Instant::now(),
             want_until_ms: AtomicU64::new(0),
             slow_until_ms: AtomicU64::new(0),
-            demo_load: AtomicBool::new(false),
         });
         let g = Arc::clone(&gpu);
         let _ = std::thread::Builder::new().name("gpu".to_owned()).spawn(move || sampler(&g, &ctx));
@@ -216,7 +196,7 @@ fn sampler(g: &Gpu, ctx: &eframe::egui::Context) {
         }
         last = Instant::now();
         tick = tick.wrapping_add(1);
-        let result = if crate::llm::demo_mode() { Ok(demo_sample(tick, g.demo_load.load(Ordering::Relaxed))) } else { query() };
+        let result = if crate::llm::demo_mode() { Ok(demo_sample(tick)) } else { query() };
         if let Ok(mut info) = g.info.lock() {
             match result {
                 Ok(s) => {
@@ -265,7 +245,7 @@ fn find_smi() -> Option<String> {
 /// One reading on the calling thread (the MCP server and other worker-thread callers).
 pub fn read_blocking() -> Result<Vec<GpuSample>, String> {
     if crate::llm::demo_mode() {
-        return Ok(demo_sample(1, false));
+        return Ok(demo_sample(1));
     }
     query().map_err(|e| match e {
         QueryError::Missing(m) | QueryError::Failed(m) => m,
@@ -287,28 +267,24 @@ fn query() -> Result<Vec<GpuSample>, QueryError> {
     parse_smi(&out).map_err(QueryError::Failed)
 }
 
-/// Preview build: a believable laptop RTX GPU that gets busy when the fake trainer runs.
-fn demo_sample(tick: u32, busy: bool) -> Vec<GpuSample> {
+/// Preview build: a believable idle laptop RTX GPU.
+fn demo_sample(tick: u32) -> Vec<GpuSample> {
     let t = tick as f32;
     let wave = (t * 0.7).sin() * 0.5 + 0.5;
-    let (util, temp, mem, power) = if busy {
-        (86.0 + wave * 11.0, (62.0 + t.min(14.0) * 0.8 + wave * 2.0).min(78.0), 2350.0 + wave * 60.0, 44.0 + wave * 10.0)
-    } else {
-        (2.0 + wave * 5.0, 41.0 + wave * 1.5, 920.0, 11.0 + wave * 2.0)
-    };
+    let (util, temp, mem, power) = (2.0 + wave * 5.0, 41.0 + wave * 1.5, 920.0, 11.0 + wave * 2.0);
     vec![GpuSample {
         index: 0,
         name: "NVIDIA RTX A2000 Laptop GPU".to_owned(),
         driver: "566.36".to_owned(),
         util: Some(util),
-        mem_util: Some(if busy { 61.0 } else { 3.0 }),
+        mem_util: Some(3.0),
         temp: Some(temp),
         mem_used_mb: Some(mem),
         mem_total_mb: Some(4096.0),
         power_w: Some(power),
         power_limit_w: Some(60.0),
-        sm_mhz: Some(if busy { 2130.0 } else { 210.0 }),
-        mem_mhz: Some(if busy { 8001.0 } else { 405.0 }),
+        sm_mhz: Some(210.0),
+        mem_mhz: Some(405.0),
         fan_pct: None,
     }]
 }
@@ -360,13 +336,27 @@ mod tests {
     }
 
     #[test]
-    fn history_is_bounded() {
+    fn newest_reading_is_kept() {
         let mut i = GpuInfo::new();
-        for _ in 0..(HISTORY + 20) {
-            i.push(parse_smi(GOOD).unwrap());
-        }
-        assert_eq!(i.history.len(), HISTORY);
+        i.push(parse_smi(GOOD).unwrap());
         assert_eq!(i.max_temp(), Some(74.0));
-        assert!(i.present());
     }
+}
+
+/// The GPU's name and video memory, for the AI pages that suggest which models fit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GpuFacts {
+    pub name: String,
+    pub total_mb: u32,
+    pub free_mb: Option<u32>,
+}
+
+pub fn gpu_facts(info: &GpuInfo) -> Option<GpuFacts> {
+    let s = info.samples.first().filter(|_| info.status == GpuStatus::Ok)?;
+    let total = s.mem_total_mb?;
+    Some(GpuFacts {
+        name: s.name.clone(),
+        total_mb: total.round() as u32,
+        free_mb: s.mem_used_mb.map(|u| (total - u).max(0.0).round() as u32),
+    })
 }

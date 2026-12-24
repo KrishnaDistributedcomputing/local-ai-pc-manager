@@ -24,6 +24,7 @@ struct Calls {
     terminated: Vec<(u32, String, Option<u64>)>,
     opened: Vec<String>,
     logged: Vec<String>,
+    suspended: Vec<(u32, String, Option<u64>)>,
 }
 
 struct Fake {
@@ -247,11 +248,11 @@ fn protocol_edge_cases() {
 #[test]
 fn tool_list_is_read_only_unless_actions_are_on() {
     let ro = tools::list(false);
-    assert_eq!(ro.len(), 15);
+    assert_eq!(ro.len(), 20);
     assert!(ro.iter().all(|t| t["annotations"]["readOnlyHint"] == true));
     assert!(!tools::exists("end_process", false) && tools::exists("end_process", true));
     let all = tools::list(true);
-    assert_eq!(all.len(), 17);
+    assert_eq!(all.len(), 25);
     let end = all.iter().find(|t| t["name"] == "end_process").unwrap();
     assert_eq!(end["annotations"]["destructiveHint"], true);
     assert_eq!(end["annotations"]["readOnlyHint"], false);
@@ -460,6 +461,14 @@ fn watched(allow: bool) -> (Server, std::rc::Rc<RefCell<Calls>>) {
         }
         fn log_action(&self, line: &str) {
             self.1.borrow_mut().logged.push(line.to_owned());
+        }
+        fn suspend(&self, pid: u32, name: &str, created: Option<u64>) -> Result<(), String> {
+            self.1.borrow_mut().suspended.push((pid, name.to_owned(), created));
+            Ok(())
+        }
+        fn resume(&self, pid: u32, name: &str, _created: Option<u64>) -> Result<(), String> {
+            // Pretend Windows refused: a protected process.
+            Err(format!("access denied (needs admin): Windows protects this process ({pid} {name})"))
         }
     }
     let log = std::rc::Rc::new(RefCell::new(Calls::default()));
@@ -670,7 +679,7 @@ fn snapshot_matches_the_published_schema_shape() {
     let schema: Value = serde_json::from_str(include_str!("../../docs/snapshot.schema.json")).unwrap();
     let v = serde_json::to_value(snap()).unwrap();
     assert_eq!(schema["properties"]["schema_version"]["const"], crate::snapshot::SCHEMA_VERSION);
-    assert_eq!(v["schema_version"], 1);
+    assert_eq!(v["schema_version"], 2);
     // Every object has exactly the documented fields (the schema says additionalProperties: false).
     assert_eq!(keys(&v), schema_keys(&schema));
     assert_eq!(schema["required"].as_array().unwrap().len(), schema_keys(&schema).len());
@@ -681,6 +690,13 @@ fn snapshot_matches_the_published_schema_shape() {
     assert_eq!(keys(&v["summary"]["top_cpu"][0]), schema_keys(&item["top_cpu"]["items"]));
     assert_eq!(keys(&v["summary"]["top_memory"][0]), schema_keys(&item["top_memory"]["items"]));
     assert_eq!(keys(&v["processes"][0]), schema_keys(&schema["properties"]["processes"]["items"]));
+    // Schema version 2 additions.
+    let sig_keys = schema_keys(&schema["$defs"]["signature"]);
+    assert_eq!(keys(&v["processes"][0]["signature"]), sig_keys);
+    assert_eq!(keys(&v["network_endpoints"][0]), schema_keys(&schema["properties"]["network_endpoints"]["items"]));
+    assert_eq!(keys(&v["startup_entries"][0]), schema_keys(&schema["properties"]["startup_entries"]["items"]));
+    assert_eq!(keys(&v["startup_entries"][0]["signature"]), sig_keys);
+    assert!(v["network_note"].is_null());
     // Values: the fake PC has 8 processes, parents and paths come from the meta list.
     assert_eq!(v["summary"]["process_count"], 8);
     assert_eq!(v["summary"]["top_cpu"].as_array().unwrap().len(), 3);
@@ -800,7 +816,99 @@ fn snapshot_tool_and_resource_are_read_only_and_redacted() {
         let r = rpc(&mut s, &mut io, "resources/read", json!({ "uri": u }));
         let text = r["result"]["contents"][0]["text"].as_str().unwrap_or_else(|| panic!("{u}: {r}"));
         let v: Value = serde_json::from_str(text).unwrap();
-        assert_eq!(v["schema_version"], 1);
+        assert_eq!(v["schema_version"], 2);
         assert!(!text.to_ascii_lowercase().contains("dana"));
     }
+}
+#[test]
+fn v012_read_tools_work_and_are_redacted() {
+    let mut s = server(false);
+    let mut io = Script::default();
+    for (name, args) in [
+        ("process_modules", json!({ "pid": 200 })),
+        ("find_dll", json!({ "query": "ntdll.dll" })),
+        ("process_signatures", json!({})),
+        ("network_endpoints", json!({})),
+        ("startup_entries", json!({})),
+    ] {
+        let (err, v) = payload(&call(&mut s, &mut io, name, args));
+        assert!(!err, "{name}: {v}");
+        let text = v.to_string().to_ascii_lowercase();
+        assert!(!text.contains("dana"), "{name} leaked the user name: {text}");
+        assert!(!text.contains("command_line") && !text.contains("cmdline"), "{name} returned a command line");
+    }
+    let (_, v) = payload(&call(&mut s, &mut io, "process_modules", json!({ "pid": 200 })));
+    assert_eq!(v["pid"], 200);
+    assert!(!v["modules"].as_array().unwrap().is_empty());
+    assert!(v["signature"]["status"].is_string());
+    let (err, _) = payload(&call(&mut s, &mut io, "process_modules", json!({ "pid": 99999 })));
+    assert!(err);
+    let (err, _) = payload(&call(&mut s, &mut io, "find_dll", json!({ "query": "x" })));
+    assert!(err, "too short a query is refused");
+    let (_, v) = payload(&call(&mut s, &mut io, "network_endpoints", json!({})));
+    let text = v.to_string();
+    assert!(!text.contains("192.168.1.24") && !text.contains("142.250"), "network addresses must be redacted: {text}");
+    let (_, v) = payload(&call(&mut s, &mut io, "network_endpoints", json!({ "protocol": "udp" })));
+    assert!(v["endpoints"].as_array().unwrap().iter().all(|e| e["protocol"].as_str().unwrap().starts_with("UDP")));
+    let (_, v) = payload(&call(&mut s, &mut io, "network_endpoints", json!({ "pid": 14212 })));
+    assert!(v["endpoints"].as_array().unwrap().iter().all(|e| e["pid"] == 14212));
+    let (_, v) = payload(&call(&mut s, &mut io, "startup_entries", json!({ "only_unsigned": true })));
+    assert!(v["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|e| e["signature"]["status"] == "unsigned" || e["signature"]["status"] == "invalid"));
+    for t in ["suspend_process", "resume_process", "end_process_tree"] {
+        assert!(!tools::exists(t, false) && tools::exists(t, true), "{t}");
+    }
+}
+
+#[test]
+fn v012_process_actions_need_confirmation_and_report_denials() {
+    let (mut s, log) = watched(true);
+    let mut io = Script::default();
+    let (err, v) = payload(&call(&mut s, &mut io, "suspend_process", json!({ "pid": 500, "name": "notepad.exe" })));
+    assert!(!err, "{v}");
+    assert_eq!(v["status"], "confirmation_required");
+    assert!(log.borrow().suspended.is_empty());
+    let token = v["confirm_token"].as_str().unwrap().to_owned();
+    // A suspend token cannot confirm a resume or an end.
+    let (err, _) = payload(&call(&mut s, &mut io, "resume_process", json!({ "pid": 500, "name": "notepad.exe", "confirm_token": token })));
+    assert!(err);
+    let (err, v) = payload(&call(&mut s, &mut io, "suspend_process", json!({ "pid": 500, "name": "notepad.exe", "confirm_token": token })));
+    assert!(!err, "{v}");
+    assert_eq!(log.borrow().suspended, vec![(500, "notepad.exe".to_owned(), Some(5000))]);
+    // Access denied is reported plainly.
+    let (_, v) = payload(&call(&mut s, &mut io, "resume_process", json!({ "pid": 500, "name": "notepad.exe" })));
+    let token = v["confirm_token"].as_str().unwrap().to_owned();
+    let (err, v) = payload(&call(&mut s, &mut io, "resume_process", json!({ "pid": 500, "name": "notepad.exe", "confirm_token": token })));
+    assert!(err);
+    assert!(v.to_string().contains("access denied (needs admin)"), "{v}");
+    // Protected programs are refused before any confirmation.
+    let (err, _) = payload(&call(&mut s, &mut io, "suspend_process", json!({ "pid": 400, "name": "svchost.exe" })));
+    assert!(err);
+    // The tree preview lists the children.
+    let (err, v) = payload(&call(&mut s, &mut io, "end_process_tree", json!({ "pid": 200, "name": "chrome.exe" })));
+    assert!(!err, "{v}");
+    assert_eq!(v["children"][0]["pid"], 201);
+    let token = v["confirm_token"].as_str().unwrap().to_owned();
+    let (err, v) = payload(&call(&mut s, &mut io, "end_process_tree", json!({ "pid": 200, "name": "chrome.exe", "confirm_token": token })));
+    assert!(!err, "{v}");
+    assert_eq!(log.borrow().terminated, vec![(201, "chrome.exe".to_owned(), Some(2010)), (200, "chrome.exe".to_owned(), Some(2000))]);
+}
+
+#[test]
+fn snapshot_v2_has_signatures_endpoints_and_startup_entries_redacted() {
+    let snap = snap();
+    let md = snap.to_markdown();
+    let js = snap.to_json_pretty();
+    for t in [&md, &js] {
+        let low = t.to_ascii_lowercase();
+        assert!(!low.contains("dana"), "{t}");
+        assert!(!t.contains("192.168.1.24") && !t.contains("142.250.72.14"), "addresses must be redacted: {t}");
+        assert!(!low.contains("command line:"));
+    }
+    assert!(md.contains("## Network endpoints") && md.contains("## Startup entries") && md.contains("## Unsigned or invalid signatures"));
+    assert!(!snap.network_endpoints.is_empty() && !snap.startup_entries.is_empty());
+    assert!(snap.processes.iter().all(|p| !p.signature.status.is_empty()));
 }

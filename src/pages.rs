@@ -296,7 +296,7 @@ impl App {
 
     // ------------------------------------------------------------------ Processes
 
-    fn sorted_rows(&self) -> Vec<ProcRow> {
+    pub(crate) fn sorted_rows(&self) -> Vec<ProcRow> {
         let mut rows = self.sampler.rows.clone();
         match self.sort {
             SortBy::Cpu => rows.sort_by(|a, b| b.cpu.total_cmp(&a.cpu)),
@@ -418,6 +418,15 @@ impl App {
         if export_snapshot {
             self.export_snapshot(ui.ctx());
         }
+        self.ensure_signatures(ui.ctx());
+        card(ui, |ui| {
+            self.inspect_toolbar(ui);
+            if let Some(r) = selected_row.as_ref() {
+                ui.horizontal_wrapped(|ui| {
+                    self.inspect_actions(ui, r.pid, &r.name, prot);
+                });
+            }
+        });
         if open_snapshots {
             let dir = crate::snapshot::default_dir();
             self.status = if dir.is_dir() {
@@ -430,83 +439,125 @@ impl App {
             };
         }
 
-        let top: Vec<u32> = rows.iter().take(3).map(|r| r.pid).collect();
-        let cpu_scale = rows.iter().map(|r| r.cpu).fold(25.0_f32, f32::max);
-        let mem_scale = rows.iter().map(|r| r.mem_bytes).max().unwrap_or(1).max(1) as f32;
-        let total_mem = self.sampler.mem_total.max(1) as f32;
-        let sort = self.sort;
-        let mut clicked = None;
-        let table_height = (ui.available_height() - 8.0).max(260.0);
-        let head = |ui: &mut Ui, text: &str, active: bool, right: bool| {
-            let t =
-                RichText::new(text.to_uppercase()).size(11.5).family(theme::semibold_family()).color(if active { ACCENT } else { MUTED });
-            let body = |ui: &mut Ui| {
-                ui.label(t);
-                if active {
-                    ui.label(RichText::new(icon::CARET_DOWN).size(12.0).color(ACCENT));
+        let filtering = !self.insp.filter.trim().is_empty();
+        let rows: Vec<ProcRow> = if filtering {
+            rows.into_iter().filter(|r| crate::inspect::matches_query(&r.name, r.pid, &self.insp.filter)).collect()
+        } else {
+            rows
+        };
+        if self.insp.tree {
+            self.process_tree_table(ui);
+        } else {
+            let top: Vec<u32> = rows.iter().take(3).map(|r| r.pid).collect();
+            let cpu_scale = rows.iter().map(|r| r.cpu).fold(25.0_f32, f32::max);
+            let mem_scale = rows.iter().map(|r| r.mem_bytes).max().unwrap_or(1).max(1) as f32;
+            let total_mem = self.sampler.mem_total.max(1) as f32;
+            let sort = self.sort;
+            let mut clicked = None;
+            let list_sigs: std::collections::HashMap<u32, (String, Color32, bool, String)> = rows
+                .iter()
+                .map(|r| {
+                    let sg = self.sig_of(r.pid);
+                    (
+                        r.pid,
+                        (
+                            sg.status.label().to_owned(),
+                            crate::inspect_page::sig_color(sg.status),
+                            sg.status.is_warning(),
+                            crate::inspect_page::sig_text(&sg),
+                        ),
+                    )
+                })
+                .collect();
+            // Leave room below the table for the details of the selected process.
+            let reserve = if self.selected.is_some() { 330.0 } else { 8.0 };
+            let table_height = (ui.available_height() - reserve).max(220.0);
+            let head = |ui: &mut Ui, text: &str, active: bool, right: bool| {
+                let t = RichText::new(text.to_uppercase()).size(11.5).family(theme::semibold_family()).color(if active {
+                    ACCENT
+                } else {
+                    MUTED
+                });
+                let body = |ui: &mut Ui| {
+                    ui.label(t);
+                    if active {
+                        ui.label(RichText::new(icon::CARET_DOWN).size(12.0).color(ACCENT));
+                    }
+                };
+                if right {
+                    ui.with_layout(Layout::right_to_left(Align::Center), body);
+                } else {
+                    body(ui);
                 }
             };
-            if right {
-                ui.with_layout(Layout::right_to_left(Align::Center), body);
-            } else {
-                body(ui);
-            }
-        };
-        TableBuilder::new(ui)
-            .striped(true)
-            .sense(Sense::click())
-            .cell_layout(Layout::left_to_right(Align::Center))
-            .max_scroll_height(table_height)
-            .column(Column::remainder().at_least(180.0))
-            .column(Column::exact(84.0))
-            .column(Column::exact(190.0))
-            .column(Column::exact(210.0))
-            .column(Column::exact(120.0))
-            .header(34.0, |mut h| {
-                h.col(|ui| head(ui, "Name", false, false));
-                h.col(|ui| head(ui, "PID", false, true));
-                h.col(|ui| head(ui, "CPU", sort == SortBy::Cpu, false));
-                h.col(|ui| head(ui, "Memory", sort == SortBy::Memory, false));
-                h.col(|ui| head(ui, "Disk I/O", sort == SortBy::Disk, true));
-            })
-            .body(|body| {
-                body.rows(32.0, rows.len(), |mut row| {
-                    let r = &rows[row.index()];
-                    row.set_selected(selected_pid == Some(r.pid));
-                    let hot = top.contains(&r.pid);
-                    row.col(|ui| {
-                        ui.add_space(4.0);
-                        ui.label(RichText::new(icon::APP_WINDOW).size(15.0).color(if hot { ACCENT } else { MUTED }));
-                        let t = RichText::new(&r.name);
-                        ui.label(if hot { t.family(theme::semibold_family()).color(Color32::WHITE) } else { t });
-                    });
-                    row.col(|ui| {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(num(r.pid.to_string()).color(MUTED));
+            TableBuilder::new(ui)
+                .striped(true)
+                .sense(Sense::click())
+                .cell_layout(Layout::left_to_right(Align::Center))
+                .max_scroll_height(table_height)
+                .column(Column::remainder().at_least(180.0))
+                .column(Column::exact(84.0))
+                .column(Column::exact(190.0))
+                .column(Column::exact(210.0))
+                .column(Column::exact(120.0))
+                .column(Column::exact(140.0))
+                .header(34.0, |mut h| {
+                    h.col(|ui| head(ui, "Name", false, false));
+                    h.col(|ui| head(ui, "PID", false, true));
+                    h.col(|ui| head(ui, "CPU", sort == SortBy::Cpu, false));
+                    h.col(|ui| head(ui, "Memory", sort == SortBy::Memory, false));
+                    h.col(|ui| head(ui, "Disk I/O", sort == SortBy::Disk, true));
+                    h.col(|ui| head(ui, "Signature", false, false));
+                })
+                .body(|body| {
+                    body.rows(32.0, rows.len(), |mut row| {
+                        let r = &rows[row.index()];
+                        row.set_selected(selected_pid == Some(r.pid));
+                        let hot = top.contains(&r.pid);
+                        row.col(|ui| {
+                            ui.add_space(4.0);
+                            ui.label(RichText::new(icon::APP_WINDOW).size(15.0).color(if hot { ACCENT } else { MUTED }));
+                            let t = RichText::new(&r.name);
+                            ui.label(if hot { t.family(theme::semibold_family()).color(Color32::WHITE) } else { t });
                         });
-                    });
-                    row.col(|ui| {
-                        ui.add_space(8.0);
-                        usage_bar(ui, r.cpu / cpu_scale, &format!("{:.1}%", r.cpu), level_color(r.cpu / 60.0), hot);
-                    });
-                    row.col(|ui| {
-                        ui.add_space(8.0);
-                        let share = r.mem_bytes as f32 / total_mem;
-                        usage_bar(ui, r.mem_bytes as f32 / mem_scale, &fmt_bytes(r.mem_bytes), level_color(share * 5.0), hot);
-                    });
-                    row.col(|ui| {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(num(fmt_bps(r.disk_bps)).color(MUTED));
+                        row.col(|ui| {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(num(r.pid.to_string()).color(MUTED));
+                            });
+                        });
+                        row.col(|ui| {
                             ui.add_space(8.0);
+                            usage_bar(ui, r.cpu / cpu_scale, &format!("{:.1}%", r.cpu), level_color(r.cpu / 60.0), hot);
                         });
+                        row.col(|ui| {
+                            ui.add_space(8.0);
+                            let share = r.mem_bytes as f32 / total_mem;
+                            usage_bar(ui, r.mem_bytes as f32 / mem_scale, &fmt_bytes(r.mem_bytes), level_color(share * 5.0), hot);
+                        });
+                        row.col(|ui| {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(num(fmt_bps(r.disk_bps)).color(MUTED));
+                                ui.add_space(8.0);
+                            });
+                        });
+                        row.col(|ui| {
+                            let (label, color, warn, tip) =
+                                list_sigs.get(&r.pid).cloned().unwrap_or_else(|| ("checking...".to_owned(), MUTED, false, String::new()));
+                            let t = RichText::new(label).color(color);
+                            ui.label(if warn { t.strong() } else { t }).on_hover_text(tip);
+                        });
+                        if row.response().clicked() {
+                            clicked = Some(r.pid);
+                        }
                     });
-                    if row.response().clicked() {
-                        clicked = Some(r.pid);
-                    }
                 });
-            });
-        if let Some(pid) = clicked {
-            self.select_process(pid);
+            if let Some(pid) = clicked {
+                self.select_process(pid);
+            }
+        }
+        if let Some(sel) = self.selected.clone() {
+            ui.add_space(8.0);
+            self.detail_panel(ui, sel.pid, &sel.name);
         }
     }
 

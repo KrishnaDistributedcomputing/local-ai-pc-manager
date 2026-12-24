@@ -621,15 +621,3 @@ pub fn disclosure(ui: &mut Ui, open: &mut bool, label: &str) -> bool {
     }
     clicked
 }
-
-/// One checklist line: a coloured mark, a label and what was found. Wraps instead of clipping.
-pub fn check_row(ui: &mut Ui, mark: &str, color: Color32, label: &str, detail: &str) {
-    ui.horizontal_top(|ui| {
-        ui.add_sized([20.0, 18.0], egui::Label::new(RichText::new(mark).color(color).size(16.0)));
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
-            ui.label(semi(label).color(TEXT));
-            ui.add(egui::Label::new(RichText::new(detail).size(12.5).color(MUTED)).wrap());
-        });
-    });
-}

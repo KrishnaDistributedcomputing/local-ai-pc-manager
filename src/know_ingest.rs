@@ -1924,7 +1924,7 @@ impl Worker {
                 }
             }
             if cfg.only_idle {
-                let idle = crate::trainer_sys::idle_secs().unwrap_or(0);
+                let idle = crate::idle::idle_secs().unwrap_or(0);
                 if self.waiting_idle {
                     if idle >= IDLE_START_SECS {
                         self.waiting_idle = false;

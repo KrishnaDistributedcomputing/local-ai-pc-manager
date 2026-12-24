@@ -42,9 +42,6 @@ So the window never waits on anything slow; it only reads finished results.
 | `agents_page.rs` | Agents and AI providers pages (with the *What is ready on this PC* card), approval queue, confirmation dialogs |
 | `chat_page.rs` | Chat with your PC: model drop-down, conversation, answer bubbles, friendly error bubbles with fix buttons, Markdown-ish renderer, *Details* expander |
 | `gpu.rs` | `nvidia-smi` sampler thread and parser (utilization, temperature, memory, power, clocks), history for the charts |
-| `trainer.rs` | GPU Idle Trainer: config, validation, confirmation fingerprint, pure `decide()` state machine, line assembler, supervisor thread, stats |
-| `trainer_sys.rs` | Windows side of the trainer: `GetLastInputInfo`, `GetSystemPowerStatus`, Job object, `NtSuspendProcess`, process start; fake process in the Linux preview |
-| `trainer_page.rs` | GPU Trainer page, settings, confirmation dialog, and the status card on the Agents page |
 | `knowledge.rs` | Know my PC, retrieval side: `Index` (documents, chunks, unit vectors, brute-force cosine `top_k`, save/load of `index.bin`), `Hit`, `passages_text`, `cited_numbers`, the shared `Knowledge` handle and `Knowledge::search`. The module other apps build on |
 | `know_ingest.rs` | Know my PC, indexing side: `KnowConfig` and folder validation, globs, the never-read lists, the folder walk, text/HTML/docx extractors (own zip reader + `miniz_oxide` with a size limit), secret scrubbing, the chunker, `sync_files` / `sync_system`, system documents and the indexer thread |
 | `know_page.rs` | Know my PC page, and the open-a-citation helper |
@@ -60,9 +57,9 @@ So the window never waits on anything slow; it only reads finished results.
 | `heal_ops.rs` | Self-healing operations: Ollama probe and start, temp cleaning, index/settings backup and restore, session marker and crash evidence, observation collection, `run_fix` |
 | `heal_page.rs` | Self-healing page and the timer that runs a round on a background thread |
 | `watchdog.rs` | Helper process (`--watchdog=<pid>`): waits for the app, `decide()` relaunch / safe mode / give up |
-| `usage.rs`, `usage_ui.rs` | Usage history: 10 s samples folded into minute lines (`usage-history/minutes.csv`, 7 days), averages and peaks per range; the cards and charts on the Dashboard and Trainer pages |
+| `usage.rs`, `usage_ui.rs` | Usage history: 10 s samples folded into minute lines (`usage-history/minutes.csv`, 7 days), averages and peaks per range; the cards and charts on the Dashboard |
 | `battery.rs`, `battery_sys.rs`, `battery_page.rs` | Battery monitor (v0.9.8): `battery.rs` is pure logic (raw WMI values to a reading, health/wear, time left, minute aggregation, statistics, chart series, insights, the notify-only self-healing figures); `battery_sys.rs` is the battery thread (WMI `ROOT\WMI` plus `GetSystemPowerStatus` plus two registry values on Windows, demo data in the preview); `battery_page.rs` is the page and the Dashboard tile. Readings go into `usage.rs` minute lines as six optional fields. |
-| `pace.rs` | How often the app wakes up: a few atomics published by the UI thread each frame (live page, minimized, focused) that the sampler, GPU and trainer threads read to choose 2 s or 10 s periods; the 12 fps spinner step. No I/O |
+| `pace.rs` | How often the app wakes up: a few atomics published by the UI thread each frame (live page, minimized, focused) that the sampler and GPU threads read to choose 2 s or 10 s periods; the 12 fps spinner step. No I/O |
 | `insight.rs` | "What is using your PC" on the Dashboard: grouping of processes by name, top CPU and memory users and the plain-language sentences from `usage::History::busy` / `busiest_hour` (pure, tested), plus the card |
 | `feedback.rs`, `feedback_page.rs` | Feedback & issues: the form (`Draft`), the redacted report text, the length-limited GitHub new-issue link, the draft file and saved reports (pure, tested), and the page plus the "Report a problem" request from error boxes. No network code |
 | `*_demo.rs`, `shot.rs` | Linux preview only: synthetic data and the screenshot harness |
@@ -211,13 +208,6 @@ if know.has_index() {                                    // false until somethin
 - **New kinds of documents** (calendar, mail export, app data) are added by producing `SysDoc`s (path such as `app://notes`, title, text) and calling `know_ingest::sync_system`; unchanged text is not embedded again. Extend `DocKind` if the page should treat them differently.
 - **Swapping the store** (SQLite, an ANN index) only needs `Index::{add_doc, remove_paths, top_k, search_vec, save, load}` re-implemented; brute force is exact and fast enough up to the 100,000-passage limit.
 - **A local API** is deliberately not included. If an app outside this process needs one, put a loopback-only server in front of `Knowledge::search`, with a per-session token, and keep the same untrusted-data rules.
-
-### How the GPU Trainer runs (v0.8.2)
-
-1. `Gpu::spawn` starts a sampler thread that runs `nvidia-smi --query-gpu=... --format=csv,noheader,nounits` every 3 s, only while something called `want()` in the last few seconds (the page is open, or the trainer is armed or running).
-2. `Trainer::spawn` starts a supervisor thread. Every second it reads idle time, power, elevation, GPU temperature and the local clock into `Conditions`, checks whether the process ended, applies button commands, and asks the pure `decide()` for a `Decision`.
-3. Start requires a valid config *and* a confirmation whose fingerprint matches the one in Credential Manager. The process starts through `CreateProcess` (no shell), below-normal priority, inside a kill-on-close Job; two reader threads feed the output through `LineAsm` into a 400-line ring and a capped log file.
-4. Stop kills the Job; Pause suspends every process in it. A run that ends by itself puts the trainer on hold. Run time is added to `stats.json` (GPU hours).
 
 ### How the security checks run
 1. `Scan::start` checks whether the app is elevated (`GetTokenInformation`). It then builds a shared context once: the process list with executable paths, plus a signature cache.

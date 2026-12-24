@@ -1,4 +1,4 @@
-//! Average usage cards and chart (v0.9.4), shown on the Dashboard and the GPU Trainer page.
+//! Average usage cards and chart (v0.9.4), shown on the Dashboard.
 //! The numbers come from `usage.rs` (real measurements, minute averages kept on this PC).
 
 #![forbid(unsafe_code)]
@@ -97,7 +97,7 @@ fn range_card(ui: &mut Ui, store: &Store, now: i64, offset: i64, range: Range, m
 }
 
 /// The three range cards and one chart. `metrics` picks what is shown (all four on the Dashboard,
-/// GPU load and video memory on the GPU Trainer page).
+/// GPU load and video memory).
 pub fn usage_section(ui: &mut Ui, store: &Store, range: &mut Range, metrics: &[Metric], id: &str) {
     let now = crate::cmd::now_unix();
     let offset = crate::cmd::local_offset_secs();

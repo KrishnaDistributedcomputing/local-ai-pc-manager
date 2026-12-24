@@ -1,7 +1,7 @@
 //! The crash watchdog (v0.9.4): a second, tiny copy of this program (`--watchdog=<pid>`) that does
 //! nothing but wait for the main window's process to end. If it ended in a crash, it starts the
 //! app again once; if the app crashed twice within 5 minutes it starts it in safe mode (basic
-//! renderer, GPU Trainer / Know my PC re-scans / scheduled agents / automatic fixes off); if even
+//! renderer, Know my PC re-scans / scheduled agents / automatic fixes off); if even
 //! safe mode crashes, or it keeps crashing, it gives up and says so in the self-healing log.
 //!
 //! A process that crashed cannot start itself again, which is why this is a separate process.

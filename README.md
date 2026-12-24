@@ -17,7 +17,7 @@ action and confirm it.
 > uninstalling programs or cleaning files.
 
 <p align="center">
-  <img src="docs/images/hero.png" alt="Procwell: dashboard, Chat with your PC, and GPU Trainer" width="1000"><br>
+  <img src="docs/images/hero.png" alt="Procwell: dashboard and Chat with your PC" width="1000"><br>
   <sub>Demo build with simulated data. The names, files and numbers in all screenshots are made up.</sub>
 </p>
 
@@ -47,10 +47,10 @@ The result should be `7cc6f4530efe493bd5de201087a8e27b9c1c4386651cd2d6f93c66addb
 
 | Area | Pages |
 | --- | --- |
-| **Monitor** | Dashboard, Processes (priority, end), System Monitor (live charts), **Battery** (charge, health, wear, cycles, rate, time left, 24 h / 7 day chart) |
-| **Manage this PC** | Inventory, Software, **Duplicate apps** (safe removal), Patches, Services, Event Logs, Scheduled Tasks |
+| **Monitor** | Dashboard, Processes (priority, end, tree, details, signatures, find DLL, suspend/resume, end tree), **Network** (TCP/UDP endpoints per process), System Monitor (live charts), **Battery** (charge, health, wear, cycles, rate, time left, 24 h / 7 day chart) |
+| **Manage this PC** | Inventory, Software, **Duplicate apps** (safe removal), Patches, Services, Event Logs, Scheduled Tasks, **Startup entries** (read-only, with signatures) |
 | **Security** | Read-only security score (Defender, firewall, updates, start-up items), Reports you can keep or print |
-| **Automate (AI)** | **Agents** (scheduled checks with a model's summary, actions wait for your approval), **Chat with your PC**, **Know my PC** (private index of folders you choose), **AI providers**, **GPU Trainer**, **How local AI works**, **Self-healing** |
+| **Automate (AI)** | **Agents** (scheduled checks with a model's summary, actions wait for your approval), **Chat with your PC**, **Know my PC** (private index of folders you choose), **AI providers**, **How local AI works**, **Self-healing** |
 | **Tools** | Launch (browsers and Microsoft Office with safe mode and recent files), Guide |
 
 ## Screenshots
@@ -68,10 +68,6 @@ All of these are from the Linux design preview (`TOOLBOX_DEMO=1`) of v0.9.8. The
 </tr>
 <tr>
 <td><img src="docs/images/duplicate-apps-review.png" alt="Duplicate apps review window listing exact commands"><br><sub>Duplicate apps review: every command is listed before you confirm</sub></td>
-<td><img src="docs/images/trainer-setup.png" alt="GPU Trainer one-click setup checklist"><br><sub>GPU Trainer setup: one-click checklist (WSL2, Python, CUDA) and the exact command</sub></td>
-</tr>
-<tr>
-<td><img src="docs/images/trainer.png" alt="GPU Trainer running a job, with usage averages"><br><sub>GPU Trainer running: live GPU use, training log, Pause/Stop, and usage averages</sub></td>
 <td><img src="docs/images/agent-chat-start.png" alt="Chat with your PC starter cards"><br><sub>Chat with your PC: starter cards and a readiness check when a model is missing</sub></td>
 </tr>
 <tr>
@@ -105,8 +101,7 @@ All of these are from the Linux design preview (`TOOLBOX_DEMO=1`) of v0.9.8. The
 This is a long-running system tool: it samples the PC every couple of seconds, talks to Windows APIs, and may stream a local
 model reply on the same process. Rust was chosen for that job, not as a slogan.
 
-- **Memory safety without a garbage collector.** The UI thread stays short; background work (sampler, self-healing, trainer
-  supervisor, chat streaming) runs on ordinary threads. The type system prevents data races between them. There is no GC pause
+- **Memory safety without a garbage collector.** The UI thread stays short; background work (sampler, self-healing, chat streaming) runs on ordinary threads. The type system prevents data races between them. There is no GC pause
   in the middle of a sample or a streamed token.
 - **One native exe, no runtime to install.** A release build is a single `procwell.exe`. The signed v0.9.9 build is
   **22,475,896 bytes (21.4 MB)**. There is no .NET, Python or Node runtime, no bundled Chromium, and no installer. Settings
@@ -147,7 +142,6 @@ flowchart TB
     J["Page jobs<br/>security, inventory, software, events…"]
     G["GPU sampler<br/>nvidia-smi, only while needed"]
     H["Self-healing ~5 min<br/>while the app is open"]
-    T["Trainer supervisor<br/>idle, temperature, Job object"]
     A["Agent scheduler"]
   end
   W["Watchdog process<br/>same exe, --watchdog"]
@@ -156,7 +150,6 @@ flowchart TB
   UI --- J
   UI --- G
   UI --- H
-  UI --- T
   UI --- A
   UI -. optional chat and embed .-> O
   W --- UI
@@ -209,28 +202,6 @@ flowchart TD
   WD -->|Twice in 5 minutes| Safe["Safe mode: software renderer,<br/>automatic fixes become Ask me"]
   WD -->|Crash in safe mode, or 3 in 30 minutes| Stop[Give up]
 ```
-
-**GPU Trainer (idle-time)**
-
-```mermaid
-flowchart TD
-  Open([Open GPU Trainer]) --> Detect["Look at this PC: NVIDIA GPU, WSL2, Python, CUDA"]
-  Detect --> Click["Set up and start one click"]
-  Click --> Job["Write a small bundled QLoRA job<br/>and show the exact command"]
-  Job --> Confirm["You confirm. The fingerprint is saved.<br/>Nothing is installed or elevated."]
-  Confirm --> Arm["Run by itself when I am away"]
-  Arm --> Idle{"User idle, on AC power,<br/>GPU under the temperature limit?"}
-  Idle -->|No| Wait[Wait]
-  Wait --> Idle
-  Idle -->|Yes| StartJob["Start the training program as you,<br/>below-normal priority, in a Job object"]
-  StartJob --> Run[Train]
-  Run --> Pause{"You came back, temperature too high,<br/>or on battery?"}
-  Pause -->|Yes| Suspend["Pause or stop according to your setting"]
-  Pause -->|No| Run
-  Suspend --> Idle
-```
-
-**Security and approval**
 
 ```mermaid
 flowchart TD
@@ -299,7 +270,7 @@ Add `--scope user` after `procwell` to make it available in every project, and c
 
 ### Actions are optional and off by default
 
-By default an assistant can only **read**. If you also want it to be able to *ask* to end a program or open a Windows Settings page, add `"--allow-actions"` to `args` (for the extension: the setting `procwell.allowActions`). Every action still shows exactly what it will do and waits for your confirmation, Windows and security programs are always refused, and everything is logged. Leave it off unless you need it.
+By default an assistant can only **read**. If you also want it to be able to *ask* to end a program, suspend or resume one, end a process tree or open a Windows Settings page, add `"--allow-actions"` to `args` (for the extension: the setting `procwell.allowActions`). Every action still shows exactly what it will do and waits for your confirmation, Windows and security programs are always refused, and everything is logged. Leave it off unless you need it.
 
 ### What to ask
 
@@ -317,7 +288,7 @@ procwell.exe --snapshot [--format json|md|both] [--out <folder>] [--stdout]
 
 - Default: both files, in `%LocalAppData%\Windows Toolbox\snapshots\` (the data folders keep their original name), named like `snapshot-20261214T184005Z.json`. It prints the paths it wrote and exits 0. `--stdout` prints the JSON instead.
 - Each process has its PID, parent PID, name, program path, CPU %, memory, start time and status, plus simple flags (`high_cpu`, `high_memory`, `running_from_temp`). The report adds a summary, the top CPU and memory users, a flagged list and the full table. The JSON format is described in [docs/snapshot.schema.json](docs/snapshot.schema.json).
-- **Redacted the same way as the MCP server** (user name, PC name, profile paths, e-mail, IP and MAC addresses). **Command lines are never collected.** Signature checks are not done, so there is no "unsigned" flag. Details and limits: [docs/MCP.md](docs/MCP.md#process-snapshots-headless-use).
+- **Redacted the same way as the MCP server** (user name, PC name, profile paths, e-mail, IP and MAC addresses). **Command lines are never collected.** Since v0.12.0 (schema version 2) each process also has its digital signature, and the snapshot lists network endpoints and startup entries. Details and limits: [docs/MCP.md](docs/MCP.md#process-snapshots-headless-use).
 - In the app: **Processes → Export snapshot**. Over MCP: the `snapshot_processes` tool and the resource `procwell://snapshot/latest`.
 
 **Every 15 minutes with Task Scheduler** (adjust the paths):
@@ -334,7 +305,7 @@ schtasks /Create /TN "Procwell snapshot" /SC MINUTE /MO 15 /TR "\"C:\Tools\procw
 
 - **Local first.** Ollama on `localhost` is the default. Cloud providers are labelled, and the app asks before sending passages of
   your files to one. API keys live in Windows Credential Manager, not in files.
-- **Nothing happens behind your back.** Actions (end a process, change a service, remove a duplicate program, run a trainer) show the
+- **Nothing happens behind your back.** Actions (end a process, change a service, remove a duplicate program, suspend a process) show the
   exact command, need your confirmation and are re-checked just before they run. The app deletes no files itself except temp cleanup
   you have allowed (see [Risks](#risks)).
 - **Untrusted text stays text.** File contents, process names and model replies are never run as commands. Models can only *propose*
@@ -353,7 +324,7 @@ chat. Nothing is changed from the card. The screenshot replays a real week-long 
 
 The app also keeps itself light: live numbers refresh every 2 seconds only while a page with live numbers is in front and the window is in focus, and every
 10 seconds otherwise. On the author's PC an idle open window went from 17-22% of one core (v0.9.6) to 2-4% (v0.9.7). Self-healing ignores services that Windows
-starts on demand or after a delay, and the GPU Trainer explains why it is waiting (you are not away yet, or the GPU is busy).
+starts on demand or after a delay.
 
 ## Feedback and issues
 
@@ -446,14 +417,14 @@ count is expected with `TOOLBOX_DEMO=1 cargo test --locked` on Linux. The suite 
 - Self-healing (decision engine, cooldowns, operations) and the watchdog
 - Duplicate-app grouping and the uninstall / review planner
 - Know my PC ingest, index format and search
-- GPU Trainer setup probes and the idle / temperature / Job-object supervisor
+- Process inspection (tree order, startup command parsing, endpoint filters)
 - Chat and LLM: streamed-answer parsing, Stop, readiness, plain errors, the "Use my files" rule, starter questions
 - Agents (tool allow-list, runner, scheduling logic)
 - Safety: typed actions, approval, untrusted file text
 - Usage history, reports, `nvidia-smi` parsing, command helpers
 - Parser fuzz tests (event log / task / related text)
 - Office launcher and winget helpers (logic only)
-- Update pacing (live numbers only while a live page is in front and the window is in focus, 12 fps spinners), the usage-history trend sentences and the grouped top users, the services check (on-demand and delayed services are ignored) and the trainer's "away and GPU free" rule
+- Update pacing (live numbers only while a live page is in front and the window is in focus, 12 fps spinners), the usage-history trend sentences and the grouped top users, the services check (on-demand and delayed services are ignored)
 - Feedback & issues: report text, redaction of user name, PC name, profile paths, e-mail, IP and MAC (in the body, the title and the link), link encoding and the length limit, the draft and saved-report files, and that `.github/ISSUE_TEMPLATE` carries the same labels and title prefixes as the app
 
 **Demo mode.** On Linux, `TOOLBOX_DEMO=1` is a design preview with simulated data and a mock model. CI also runs the test suite
@@ -491,7 +462,7 @@ On Windows, `cargo test --locked` after `cargo build --release --locked` is the 
 7. Chat: Start Ollama if needed, download or select a model, ask a question, confirm tokens stream, press Stop.
 8. Know my PC: pick a small test folder, wait for the index, ask a question that should cite a file.
 9. AI providers: with a cloud model selected and Use my files on, confirm the app asks before any passage would leave the PC.
-10. GPU Trainer (NVIDIA): check that the one-click checklist matches this PC; do not leave a first run unattended; confirm Pause/Stop and that the job does not start while you are using the PC.
+10. Processes: switch to Tree, check signatures, open Network and Autoruns; confirm Suspend and End process tree ask first.
 11. Self-healing: leave it on Ask me for destructive checks; confirm a preview for temp cleanup; do not turn on Fix automatically for services or disk until you have watched a cycle.
 12. After an intentional crash test, confirm the watchdog relaunches once and does not loop.
 
@@ -500,9 +471,8 @@ compiled and covered by unit tests, but have **not yet been fully exercised on a
 
 - Duplicate-app removal
 - Battery monitor: the Dashboard tile and the history were seen with real values on one Surface Laptop Studio (plugged in); the Battery page on that PC, rates and time left while discharging, battery saver on, and power modes other than Balanced have not been observed yet
-- Update pacing with the window in focus (the idle, unfocused case was measured: 2-4% of one core), the trigger and delayed service checks on other Windows versions, and the trainer's GPU-free rule with a real second GPU user
+- Update pacing with the window in focus (the idle, unfocused case was measured: 2-4% of one core), the trigger and delayed service checks on other Windows versions
 - Microsoft Office launcher
-- One-click GPU Trainer setup, the bundled training job, and WSL/Python/CUDA probes against a live machine
 - Folder picker (Know my PC)
 - In-app winget install
 - Self-healing fixes and the watchdog relaunch
@@ -608,7 +578,6 @@ are written, and you can press Stop.
 
 - This is **beta** software. The Windows-only app is real; some features are still untested on hardware ([Testing](#testing)).
 - The Linux build is a design preview with simulated data.
-- The GPU Trainer needs an NVIDIA GPU (`nvidia-smi`); it supervises *your* training program and contains no machine-learning code.
 - Know my PC does not read PDFs yet. Secret scrubbing and "suspicious" flags are pattern based.
 - Models can be wrong. Suggestions are labelled as such and cannot change anything without your approval.
 - The app was called Process Manager (v0.9.9 to v0.10.0), Local AI PC Manager and, before that, Windows Toolbox; the program file was `windows-toolbox.exe` until v0.11.0. The settings and data folders are still named `Windows Toolbox` (under `%AppData%` and `%LocalAppData%`), so settings from earlier versions carry over. Task Scheduler entries for scheduled agents also stay in the `\Windows Toolbox\` folder.

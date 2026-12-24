@@ -174,10 +174,10 @@ fn memory_hogs_are_reported_but_never_closed() {
 
 #[test]
 fn gpu_temperature_only_tells() {
-    assert!(eval_gpu(None, 83, false).is_none());
-    assert!(eval_gpu(Some(80.0), 83, false).is_none());
-    let f = eval_gpu(Some(88.0), 83, true).unwrap();
-    assert!(f.fix.is_none() && f.detail.contains("stops its own run"));
+    assert!(eval_gpu(None, 83).is_none());
+    assert!(eval_gpu(Some(80.0), 83).is_none());
+    let f = eval_gpu(Some(88.0), 83).unwrap();
+    assert!(f.fix.is_none() && f.detail.contains("fans"));
 }
 
 #[test]

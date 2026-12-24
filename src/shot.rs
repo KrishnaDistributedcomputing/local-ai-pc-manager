@@ -13,6 +13,9 @@ use crate::{App, Tab};
 const STEPS: &[(Tab, &str)] = &[
     (Tab::Dashboard, "dashboard"),
     (Tab::Processes, "processes"),
+    (Tab::Processes, "processes-tree"),
+    (Tab::Network, "network"),
+    (Tab::Autoruns, "startup-entries"),
     (Tab::System, "system-monitor"),
     (Tab::Battery, "battery"),
     (Tab::Security, "security"),
@@ -48,10 +51,6 @@ const STEPS: &[(Tab, &str)] = &[
     (Tab::AgentSettings, "ai-settings-optional"),
     (Tab::LocalAi, "local-ai"),
     (Tab::LocalAi, "local-ai-training"),
-    (Tab::Trainer, "trainer-setup"),
-    (Tab::Trainer, "trainer"),
-    (Tab::Trainer, "trainer-settings"),
-    (Tab::Trainer, "trainer-confirm"),
     (Tab::Heal, "self-healing"),
     (Tab::Heal, "self-healing-fixed"),
     (Tab::Feedback, "feedback"),
@@ -107,7 +106,10 @@ impl App {
                     self.mgmt.confirm = None;
                 }
                 match tab {
-                    Tab::Processes => self.select_process(14212),
+                    Tab::Processes => {
+                        self.select_process(14212);
+                        self.insp.tree = name == "processes-tree";
+                    }
                     Tab::Services => {
                         self.mgmt.svc_selected = Some("Spooler".to_owned());
                         self.mgmt.svc_start = crate::manage::StartType::Automatic;
@@ -115,7 +117,6 @@ impl App {
                     Tab::Tasks => self.mgmt.task_selected = Some("\\SysHelperUpdate".to_owned()),
                     Tab::Reports => self.start_report_export(ctx),
                     Tab::Agents | Tab::AgentChat | Tab::AgentSettings => self.agents_shot_setup(name, ctx),
-                    Tab::Trainer => self.trainer_shot_setup(name),
                     Tab::Duplicates => self.dupes_shot_setup(name, ctx),
                     Tab::Feedback => self.feedback_shot_setup(name, ctx),
                     Tab::Heal if name == "self-healing-fixed" => crate::heal_page::demo_all_good(&mut self.heal),
@@ -132,7 +133,6 @@ impl App {
                 self.mgmt.ev_selected = Some(2);
             }
             let ready = self.agents_shot_ready(name, ctx)
-                && self.trainer_shot_ready(name)
                 && self.know_shot_ready(name, ctx)
                 && self.software_shot_ready(name, ctx)
                 && self.feedback_shot_ready(name);

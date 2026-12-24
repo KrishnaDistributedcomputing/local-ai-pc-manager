@@ -12,7 +12,7 @@ use sysinfo::{DiskRefreshKind, Disks, Networks, ProcessRefreshKind, ProcessesToU
 #[path = "procs_demo.rs"]
 mod demo;
 
-pub use native::{creation_time, local_time_label, set_priority, terminate};
+pub use native::{creation_time, local_time_label, resume, set_priority, suspend, terminate};
 
 const HISTORY_SECS: f32 = 60.0;
 /// Older alerts are dropped so the list cannot grow without bound.
@@ -177,6 +177,8 @@ pub fn protection(pid: u32, name: &str) -> Protection {
 #[derive(Clone, Default)]
 pub struct Stats {
     pub rows: Vec<ProcRow>,
+    /// Parent PID of each process (v0.12.0, for the process tree). Missing when unknown.
+    pub parents: HashMap<u32, u32>,
     pub total_cpu: f32,
     pub per_core: Vec<f32>,
     pub cpu_brand: String,
@@ -372,6 +374,7 @@ impl Engine {
                 }
             })
             .collect();
+        self.s.parents = sys.processes().iter().filter_map(|(pid, p)| p.parent().map(|pp| (pid.as_u32(), pp.as_u32()))).collect();
         self.s.total_cpu = sys.global_cpu_usage();
         self.s.per_core = sys.cpus().iter().map(|c| c.usage().min(100.0)).collect();
         self.s.mem_used = sys.used_memory();
@@ -476,7 +479,7 @@ mod native {
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, SetPriorityClass, TerminateProcess, BELOW_NORMAL_PRIORITY_CLASS, IDLE_PRIORITY_CLASS,
         NORMAL_PRIORITY_CLASS, PROCESS_ACCESS_RIGHTS, PROCESS_CREATION_FLAGS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-        PROCESS_SET_INFORMATION, PROCESS_TERMINATE,
+        PROCESS_SET_INFORMATION, PROCESS_SUSPEND_RESUME, PROCESS_TERMINATE,
     };
 
     fn class(p: Priority) -> PROCESS_CREATION_FLAGS {
@@ -489,7 +492,7 @@ mod native {
 
     fn explain(e: &windows::core::Error) -> String {
         if e.code().0 as u32 == 0x8007_0005 {
-            "access denied - try running Procwell as administrator".to_owned()
+            "access denied (needs admin): Windows protects this process".to_owned()
         } else {
             e.message()
         }
@@ -573,6 +576,35 @@ mod native {
         unsafe { TerminateProcess(p.0, 1) }.map_err(|e| explain(&e))
     }
 
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn NtSuspendProcess(process: HANDLE) -> i32;
+        fn NtResumeProcess(process: HANDLE) -> i32;
+    }
+
+    fn nt_status(st: i32) -> Result<(), String> {
+        if st >= 0 {
+            Ok(())
+        } else if st as u32 == 0xC000_0022 {
+            Err("access denied (needs admin): Windows protects this process".to_owned())
+        } else {
+            Err(format!("Windows refused (status 0x{:08X})", st as u32))
+        }
+    }
+
+    /// Suspends every thread of the process (like the Suspend command of process tools).
+    pub fn suspend(pid: u32, expected: &str, expected_created: Option<u64>) -> Result<(), String> {
+        let p = open_checked(pid, PROCESS_SUSPEND_RESUME, expected, expected_created)?;
+        // SAFETY: `p.0` is a valid process handle opened with PROCESS_SUSPEND_RESUME.
+        nt_status(unsafe { NtSuspendProcess(p.0) })
+    }
+
+    pub fn resume(pid: u32, expected: &str, expected_created: Option<u64>) -> Result<(), String> {
+        let p = open_checked(pid, PROCESS_SUSPEND_RESUME, expected, expected_created)?;
+        // SAFETY: `p.0` is a valid process handle opened with PROCESS_SUSPEND_RESUME.
+        nt_status(unsafe { NtResumeProcess(p.0) })
+    }
+
     pub fn local_time_label() -> String {
         // SAFETY: no arguments; returns the local time by value.
         let st = unsafe { GetLocalTime() };
@@ -602,6 +634,14 @@ mod native {
         Err("not supported on this platform (preview build)".to_owned())
     }
 
+    pub fn suspend(_pid: u32, _expected: &str, _expected_created: Option<u64>) -> Result<(), String> {
+        Err("not supported on this platform (preview build)".to_owned())
+    }
+
+    pub fn resume(_pid: u32, _expected: &str, _expected_created: Option<u64>) -> Result<(), String> {
+        Err("not supported on this platform (preview build)".to_owned())
+    }
+
     pub fn local_time_label() -> String {
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
             + crate::cmd::local_offset_secs();
@@ -615,6 +655,14 @@ mod native {
         };
         format!("{hour}:{m:02}:{s:02} {ampm}")
     }
+}
+
+/// "YYYY-MM-DD HH:MM:SS" in local time for Unix seconds.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn local_time_of(unix: i64) -> String {
+    let t = unix.saturating_add(crate::cmd::local_offset_secs()).clamp(-62_135_596_800, 253_402_300_799);
+    let (y, mo, d, h, mi) = crate::cmd::civil(t);
+    format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{:02}", t.rem_euclid(60))
 }
 
 pub fn fmt_bytes(n: u64) -> String {

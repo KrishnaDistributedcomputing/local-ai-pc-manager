@@ -19,17 +19,15 @@ pub const IDLE_EVERY: Duration = Duration::from_secs(10);
 pub const SPINNER_FPS: u64 = 12;
 
 static LIVE: AtomicBool = AtomicBool::new(true);
-static TRAINER_PAGE: AtomicBool = AtomicBool::new(false);
 static DISK_IO: AtomicBool = AtomicBool::new(false);
 
 /// What the UI thread sees this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct View {
-    /// A page with live numbers is in front (Dashboard, Processes, System Monitor, GPU Trainer).
+    /// A page with live numbers is in front (Dashboard, Processes, System Monitor).
     pub live_page: bool,
     pub minimized: bool,
     pub focused: bool,
-    pub trainer_page: bool,
     pub processes_page: bool,
 }
 
@@ -44,7 +42,6 @@ impl View {
 /// so the caller can ask for a fresh reading at once instead of waiting out a slow period.
 pub fn publish(v: View) -> bool {
     let was = LIVE.swap(v.live(), Ordering::Relaxed);
-    TRAINER_PAGE.store(v.trainer_page && !v.minimized, Ordering::Relaxed);
     DISK_IO.store(v.processes_page && v.live(), Ordering::Relaxed);
     !was && v.live()
 }
@@ -65,16 +62,6 @@ pub fn sample_every() -> Duration {
 /// The per-process disk counters cost a handle per process; only the Processes page shows them.
 pub fn wants_disk_io() -> bool {
     DISK_IO.load(Ordering::Relaxed)
-}
-
-/// How often the trainer supervisor should wake the window: every second while the Trainer page is
-/// open or a run is going, otherwise rarely (it still decides whether to start, on its own thread).
-pub fn trainer_repaint(running: bool) -> Duration {
-    if running || TRAINER_PAGE.load(Ordering::Relaxed) {
-        Duration::from_secs(1)
-    } else {
-        Duration::from_secs(15)
-    }
 }
 
 /// The time shown by a spinner, in whole frames of `SPINNER_FPS`, so that it changes (and repaints)

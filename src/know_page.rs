@@ -132,7 +132,13 @@ fn demo_config() -> KnowConfig {
     KnowConfig { folders: vec![dir.to_string_lossy().into_owned()], ..KnowConfig::default() }
 }
 
-use crate::trainer_setup::Tone;
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tone {
+    Good,
+    Info,
+    Warn,
+    Bad,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum StepState {

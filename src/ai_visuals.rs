@@ -631,7 +631,6 @@ mod tests {
         assert_eq!(qlora_fit(7.0, 4.0), TrainFit::No);
         assert_eq!(qlora_fit(7.0, 24.0), TrainFit::Fits);
         // the bundled default job (0.5B) is the one the page says fits
-        assert!(qlora_need_gb(0.5) * 1024.0 <= crate::trainer_setup::NEED_MB as f32 + 1.0);
         let (a, b) = (loss_at(0.0), loss_at(1.0));
         assert!(a > b + 1.5, "loss falls: {a} -> {b}");
     }

@@ -44,8 +44,13 @@ All read tools are marked `readOnlyHint`: they never change anything. A reply is
 | `installed_apps` | Installed programs (`query`, `sort_by`, `limit`); no uninstall commands. |
 | `recent_health_findings` | Self-healing findings with *what it means* and *what to do*. |
 | `snapshot_processes` | **New in v0.11.0.** Every running process (PID, parent, name, program path, CPU %, memory, start time, status, flags) plus a host summary and top-N lists, as JSON or a Markdown report (`format`: json or md, `top_n`). See [Process snapshots](#process-snapshots-headless-use). |
+| `process_modules` | **New in v0.12.0.** One process by PID: image path, start time, threads, handles, integrity level, signature and loaded modules (DLLs). Fields that need administrator rights say "access denied (needs admin)". |
+| `find_dll` | **New in v0.12.0.** Which processes have a DLL or file loaded (`query`, `limit`). |
+| `process_signatures` | **New in v0.12.0.** Signature of each running program (`only_unsigned`, `query`, `limit`). |
+| `network_endpoints` | **New in v0.12.0.** TCP and UDP endpoints with addresses, ports, state and owning process (`protocol`, `pid`, `query`, `limit`). |
+| `startup_entries` | **New in v0.12.0.** Run/RunOnce keys, Startup folders, logon and boot tasks and auto-start services, with signatures (`query`, `only_unsigned`, `limit`). |
 
-With `--allow-actions` two more tools appear; see [Actions](#actions-and-how-they-are-kept-safe).
+With `--allow-actions` five more tools appear (`end_process`, `suspend_process`, `resume_process`, `end_process_tree`, `open_settings_page`); see [Actions](#actions-and-how-they-are-kept-safe).
 
 ### Resources and prompts
 
@@ -66,7 +71,7 @@ A snapshot is one document that records **every running process** at one moment,
 
 **Flags** are simple hints, with the thresholds written into each snapshot: `high_cpu` (25% or more of the whole CPU), `high_memory` (2 GB or more, or 10% or more of RAM) and `running_from_temp` (the program file is in a Temp folder).
 
-**Privacy.** Every string passes through the same redactor as the other tools (user name, PC name, profile paths, e-mail, IP and MAC addresses). **Command lines are not collected at all**, nor environment variables, open files or network connections. Whether a program is digitally signed is *not* checked (it would make a snapshot take minutes), so there is no "unsigned" flag. Redaction matches your own user and PC name and common patterns; a program or folder named after a customer or a project is shown as it is.
+**Privacy.** Every string passes through the same redactor as the other tools (user name, PC name, profile paths, e-mail, IP and MAC addresses). **Command lines are not collected at all**, nor environment variables or open files. Since schema version 2 (v0.12.0) the snapshot includes each process's digital signature, the network endpoints and the startup entries; IPv4 and IPv6 addresses are redacted. Redaction matches your own user and PC name and common patterns; a program or folder named after a customer or a project is shown as it is.
 
 **Example: every 15 minutes with Task Scheduler**
 

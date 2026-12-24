@@ -175,6 +175,70 @@ Per-process GPU use is not available on Windows without admin tools; use gpu_sta
             "What the app's self-healing checks found recently (stopped services, low disk, a program hogging the PC, GPU heat, battery, crashes), with a plain explanation and what to do. Open problems come first.",
             schema(json!({ "limit": limit_prop(15, 50) }), &[]),
         ),
+        read(
+            "process_modules",
+            "Process details and modules",
+            "Per-process detail: image path, start time, thread count, handle count, integrity level, digital signature (signed and signer, signed by Windows catalog, unsigned, invalid) and the loaded modules (DLLs). Fields Windows only gives to administrators say 'access denied (needs admin)'.",
+            schema(
+                json!({
+                    "pid": { "type": "integer", "minimum": 0 },
+                    "limit": limit_prop(200, 1000)
+                }),
+                &["pid"],
+            ),
+        ),
+        read(
+            "find_dll",
+            "Find which process has a DLL or file loaded",
+            "Lists the processes that have a loaded module whose name or path contains the text, for example version.dll. Protected processes that cannot be read without administrator rights are counted separately.",
+            schema(
+                json!({
+                    "query": { "type": "string", "minLength": 2, "maxLength": 64, "description": "Part of a DLL or file name or path." },
+                    "limit": limit_prop(50, 200)
+                }),
+                &["query"],
+            ),
+        ),
+        read(
+            "process_signatures",
+            "Process signatures",
+            "Digital signature of each running program: signed (with signer), signed through a Windows catalog, unsigned, invalid or not available. Unsigned programs are highlighted in the app; use only_unsigned to list them.",
+            schema(
+                json!({
+                    "only_unsigned": { "type": "boolean", "default": false },
+                    "query": { "type": "string", "maxLength": 64, "description": "Part of the program name." },
+                    "limit": limit_prop(100, 500)
+                }),
+                &[],
+            ),
+        ),
+        read(
+            "network_endpoints",
+            "Network endpoints",
+            "TCP and UDP endpoints (IPv4 and IPv6) with local and remote address and port, TCP state and the owning process. Filter by protocol, by process id, or by text (process name, address, port, state). IP addresses that identify this PC or its network are redacted.",
+            schema(
+                json!({
+                    "protocol": { "type": "string", "enum": ["all", "tcp", "udp", "listening"], "default": "all" },
+                    "pid": { "type": "integer", "minimum": 0 },
+                    "query": { "type": "string", "maxLength": 64 },
+                    "limit": limit_prop(100, 500)
+                }),
+                &[],
+            ),
+        ),
+        read(
+            "startup_entries",
+            "Startup entries",
+            "Read-only list of what starts automatically: Run and RunOnce keys (HKCU and HKLM), Startup folders, scheduled tasks that run at logon or boot, and auto-start services, each with its program path (no arguments) and digital signature.",
+            schema(
+                json!({
+                    "query": { "type": "string", "maxLength": 64 },
+                    "only_unsigned": { "type": "boolean", "default": false },
+                    "limit": limit_prop(100, 500)
+                }),
+                &[],
+            ),
+        ),
         Def {
             name: "end_process",
             title: "End a process",
@@ -184,6 +248,51 @@ Give the PID and the exact program name. Without confirmation support in the cli
                 json!({
                     "pid": { "type": "integer", "minimum": 0 },
                     "name": { "type": "string", "description": "Program name exactly as listed, for example chrome.exe." },
+                    "confirm_token": { "type": "string", "description": "Only from the preview of this same action." }
+                }),
+                &["pid", "name"],
+            ),
+            action: true,
+            destructive: true,
+        },
+        Def {
+            name: "suspend_process",
+            title: "Suspend a process",
+            description: "PAUSES every thread of a running program until it is resumed. Needs the person's confirmation every time; Windows and security programs are refused. Give the PID and the exact program name. Without confirmation support in the client, the first call returns a preview and a confirm_token; repeat the call with the token only after the person agrees.",
+            schema: schema(
+                json!({
+                    "pid": { "type": "integer", "minimum": 0 },
+                    "name": { "type": "string", "description": "Program name exactly as listed." },
+                    "confirm_token": { "type": "string", "description": "Only from the preview of this same action." }
+                }),
+                &["pid", "name"],
+            ),
+            action: true,
+            destructive: false,
+        },
+        Def {
+            name: "resume_process",
+            title: "Resume a process",
+            description: "Lets a suspended program run again. Needs the person's confirmation every time. Same confirmation rules as suspend_process.",
+            schema: schema(
+                json!({
+                    "pid": { "type": "integer", "minimum": 0 },
+                    "name": { "type": "string", "description": "Program name exactly as listed." },
+                    "confirm_token": { "type": "string", "description": "Only from the preview of this same action." }
+                }),
+                &["pid", "name"],
+            ),
+            action: true,
+            destructive: false,
+        },
+        Def {
+            name: "end_process_tree",
+            title: "End a process tree",
+            description: "ENDS a running program and every process it started (unsaved work in them is lost). Needs the person's confirmation every time; Windows and security programs are refused, and protected child processes are skipped. Give the PID and the exact program name. Without confirmation support in the client, the first call returns a preview and a confirm_token; repeat the call with the token only after the person agrees.",
+            schema: schema(
+                json!({
+                    "pid": { "type": "integer", "minimum": 0 },
+                    "name": { "type": "string", "description": "Program name exactly as listed." },
                     "confirm_token": { "type": "string", "description": "Only from the preview of this same action." }
                 }),
                 &["pid", "name"],
@@ -252,8 +361,16 @@ pub fn call(srv: &mut Server, io: &mut dyn Io, name: &str, args: &Value) -> Resu
         "security_status" => Ok(security_status(h, args)),
         "installed_apps" => installed_apps(h, args),
         "recent_health_findings" => recent_health_findings(h, args),
+        "process_modules" => super::inspect_tools::process_modules(h, args),
+        "find_dll" => super::inspect_tools::find_dll(h, args),
+        "process_signatures" => super::inspect_tools::process_signatures(h, args),
+        "network_endpoints" => super::inspect_tools::network_endpoints(h, args),
+        "startup_entries" => super::inspect_tools::autoruns(h, args),
         "end_process" => actions::end_process(srv, io, args),
         "open_settings_page" => actions::open_settings_page(srv, io, args),
+        "suspend_process" => actions::process_action(srv, io, args, actions::ProcAction::Suspend),
+        "resume_process" => actions::process_action(srv, io, args, actions::ProcAction::Resume),
+        "end_process_tree" => actions::process_action(srv, io, args, actions::ProcAction::EndTree),
         _ => Err(format!("unknown tool {name}")),
     }
 }
@@ -262,7 +379,7 @@ pub fn call(srv: &mut Server, io: &mut dyn Io, name: &str, args: &Value) -> Resu
 // Argument helpers
 // ---------------------------------------------------------------------------------------------
 
-fn int_arg(a: &Value, key: &str, default: u32, min: u32, max: u32) -> Result<u32, String> {
+pub(super) fn int_arg(a: &Value, key: &str, default: u32, min: u32, max: u32) -> Result<u32, String> {
     match a.get(key) {
         None | Some(Value::Null) => Ok(default),
         Some(v) => v
@@ -272,7 +389,7 @@ fn int_arg(a: &Value, key: &str, default: u32, min: u32, max: u32) -> Result<u32
     }
 }
 
-fn opt_pid(a: &Value, key: &str) -> Result<Option<u32>, String> {
+pub(super) fn opt_pid(a: &Value, key: &str) -> Result<Option<u32>, String> {
     match a.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => {
@@ -281,7 +398,7 @@ fn opt_pid(a: &Value, key: &str) -> Result<Option<u32>, String> {
     }
 }
 
-fn enum_arg(a: &Value, key: &str, allowed: &[&'static str], default: &'static str) -> Result<&'static str, String> {
+pub(super) fn enum_arg(a: &Value, key: &str, allowed: &[&'static str], default: &'static str) -> Result<&'static str, String> {
     match a.get(key) {
         None | Some(Value::Null) => Ok(default),
         Some(v) => v
@@ -291,14 +408,14 @@ fn enum_arg(a: &Value, key: &str, allowed: &[&'static str], default: &'static st
     }
 }
 
-fn bool_arg(a: &Value, key: &str, default: bool) -> Result<bool, String> {
+pub(super) fn bool_arg(a: &Value, key: &str, default: bool) -> Result<bool, String> {
     match a.get(key) {
         None | Some(Value::Null) => Ok(default),
         Some(v) => v.as_bool().ok_or_else(|| format!("{key} must be true or false")),
     }
 }
 
-fn text_arg(a: &Value, key: &str) -> Result<Option<String>, String> {
+pub(super) fn text_arg(a: &Value, key: &str) -> Result<Option<String>, String> {
     match a.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => {
@@ -933,7 +1050,7 @@ pub fn explain(c: HealCheck) -> (&'static str, &'static str) {
         ),
         HealCheck::GpuTemp => (
             "The GPU ran hotter than the safety limit, usually during long GPU work such as training or gaming.",
-            "Check airflow and fans, let it cool, lower the workload or power limit. The app pauses the trainer when it is too hot.",
+            "Check airflow and fans, let it cool, lower the workload or power limit.",
         ),
         HealCheck::Config => (
             "One of the app's settings files was unreadable or damaged. The damaged copy is kept and a good one restored.",

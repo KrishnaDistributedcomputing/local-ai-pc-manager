@@ -24,7 +24,7 @@ static SAFE_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 static PREV_CRASH: Mutex<Option<crate::heal::CrashObs>> = Mutex::new(None);
 
 /// True when the watchdog started this copy in safe mode (`--safe-mode`): basic renderer, and the
-/// GPU Trainer, Know my PC re-scans, scheduled agents and automatic fixes are off.
+/// Know my PC re-scans, scheduled agents and automatic fixes are off.
 pub fn safe_mode() -> bool {
     SAFE_MODE.load(std::sync::atomic::Ordering::Relaxed)
 }

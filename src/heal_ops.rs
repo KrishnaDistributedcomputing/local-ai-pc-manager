@@ -533,7 +533,6 @@ pub struct CollectInput {
     pub have_stats: bool,
     pub gpu_temp: Option<f32>,
     pub gpu_limit: u32,
-    pub trainer_running: bool,
     pub battery: Option<crate::battery::Obs>,
     pub crash: Option<CrashObs>,
     pub safe_mode: bool,
@@ -561,8 +560,7 @@ pub fn collect(i: &CollectInput, now: i64) -> (Observation, Vec<String>) {
     let s = &i.settings;
     let on = |c: Check| s.mode(c) != crate::heal::Mode::Off;
     let root = backup_root();
-    let mut obs =
-        Observation { gpu_limit: i.gpu_limit, trainer_running: i.trainer_running, safe_mode: i.safe_mode, ..Observation::default() };
+    let mut obs = Observation { gpu_limit: i.gpu_limit, safe_mode: i.safe_mode, ..Observation::default() };
     obs.system_drive = system_drive();
 
     if on(Check::Services) {

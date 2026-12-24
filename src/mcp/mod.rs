@@ -12,6 +12,7 @@
 mod actions;
 mod content;
 pub mod host;
+mod inspect_tools;
 mod io;
 mod tools;
 

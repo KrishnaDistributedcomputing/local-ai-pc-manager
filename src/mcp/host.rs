@@ -48,6 +48,31 @@ pub trait Host {
     fn os_name(&self) -> String;
     /// The Windows folder (programs under it are never ended through MCP).
     fn windows_dir(&self) -> Option<String>;
+    // v0.12.0 inspection data. The defaults call the same modules as the app's pages.
+    /// Details of one process: path, start time, threads, handles, integrity, signature, modules.
+    fn proc_detail(&self, pid: u32, name: &str) -> crate::inspect::Detail {
+        crate::inspect::detail(pid, name)
+    }
+    /// Signature of each program path.
+    fn signatures(&self, paths: &[String]) -> std::collections::HashMap<String, crate::inspect::SigInfo> {
+        crate::inspect::signatures(paths)
+    }
+    /// Processes that have a module matching the query, and how many processes could not be read.
+    fn find_module(&self, query: &str, pids: &[u32]) -> (Vec<(u32, Vec<String>)>, usize) {
+        crate::inspect::find_module(query, pids)
+    }
+    fn endpoints(&self) -> Result<Vec<crate::netconn::Endpoint>, String> {
+        crate::netconn::endpoints()
+    }
+    fn autoruns(&self) -> Vec<crate::autoruns::Entry> {
+        crate::autoruns::collect()
+    }
+    fn suspend(&self, pid: u32, name: &str, created: Option<u64>) -> Result<(), String> {
+        crate::procs::suspend(pid, name, created)
+    }
+    fn resume(&self, pid: u32, name: &str, created: Option<u64>) -> Result<(), String> {
+        crate::procs::resume(pid, name, created)
+    }
 }
 
 pub struct RealHost;

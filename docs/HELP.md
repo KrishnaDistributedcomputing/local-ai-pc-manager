@@ -58,7 +58,8 @@ If a browser or antivirus held the file back, right-click the file, choose **Pro
 | Page | What it is for |
 | --- | --- |
 | **Dashboard** | A live overview: CPU, memory, disk and network, the programs using the most, your security score, and a plain-language note on what has been using your PC over the last 7 days, with a **Review** button for the biggest users. |
-| **Processes** | Every running program, sorted by CPU, memory or disk activity. Select one to lower its priority (so it slows down less important work), end it, or press **Explain this** to ask the AI chat what it is. **Export snapshot** saves the whole list as files (see [section 5](#5-headless-snapshots-for-scripts-and-ai-agents)). |
+| **Processes** | Every running program, sorted by CPU, memory or disk activity, with a **Signature** column (signed, signed by a Windows catalog, unsigned, invalid). Switch to **Tree** to see which program started which. Select a program to see its details: image path, start time, threads, handles, integrity level and loaded DLLs. **Find DLL** lists the programs that have a given DLL or file loaded. **Suspend**, **Resume** and **End process tree** each ask you to confirm first. Fields that Windows only shows to administrators say *access denied (needs admin)*. Select one to lower its priority (so it slows down less important work), end it, or press **Explain this** to ask the AI chat what it is. **Export snapshot** saves the whole list as files (see [section 5](#5-headless-snapshots-for-scripts-and-ai-agents)). |
+| **Network** | TCP and UDP connections and listening ports, with the local and remote address and port, the state and the program that owns each one. Filter by TCP, UDP or listening, or search by program, address or port. |
 | **System Monitor** | The last 60 seconds of CPU (also per core), memory, disks and network as charts, with alerts for heavy use. |
 | **Battery** | Charge, charging or draining speed in watts, time left, how worn the battery is (compared with when it was new) and charge cycles, plus a 24-hour and 7-day chart. |
 
@@ -75,6 +76,7 @@ If a browser or antivirus held the file back, right-click the file, choose **Pro
 | **Services** | Windows services with status, start type and account. You can start, stop, restart or change the start type after you confirm. About 40 critical services are protected and cannot be changed. |
 | **Event Logs** | Recent critical, error and warning events from the System and Application logs, and failed sign-ins from the Security log (last 24 hours or 7 days). |
 | **Scheduled Tasks** | Every Task Scheduler job with status, next run and what it runs. Jobs that start from Temp, AppData or Downloads are flagged. You can enable or disable one after you confirm. |
+| **Startup entries** | Read-only list of what starts automatically: Run and RunOnce entries, Startup folders, scheduled tasks that run at logon or boot, and services that start automatically, each with its program and signature status. Unsigned entries are highlighted. |
 
 ### Security
 
@@ -96,7 +98,6 @@ These pages use an AI model. You do not need them to use the rest of Procwell. B
 | **Agents** | Scheduled checks (for example a daily health check) that write a summary. Anything they suggest waits in an approval queue for you. |
 | **Self-healing** | Every few minutes it checks the things that often go wrong (a stopped service, a nearly full system drive, Ollama not answering) and explains each finding: what it means and what to do. Safe fixes ask first. |
 | **AI providers** | Shows which AI tools are ready on this PC (Ollama, GitHub Copilot CLI, an OpenAI-compatible service) and lets you pick a model. API keys are kept in Windows Credential Manager. |
-| **GPU Trainer** | For NVIDIA graphics cards: shows the GPU live and runs a training program you chose only while you are away. |
 | **How local AI works** | A beginner's guide to tokens, context, Ollama, retrieval and fine-tuning. |
 
 ![Self-healing](screenshots/self-healing.png)
@@ -141,7 +142,7 @@ Programs that start with Windows are listed under **Security** (the *startup pro
 2. Procwell writes two files, one JSON file (for programs and AI) and one Markdown report (for people and AI), in `%LocalAppData%\Windows Toolbox\snapshots\`.
 3. Press **Open folder** to see them.
 
-The snapshot has the host (Windows version, CPU, memory, uptime) and every process: PID, parent, name, program path, CPU %, memory, start time and status, plus simple flags (*high_cpu*, *high_memory*, *running_from_temp*). It never contains command lines.
+The snapshot (schema version 2 since v0.12.0) has the host (Windows version, CPU, memory, uptime) and every process: PID, parent, name, program path, CPU %, memory, start time, status and digital signature, plus simple flags (*high_cpu*, *high_memory*, *running_from_temp*). It also lists the network endpoints and the startup entries, with signatures. It never contains command lines.
 
 ---
 
@@ -243,7 +244,7 @@ The folders are still called **Windows Toolbox** (the app's first name), so sett
 
 **Know my PC finds nothing.** Add a folder first. PDFs are listed but their text is not read yet, and files that look like credentials are never read.
 
-**GPU page says nvidia-smi was not found.** You need an NVIDIA graphics card and driver. AMD and Intel are not supported by the trainer.
+**GPU page says nvidia-smi was not found.** You need an NVIDIA graphics card and driver. The GPU reading needs an NVIDIA driver; the rest of the app works without it.
 
 **The snapshot has no command lines.** On purpose.
 

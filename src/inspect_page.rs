@@ -1,0 +1,616 @@
+//! Pages and panels for the v0.12.0 inspection features: process tree and details, signature
+//! column, "find DLL" search, suspend / resume / end tree, the Network page and the Startup
+//! entries page. All slow work runs on worker threads through `Job`.
+
+#![forbid(unsafe_code)]
+
+use std::collections::{HashMap, HashSet};
+
+use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
+use egui_extras::{Column, TableBuilder};
+
+use crate::autoruns::{self, Entry, Kind};
+use crate::icons as icon;
+use crate::inspect::{self, Detail, Sig, SigInfo};
+use crate::manage::{Job, Reload};
+use crate::netconn::{self, Endpoint, ProtoFilter};
+use crate::procs::{self, Protection};
+use crate::theme::{caption, card, muted, num, page_title, pill, semi, ACCENT, AMBER, GREEN, MUTED, RED};
+use crate::App;
+
+/// A confirmed action waiting for the user's yes.
+#[derive(Clone, Debug)]
+pub enum Pending {
+    Suspend { pid: u32, name: String, created: Option<u64> },
+    Resume { pid: u32, name: String, created: Option<u64> },
+    EndTree { pid: u32, name: String, created: Option<u64>, members: Vec<(u32, String)> },
+}
+
+pub type FindResult = (Vec<(u32, Vec<String>)>, usize);
+
+pub struct InspectUi {
+    pub tree: bool,
+    pub filter: String,
+    pub detail: Job<Detail>,
+    pub detail_pid: Option<u32>,
+    pub sigs: Job<HashMap<u32, SigInfo>>,
+    pub sig_cache: HashMap<u32, SigInfo>,
+    pub find_query: String,
+    pub find: Job<FindResult>,
+    pub find_done_for: Option<String>,
+    pub pending: Option<Pending>,
+    pub net: Job<Vec<Endpoint>>,
+    pub net_filter: ProtoFilter,
+    pub net_query: String,
+    pub autoruns: Job<Vec<Entry>>,
+    pub auto_query: String,
+    pub only_unsigned: bool,
+}
+
+impl Default for InspectUi {
+    fn default() -> Self {
+        Self {
+            tree: false,
+            filter: String::new(),
+            detail: Job::new(),
+            detail_pid: None,
+            sigs: Job::new(),
+            sig_cache: HashMap::new(),
+            find_query: String::new(),
+            find: Job::new(),
+            find_done_for: None,
+            pending: None,
+            net: Job::new(),
+            net_filter: ProtoFilter::All,
+            net_query: String::new(),
+            autoruns: Job::new(),
+            auto_query: String::new(),
+            only_unsigned: false,
+        }
+    }
+}
+
+pub(crate) fn sig_color(s: Sig) -> Color32 {
+    match s {
+        Sig::Signed | Sig::SignedCatalog => GREEN,
+        Sig::Unsigned | Sig::Invalid => AMBER,
+        _ => MUTED,
+    }
+}
+
+pub(crate) fn sig_text(i: &SigInfo) -> String {
+    match &i.signer {
+        Some(s) if i.status.is_signed() || i.status == Sig::Invalid => format!("{}: {s}", i.status.label()),
+        _ => i.status.label().to_owned(),
+    }
+}
+
+/// Paths of all processes, by PID (from the same source the snapshot uses).
+fn process_paths() -> Vec<(u32, String)> {
+    crate::mcp::host::Host::proc_meta(&crate::mcp::host::RealHost).into_iter().filter_map(|m| m.exe.map(|e| (m.pid, e))).collect()
+}
+
+impl App {
+    // ------------------------------------------------------------------ Processes: tree, details
+
+    /// Starts (or refreshes) the signature check of every process, at most one job at a time.
+    pub(crate) fn ensure_signatures(&mut self, ctx: &egui::Context) {
+        self.insp.sigs.poll();
+        if let Some(Ok(m)) = self.insp.sigs.data.as_ref() {
+            if self.insp.sig_cache != *m {
+                self.insp.sig_cache = m.clone();
+            }
+        }
+        let stale = self.insp.sigs.loaded_at.is_none() || self.insp.sigs.data.is_none();
+        if stale && !self.insp.sigs.loading() {
+            self.insp.sigs.start(ctx, || {
+                let paths = process_paths();
+                let list: Vec<String> = paths.iter().map(|(_, p)| p.clone()).collect();
+                let by_path = inspect::signatures(&list);
+                Ok(paths.into_iter().filter_map(|(pid, p)| by_path.get(&p).map(|s| (pid, s.clone()))).collect())
+            });
+        }
+    }
+
+    pub(crate) fn refresh_signatures(&mut self, ctx: &egui::Context) {
+        if !self.insp.sigs.loading() {
+            self.insp.sigs.data = None;
+            self.insp.sigs.loaded_at = None;
+            self.ensure_signatures(ctx);
+        }
+    }
+
+    pub(crate) fn sig_of(&self, pid: u32) -> SigInfo {
+        self.insp.sig_cache.get(&pid).cloned().unwrap_or_default()
+    }
+
+    /// Toolbar under the process actions: list/tree switch, filter, find DLL, refresh signatures.
+    pub(crate) fn inspect_toolbar(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(muted("View"));
+            ui.selectable_value(&mut self.insp.tree, false, "List");
+            ui.selectable_value(&mut self.insp.tree, true, "Tree");
+            ui.add_space(8.0);
+            ui.label(muted("Filter"));
+            ui.add(egui::TextEdit::singleline(&mut self.insp.filter).hint_text("name or PID").desired_width(160.0));
+            ui.add_space(8.0);
+            if ui
+                .button(format!("{}  Check signatures", icon::SEAL_CHECK))
+                .on_hover_text("Check the digital signature of every process again")
+                .clicked()
+            {
+                self.refresh_signatures(ui.ctx());
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label(muted("Find DLL or file"));
+            let r = ui.add(egui::TextEdit::singleline(&mut self.insp.find_query).hint_text("e.g. version.dll").desired_width(180.0));
+            let go = ui.button("Find").clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+            if go && !self.insp.find_query.trim().is_empty() && !self.insp.find.loading() {
+                let q = self.insp.find_query.clone();
+                let pids: Vec<u32> = self.sampler.rows.iter().map(|r| r.pid).collect();
+                self.insp.find_done_for = Some(q.clone());
+                self.insp.find.data = None;
+                self.insp.find.start(ui.ctx(), move || Ok(inspect::find_module(&q, &pids)));
+            }
+            if self.insp.find.loading() {
+                ui.spinner();
+            }
+        });
+        self.insp.find.poll();
+        if let (Some(q), Some(res)) = (self.insp.find_done_for.clone(), self.insp.find.data.as_ref()) {
+            match res {
+                Ok((hits, unreadable)) => {
+                    let names: HashMap<u32, String> = self.sampler.rows.iter().map(|r| (r.pid, r.name.clone())).collect();
+                    let mut pick = None;
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(caption(format!("{} process(es) have a module matching \"{q}\"", hits.len())));
+                        if *unreadable > 0 {
+                            ui.label(caption(format!("({unreadable} could not be read: protected or access denied)")));
+                        }
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        for (pid, mods) in hits.iter().take(60) {
+                            let n = names.get(pid).cloned().unwrap_or_default();
+                            if ui.small_button(format!("{n} ({pid})")).on_hover_text(mods.join("\n")).clicked() {
+                                pick = Some(*pid);
+                            }
+                        }
+                    });
+                    if let Some(p) = pick {
+                        self.select_process(p);
+                    }
+                }
+                Err(e) => {
+                    ui.label(RichText::new(e).color(RED));
+                }
+            }
+        }
+    }
+
+    /// Extra buttons for the selected process: details, suspend, resume, end tree.
+    pub(crate) fn inspect_actions(&mut self, ui: &mut Ui, pid: u32, name: &str, prot: Protection) {
+        let created = self.selected.as_ref().and_then(|s| s.created);
+        let busy = self.proc_ops.running > 0;
+        let can = prot != Protection::Critical && !busy;
+        if ui.add_enabled(can, egui::Button::new("Suspend")).on_hover_text("Pause all threads of this process").clicked() {
+            self.insp.pending = Some(Pending::Suspend { pid, name: name.to_owned(), created });
+        }
+        if ui.add_enabled(can, egui::Button::new("Resume")).on_hover_text("Let a suspended process run again").clicked() {
+            self.insp.pending = Some(Pending::Resume { pid, name: name.to_owned(), created });
+        }
+        if ui.add_enabled(can, egui::Button::new(RichText::new("End process tree…").color(RED))).clicked() {
+            let pids: Vec<u32> = self.sampler.rows.iter().map(|r| r.pid).collect();
+            let desc = inspect::descendants(pid, &pids, &self.sampler.parents, &HashMap::new());
+            let members =
+                desc.iter().filter_map(|d| self.sampler.rows.iter().find(|r| r.pid == *d).map(|r| (r.pid, r.name.clone()))).collect();
+            self.insp.pending = Some(Pending::EndTree { pid, name: name.to_owned(), created, members });
+        }
+    }
+
+    pub(crate) fn pending_dialog(&mut self, ctx: &egui::Context) {
+        let Some(p) = self.insp.pending.clone() else { return };
+        let mut close = false;
+        let title = match &p {
+            Pending::Suspend { .. } => "Suspend process?",
+            Pending::Resume { .. } => "Resume process?",
+            Pending::EndTree { .. } => "End process tree?",
+        };
+        egui::Window::new(title).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            match &p {
+                Pending::Suspend { pid, name, .. } => {
+                    ui.label(format!("Suspend {name} (PID {pid})? It stops running until you resume it. Suspending a program that others depend on can freeze them."));
+                }
+                Pending::Resume { pid, name, .. } => {
+                    ui.label(format!("Resume {name} (PID {pid})?"));
+                }
+                Pending::EndTree { pid, name, members, .. } => {
+                    ui.label(format!("End {name} (PID {pid}) and its {} child process(es)? Unsaved data in them will be lost.", members.len()));
+                    for (cp, cn) in members.iter().take(15) {
+                        ui.label(caption(format!("{cn} ({cp})")));
+                    }
+                    if members.len() > 15 {
+                        ui.label(caption(format!("… and {} more", members.len() - 15)));
+                    }
+                    let protected: Vec<String> = members
+                        .iter()
+                        .filter(|(cp, cn)| procs::protection(*cp, cn) == Protection::Critical)
+                        .map(|(_, cn)| cn.clone())
+                        .collect();
+                    if !protected.is_empty() {
+                        ui.label(RichText::new(format!("Protected processes in this tree are skipped: {}", protected.join(", "))).color(AMBER));
+                    }
+                }
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("Confirm").clicked() {
+                    self.run_pending(ctx, p.clone());
+                    close = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    close = true;
+                }
+            });
+        });
+        if close {
+            self.insp.pending = None;
+        }
+    }
+
+    fn run_pending(&mut self, ctx: &egui::Context, p: Pending) {
+        if self.proc_ops.running > 0 {
+            self.status = "A process action is already running".to_owned();
+            return;
+        }
+        match p {
+            Pending::Suspend { pid, name, created } => {
+                self.status = format!("Suspending {name}…");
+                self.proc_ops.run(ctx, Reload::Processes, move || {
+                    procs::suspend(pid, &name, created)?;
+                    Ok(format!("Suspended {name} (PID {pid})"))
+                });
+            }
+            Pending::Resume { pid, name, created } => {
+                self.status = format!("Resuming {name}…");
+                self.proc_ops.run(ctx, Reload::Processes, move || {
+                    procs::resume(pid, &name, created)?;
+                    Ok(format!("Resumed {name} (PID {pid})"))
+                });
+            }
+            Pending::EndTree { pid, name, created, members } => {
+                self.status = format!("Ending {name} and its children…");
+                self.proc_ops.run(ctx, Reload::EndedProcess, move || {
+                    // Children first (deepest last in the list, so reverse), then the root.
+                    let mut ended = 0;
+                    let mut failed = Vec::new();
+                    for (cp, cn) in members.iter().rev() {
+                        if procs::protection(*cp, cn) == Protection::Critical {
+                            continue;
+                        }
+                        let created = procs::creation_time(*cp);
+                        match procs::terminate(*cp, cn, created) {
+                            Ok(()) => ended += 1,
+                            Err(e) => failed.push(format!("{cn} ({cp}): {e}")),
+                        }
+                    }
+                    procs::terminate(pid, &name, created).map_err(|e| format!("could not end {name} (PID {pid}): {e}"))?;
+                    let mut msg = format!("Ended {name} (PID {pid}) and {ended} child process(es)");
+                    if !failed.is_empty() {
+                        msg.push_str(&format!("; {} could not be ended: {}", failed.len(), failed.join("; ")));
+                    }
+                    Ok(msg)
+                });
+            }
+        }
+    }
+
+    /// Details of the selected process.
+    pub(crate) fn detail_panel(&mut self, ui: &mut Ui, pid: u32, name: &str) {
+        self.insp.detail.poll();
+        if self.insp.detail_pid != Some(pid) && !self.insp.detail.loading() {
+            self.insp.detail_pid = Some(pid);
+            self.insp.detail.data = None;
+            let n = name.to_owned();
+            self.insp.detail.start(ui.ctx(), move || Ok(inspect::detail(pid, &n)));
+        }
+        card(ui, |ui| {
+            ui.label(semi(format!("Details: {name} (PID {pid})")));
+            let Some(res) = self.insp.detail.data.as_ref() else {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(muted("Reading…"));
+                });
+                return;
+            };
+            let d = match res {
+                Ok(d) => d,
+                Err(e) => {
+                    ui.label(RichText::new(e).color(RED));
+                    return;
+                }
+            };
+            if d.gone {
+                ui.label(muted("This process has ended."));
+            }
+            let row = |ui: &mut Ui, k: &str, v: String| {
+                ui.label(muted(k));
+                ui.label(v);
+                ui.end_row();
+            };
+            egui::Grid::new("proc_detail").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
+                row(ui, "Image path", d.path.clone().or_else(|| d.path_note.clone()).unwrap_or_else(|| "-".into()));
+                row(ui, "Started", d.started.clone().unwrap_or_else(|| "-".into()));
+                row(ui, "Threads", d.threads.map_or_else(|| "-".into(), |n| n.to_string()));
+                row(ui, "Handles", d.handles.map_or_else(|| inspect::ACCESS_DENIED.into(), |n| n.to_string()));
+                row(ui, "Integrity level", d.integrity.clone().or_else(|| d.integrity_note.clone()).unwrap_or_else(|| "-".into()));
+                ui.label(muted("Signature"));
+                ui.label(RichText::new(sig_text(&d.signature)).color(sig_color(d.signature.status)));
+                ui.end_row();
+            });
+            let title = format!("Loaded modules ({})", d.modules.len());
+            egui::CollapsingHeader::new(title).id_salt("mods").show(ui, |ui| {
+                if let Some(n) = &d.modules_note {
+                    ui.label(muted(n));
+                }
+                egui::ScrollArea::vertical().max_height(220.0).id_salt("mods_scroll").show(ui, |ui| {
+                    for m in &d.modules {
+                        ui.label(caption(format!("{}  —  {}", m.name, m.path))).on_hover_text(&m.path);
+                    }
+                });
+            });
+        });
+    }
+
+    /// The process table as a tree.
+    pub(crate) fn process_tree_table(&mut self, ui: &mut Ui) {
+        let rows = self.sorted_rows();
+        let by_pid: HashMap<u32, &procs::ProcRow> = rows.iter().map(|r| (r.pid, r)).collect();
+        // Stable order: by name, so the tree does not jump as CPU numbers change.
+        let mut pids: Vec<u32> = rows.iter().map(|r| r.pid).collect();
+        pids.sort_by_key(|p| by_pid[p].name.to_ascii_lowercase());
+        let keep: Option<HashSet<u32>> = if self.insp.filter.trim().is_empty() {
+            None
+        } else {
+            Some(pids.iter().copied().filter(|p| inspect::matches_query(&by_pid[p].name, *p, &self.insp.filter)).collect())
+        };
+        let lines = inspect::build_tree(&pids, &self.sampler.parents, &HashMap::new(), keep.as_ref());
+        let selected_pid = self.selected.as_ref().map(|s| s.pid);
+        let mut clicked = None;
+        let sigs: HashMap<u32, SigInfo> = lines.iter().map(|l| (l.pid, self.sig_of(l.pid))).collect();
+        // Leave room below the tree for the details of the selected process.
+        let tree_height = if self.selected.is_some() { (ui.available_height() - 330.0).max(200.0) } else { ui.available_height() - 8.0 };
+        TableBuilder::new(ui)
+            .striped(true)
+            .sense(egui::Sense::click())
+            .cell_layout(Layout::left_to_right(Align::Center))
+            .max_scroll_height(tree_height)
+            .column(Column::remainder().at_least(220.0))
+            .column(Column::exact(70.0))
+            .column(Column::exact(70.0))
+            .column(Column::exact(90.0))
+            .column(Column::exact(190.0))
+            .header(30.0, |mut h| {
+                for t in ["Process", "PID", "CPU", "Memory", "Signature"] {
+                    h.col(|ui| {
+                        ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED));
+                    });
+                }
+            })
+            .body(|body| {
+                body.rows(28.0, lines.len(), |mut row| {
+                    let l = lines[row.index()];
+                    let Some(r) = by_pid.get(&l.pid) else { return };
+                    row.set_selected(selected_pid == Some(l.pid));
+                    row.col(|ui| {
+                        ui.add_space(4.0 + l.depth as f32 * 16.0);
+                        if l.children > 0 {
+                            ui.label(RichText::new(icon::CARET_DOWN).size(11.0).color(MUTED));
+                        }
+                        ui.label(&r.name);
+                    });
+                    row.col(|ui| {
+                        ui.label(num(r.pid.to_string()).color(MUTED));
+                    });
+                    row.col(|ui| {
+                        ui.label(num(format!("{:.1}%", r.cpu)));
+                    });
+                    row.col(|ui| {
+                        ui.label(num(procs::fmt_bytes(r.mem_bytes)));
+                    });
+                    row.col(|ui| {
+                        let s = &sigs[&l.pid];
+                        let t = RichText::new(s.status.label()).color(sig_color(s.status));
+                        ui.label(if s.status.is_warning() { t.strong() } else { t }).on_hover_text(sig_text(s));
+                    });
+                    if row.response().clicked() {
+                        clicked = Some(l.pid);
+                    }
+                });
+            });
+        if let Some(p) = clicked {
+            self.select_process(p);
+        }
+    }
+
+    // ------------------------------------------------------------------ Network page
+
+    pub(crate) fn network_ui(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.y = 12.0;
+        page_title(ui, icon::NETWORK, "Network", "TCP and UDP endpoints per process (read-only)");
+        self.insp.net.poll();
+        if self.insp.net.data.is_none() && !self.insp.net.loading() {
+            self.insp.net.start(ui.ctx(), netconn::endpoints);
+        }
+        card(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for f in [ProtoFilter::All, ProtoFilter::Tcp, ProtoFilter::Udp, ProtoFilter::Listening] {
+                    ui.selectable_value(&mut self.insp.net_filter, f, f.label());
+                }
+                ui.add_space(8.0);
+                ui.label(muted("Search"));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.insp.net_query)
+                        .hint_text("process, PID, address, port, state")
+                        .desired_width(240.0),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button("Refresh").clicked() && !self.insp.net.loading() {
+                        self.insp.net.data = None;
+                        self.insp.net.start(ui.ctx(), netconn::endpoints);
+                    }
+                });
+            });
+        });
+        let Some(res) = self.insp.net.data.as_ref() else {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(muted("Reading network endpoints…"));
+            });
+            return;
+        };
+        let all = match res {
+            Ok(v) => v,
+            Err(e) => {
+                ui.label(RichText::new(e).color(RED));
+                return;
+            }
+        };
+        let shown = netconn::filter(all, self.insp.net_filter, &self.insp.net_query);
+        ui.label(caption(format!("{} of {} endpoints", shown.len(), all.len())));
+        TableBuilder::new(ui)
+            .striped(true)
+            .cell_layout(Layout::left_to_right(Align::Center))
+            .column(Column::exact(50.0))
+            .column(Column::remainder().at_least(150.0))
+            .column(Column::remainder().at_least(150.0))
+            .column(Column::exact(100.0))
+            .column(Column::exact(64.0))
+            .column(Column::exact(170.0))
+            .header(30.0, |mut h| {
+                for t in ["Proto", "Local", "Remote", "State", "PID", "Process"] {
+                    h.col(|ui| {
+                        ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED));
+                    });
+                }
+            })
+            .body(|body| {
+                body.rows(26.0, shown.len(), |mut row| {
+                    let e = shown[row.index()];
+                    row.col(|ui| {
+                        ui.label(e.proto.label());
+                    });
+                    row.col(|ui| {
+                        ui.label(num(e.local()));
+                    });
+                    row.col(|ui| {
+                        ui.label(num(e.remote()));
+                    });
+                    row.col(|ui| {
+                        ui.label(&e.state);
+                    });
+                    row.col(|ui| {
+                        ui.label(num(e.pid.to_string()).color(MUTED));
+                    });
+                    row.col(|ui| {
+                        ui.label(&e.process);
+                    });
+                });
+            });
+    }
+
+    // ------------------------------------------------------------------ Startup entries page
+
+    pub(crate) fn autoruns_ui(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.y = 12.0;
+        page_title(
+            ui,
+            icon::PLAY_CIRCLE,
+            "Startup entries",
+            "What starts automatically: Run keys, Startup folders, logon and boot tasks, auto-start services (read-only)",
+        );
+        self.insp.autoruns.poll();
+        if self.insp.autoruns.data.is_none() && !self.insp.autoruns.loading() {
+            self.insp.autoruns.start(ui.ctx(), || Ok(autoruns::collect()));
+        }
+        card(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(muted("Search"));
+                ui.add(egui::TextEdit::singleline(&mut self.insp.auto_query).hint_text("name, program, location").desired_width(240.0));
+                ui.checkbox(&mut self.insp.only_unsigned, "Only unsigned or invalid");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button("Refresh").clicked() && !self.insp.autoruns.loading() {
+                        self.insp.autoruns.data = None;
+                        self.insp.autoruns.start(ui.ctx(), || Ok(autoruns::collect()));
+                    }
+                });
+            });
+        });
+        let Some(res) = self.insp.autoruns.data.as_ref() else {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(muted("Reading startup entries and checking signatures…"));
+            });
+            return;
+        };
+        let all = match res {
+            Ok(v) => v,
+            Err(e) => {
+                ui.label(RichText::new(e).color(RED));
+                return;
+            }
+        };
+        let shown: Vec<&Entry> = all
+            .iter()
+            .filter(|e| autoruns::matches(e, &self.insp.auto_query))
+            .filter(|e| !self.insp.only_unsigned || e.signature.status.is_warning())
+            .collect();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(caption(format!("{} of {} entries", shown.len(), all.len())));
+            let u = autoruns::unsigned_count(all);
+            if u > 0 {
+                pill(ui, Some(icon::WARNING), &format!("{u} unsigned or invalid"), AMBER);
+            }
+        });
+        let _ = ACCENT;
+        TableBuilder::new(ui)
+            .striped(true)
+            .cell_layout(Layout::left_to_right(Align::Center))
+            .column(Column::exact(120.0))
+            .column(Column::exact(170.0))
+            .column(Column::initial(160.0).at_least(100.0))
+            .column(Column::remainder().at_least(200.0))
+            .column(Column::exact(200.0))
+            .header(30.0, |mut h| {
+                for t in ["Type", "Location", "Name", "Program", "Signature"] {
+                    h.col(|ui| {
+                        ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED));
+                    });
+                }
+            })
+            .body(|body| {
+                body.rows(26.0, shown.len(), |mut row| {
+                    let e = shown[row.index()];
+                    row.col(|ui| {
+                        ui.label(e.kind.label());
+                    });
+                    row.col(|ui| {
+                        ui.label(caption(&e.location)).on_hover_text(&e.location);
+                    });
+                    row.col(|ui| {
+                        let t = if e.enabled { e.name.clone() } else { format!("{} (disabled)", e.name) };
+                        ui.label(t);
+                    });
+                    row.col(|ui| {
+                        ui.label(caption(&e.program)).on_hover_text(&e.program);
+                    });
+                    row.col(|ui| {
+                        let s = &e.signature;
+                        let t = RichText::new(sig_text(s)).color(sig_color(s.status));
+                        ui.label(if s.status.is_warning() { t.strong() } else { t });
+                    });
+                });
+            });
+        let _ = Kind::RunKey;
+    }
+}

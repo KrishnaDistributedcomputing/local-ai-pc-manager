@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "procwell",
   "display_name": "Procwell",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Read-only view of your Windows PC for AI assistants: processes, CPU, memory, GPU, battery, security.",
   "long_description": "Procwell lets an AI assistant look at this Windows PC: what is using CPU, memory and disk, GPU and battery status, usage trends, startup apps, services, installed apps, security checks and the app's own self-healing findings, and a snapshot of every running process (JSON or Markdown). Everything is redacted (user name, PC name, profile paths, e-mail, IP and MAC addresses) and nothing leaves the PC from this server. This package is read-only.",
   "author": {
@@ -49,6 +49,11 @@
     { "name": "installed_apps", "description": "Installed programs." },
     { "name": "recent_health_findings", "description": "Self-healing findings with plain explanations." },
     { "name": "snapshot_processes", "description": "Every running process as JSON or a Markdown report, with flags and top-N lists (no command lines)." }
+    { "name": "process_modules", "description": "One process: image path, start time, threads, handles, integrity, signature and loaded modules." },
+    { "name": "find_dll", "description": "Which processes have a DLL or file loaded." },
+    { "name": "process_signatures", "description": "Digital signature of each running program." },
+    { "name": "network_endpoints", "description": "TCP and UDP endpoints with the owning process." },
+    { "name": "startup_entries", "description": "Read-only startup entries with signatures." },
   ],
   "prompts": [
     { "name": "why_is_my_pc_slow", "description": "Find the likely cause of a slow PC.", "text": "Use the Procwell tools to find out why this PC is slow and explain it in plain words." },

@@ -159,7 +159,7 @@ impl App {
         if self.heal.engine.settings.mode(Check::GpuTemp) != Mode::Off
             && self.heal.next_at.saturating_duration_since(now) < Duration::from_secs(20)
         {
-            self.trainer.gpu.want(Duration::from_secs(30));
+            self.gpu.want(Duration::from_secs(30));
         }
         if now >= self.heal.next_at && self.heal.round.is_none() && !self.sampler.rows.is_empty() {
             self.heal.next_at = now + every;
@@ -172,16 +172,14 @@ impl App {
     }
 
     fn start_heal_round(&mut self, ctx: &egui::Context) {
-        let view = self.trainer.trainer.view();
         let progress = self.know.know.progress();
         let input = CollectInput {
             settings: self.heal.engine.settings.clone(),
             procs: self.sampler.rows.clone(),
             disks: self.sampler.disk_rows.clone(),
             have_stats: !self.sampler.rows.is_empty(),
-            gpu_temp: self.trainer.gpu.snapshot().max_temp(),
-            gpu_limit: view.config.max_temp_c,
-            trainer_running: view.phase == crate::trainer::Phase::Running,
+            gpu_temp: self.gpu.snapshot().max_temp(),
+            gpu_limit: crate::heal::GPU_TEMP_LIMIT_C,
             battery: self.battery_obs(),
             crash: self.heal.crash.clone(),
             safe_mode: self.heal.safe,
@@ -222,7 +220,7 @@ impl App {
         if self.heal.safe {
             notice(ui, AMBER, |ui| {
                 ui.label(semi(format!("{}  Safe mode", icon::WARNING)).color(AMBER));
-                ui.label(ink("Procwell crashed twice within 5 minutes, so it restarted with the basic renderer. The GPU Trainer, Know my PC re-scans, scheduled agents and automatic fixes are switched off until you close the app and open it again normally."));
+                ui.label(ink("Procwell crashed twice within 5 minutes, so it restarted with the basic renderer. Know my PC re-scans, scheduled agents and automatic fixes are switched off until you close the app and open it again normally."));
                 crate::feedback::report_button(
                     ui,
                     "Procwell crashed twice and restarted in safe mode",
@@ -624,7 +622,7 @@ fn check_blurb(c: Check) -> &'static str {
         Check::Ollama => "Ollama is installed but does not answer on this PC. Fix: start it again, as you, from its normal folder.",
         Check::Disk => "The system drive is nearly full. Fix: delete files in your Temp folder that nobody has touched for 7 days, plus this app's own leftovers. Deleting cannot be undone, so it asks first.",
         Check::Hog => "One program has used most of the CPU (or a lot of memory) for many minutes. Fix: lower its priority so the PC stays responsive. It is never closed.",
-        Check::GpuTemp => "The GPU is hotter than the limit you set for the GPU Trainer. This only tells you; the Trainer stops itself above that limit.",
+        Check::GpuTemp => "The GPU is hotter than the safety limit. This only tells you; let it cool before heavy GPU work.",
         Check::Config => "A settings file cannot be read. Fix: put the last good backup back. The damaged file is kept next to it.",
         Check::Index => "The Know my PC index cannot be read. Fix: put back the last good copy (made at most once a day). The damaged one is kept.",
         Check::Battery => "The battery is below 15% and in use, its health has fallen below 70%, or the PC is using far more power than usual on battery. This only tells you; nothing is changed.",
