@@ -178,7 +178,10 @@ fn wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
     // path that tripped Control Flow Guard in v0.8.0 (GPU vendor ICD + GetProcAddress).
     // OpenGL remains available as a separate glow fallback (possibly in a new process).
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut opts.wgpu_setup {
-        setup.instance_descriptor.backends = eframe::wgpu::Backends::DX12 | eframe::wgpu::Backends::VULKAN;
+        // Windows: Direct3D 12 only. Also loading the Vulkan loader and probing Vulkan drivers
+        // slowed start-up; if Direct3D 12 fails, the glow (OpenGL) fallback still runs in a new process.
+        setup.instance_descriptor.backends =
+            if cfg!(windows) { eframe::wgpu::Backends::DX12 } else { eframe::wgpu::Backends::DX12 | eframe::wgpu::Backends::VULKAN };
     }
     opts
 }
@@ -209,6 +212,7 @@ fn launch(choice: RendererChoice) -> Result<(), eframe::Error> {
         options_for(choice),
         Box::new(|cc| {
             diag("renderer ready, constructing the app");
+            crate::perf::mark("renderer ready");
             // A window can be forced past the GPU's maximum texture size (for example by another
             // program calling SetWindowPos with a huge size). wgpu treats that validation error as
             // fatal by default; log it instead so the app stays alive and can shrink itself.
@@ -217,7 +221,9 @@ fn launch(choice: RendererChoice) -> Result<(), eframe::Error> {
                     eprintln!("wgpu error (ignored): {e}");
                 }));
             }
-            Ok(Box::new(App::new(&cc.egui_ctx)))
+            let app = App::new(&cc.egui_ctx);
+            crate::perf::mark("app constructed");
+            Ok(Box::new(app))
         }),
     )
 }
@@ -277,6 +283,7 @@ pub fn run() -> Result<(), eframe::Error> {
     install_panic_hook(headless);
     crate::perf::mark_start();
     diag("process hardening done");
+    crate::perf::mark("hardening done");
 
     // The crash watchdog (v0.9.4): a windowless copy that only waits for the app to end.
     if let Some(pid) = crate::watchdog::parse_arg(&args) {
@@ -294,13 +301,26 @@ pub fn run() -> Result<(), eframe::Error> {
     // crash watchdog (Windows only; never in the preview build).
     let tracked = !crate::llm::demo_mode() && std::env::var_os("TOOLBOX_SHOT_DIR").is_none();
     if tracked {
+        crate::perf::mark("before session/watchdog");
         let crash = crate::heal_ops::session_begin(cmd::now_unix(), safe_mode(), has_flag(&args, "--recovered"));
         *PREV_CRASH.lock().unwrap_or_else(|e| e.into_inner()) = crash;
-        if crate::heal::HealSettings::load().watchdog {
-            if let Err(e) = crate::watchdog::spawn_helper() {
-                diag(&e);
+        // Starting the watchdog launches a second copy of this exe, which took up to ~0.7 s on a
+        // cold start. Do it on a thread once the first frame is on screen.
+        std::thread::spawn(|| {
+            while !crate::perf::first_frame_done() {
+                std::thread::sleep(std::time::Duration::from_millis(20));
             }
-        }
+            if crate::heal::HealSettings::load().watchdog {
+                if let Err(e) = crate::watchdog::spawn_helper() {
+                    diag(&e);
+                }
+            }
+            crate::perf::mark("watchdog started (after first frame)");
+        });
+    }
+    crate::perf::mark("session done");
+    if !headless {
+        crate::procs::Sampler::spawn_early();
     }
     let r = run_window(&args);
     if tracked {
@@ -322,7 +342,12 @@ fn run_window(args: &[String]) -> Result<(), eframe::Error> {
     {
         let forced = renderer_from_args(args);
         let already_fallback = std::env::var_os("WINDOWS_TOOLBOX_RENDERER_FALLBACK").is_some();
-        let choice = forced.unwrap_or(if already_fallback { RendererChoice::Glow } else { RendererChoice::Wgpu });
+        // OpenGL (glow) by default since v0.14.0: measured on the PC, the first frame came after
+        // ~0.3-0.4 s with glow versus ~1.3-2 s with wgpu (Direct3D 12). wgpu stays available with
+        // --renderer=wgpu. Control Flow Guard, the reason wgpu became the default in v0.8.0, has
+        // been off since v0.8.1.
+        let _ = already_fallback;
+        let choice = forced.unwrap_or(RendererChoice::Glow);
 
         match launch(choice) {
             Ok(()) => {

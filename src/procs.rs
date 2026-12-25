@@ -4,6 +4,10 @@
 #![allow(unsafe_code)]
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+
+type Early = Option<(Receiver<Stats>, Sender<()>)>;
+static EARLY: std::sync::Mutex<Early> = std::sync::Mutex::new(None);
+static EARLY_CTX: std::sync::Mutex<Option<eframe::egui::Context>> = std::sync::Mutex::new(None);
 use std::time::{Duration, Instant};
 
 use sysinfo::{DiskRefreshKind, Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -237,21 +241,59 @@ pub struct Sampler {
 
 impl Sampler {
     pub fn spawn(ctx: eframe::egui::Context) -> Self {
+        let early = EARLY.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let (rx, wake) = match early {
+            // Started before the window existed: just give it the context for repaints.
+            Some((rx, wake)) => {
+                *EARLY_CTX.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctx);
+                (rx, wake)
+            }
+            None => Self::start_thread(Some(ctx)),
+        };
+        Self { rx, wake }
+    }
+
+    /// Starts the sampler thread before the renderer is initialised, so the first process
+    /// snapshot is ready by the time the first frame is drawn.
+    pub fn spawn_early() {
+        let (rx, wake) = Self::start_thread(None);
+        *EARLY.lock().unwrap_or_else(|e| e.into_inner()) = Some((rx, wake));
+    }
+
+    fn start_thread(ctx: Option<eframe::egui::Context>) -> (Receiver<Stats>, Sender<()>) {
+        if let Some(c) = ctx {
+            *EARLY_CTX.lock().unwrap_or_else(|e| e.into_inner()) = Some(c);
+        }
         let (tx, rx) = channel();
         let (wake, wake_rx) = channel::<()>();
         std::thread::Builder::new()
             .name("sampler".to_owned())
             .spawn(move || {
+                let ctx_repaint = || {
+                    if let Some(c) = EARLY_CTX.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                        c.request_repaint();
+                    }
+                };
                 let mut engine = Engine::new();
                 engine.all_io = false; // the first reading had them; later ones only for the Processes page
+                                       // The first CPU figures need two readings; take the second one soon (300 ms)
+                                       // instead of after the normal 2 s period.
+                if tx.send(engine.s.clone()).is_err() {
+                    return;
+                }
+                crate::perf::mark(&format!("sampler sent a snapshot ({} processes)", engine.s.rows.len()));
+                ctx_repaint();
+                std::thread::sleep(Duration::from_millis(300));
+                engine.refresh();
                 loop {
                     if tx.send(engine.s.clone()).is_err() {
                         break; // the window has closed
                     }
+                    crate::perf::mark(&format!("sampler sent a snapshot ({} processes)", engine.s.rows.len()));
                     // Only a page with live numbers needs a new frame for every reading; the others pick
                     // the reading up whenever they next draw (the usage history asks for one every 10 s).
                     if crate::pace::live() {
-                        ctx.request_repaint();
+                        ctx_repaint();
                     }
                     match wake_rx.recv_timeout(crate::pace::sample_every()) {
                         Ok(()) | Err(RecvTimeoutError::Timeout) => {}
@@ -262,7 +304,7 @@ impl Sampler {
                 }
             })
             .expect("failed to start the sampler thread");
-        Self { rx, wake }
+        (rx, wake)
     }
 
     /// The newest snapshot, if one arrived since the last call.
@@ -323,7 +365,10 @@ impl Engine {
             demo::seed(&mut e.s);
             return e;
         }
+        // Light first snapshot: no per-process disk counters, so the Dashboard gets rows sooner.
+        e.all_io = false;
         e.refresh();
+        e.all_io = true;
         e
     }
     fn refresh(&mut self) {

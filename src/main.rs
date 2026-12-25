@@ -664,6 +664,7 @@ impl eframe::App for App {
             static FIRST: AtomicBool = AtomicBool::new(false);
             if !FIRST.swap(true, Ordering::Relaxed) {
                 perf::mark("first frame");
+                perf::set_first_frame_done();
             }
             static DATA: AtomicBool = AtomicBool::new(false);
             if !self.sampler.rows.is_empty() && !DATA.swap(true, Ordering::Relaxed) {
