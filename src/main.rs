@@ -669,6 +669,21 @@ impl eframe::App for App {
             if !self.sampler.rows.is_empty() && !DATA.swap(true, Ordering::Relaxed) {
                 perf::mark("dashboard has process data");
             }
+            // Frames per 5 s, to see whether the UI keeps repainting while idle.
+            use std::sync::atomic::AtomicU64;
+            static FRAMES: AtomicU64 = AtomicU64::new(0);
+            static WINDOW: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+            let n = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
+            let mut w = WINDOW.lock().unwrap_or_else(|e| e.into_inner());
+            match *w {
+                None => *w = Some(std::time::Instant::now()),
+                Some(t) if t.elapsed() >= std::time::Duration::from_secs(5) => {
+                    perf::mark(&format!("{n} frames in {:.1} s on {:?}", t.elapsed().as_secs_f32(), self.tab));
+                    FRAMES.store(0, Ordering::Relaxed);
+                    *w = Some(std::time::Instant::now());
+                }
+                Some(_) => {}
+            }
         }
         theme::follow_system(ctx);
         self.winplace.tick(ctx);

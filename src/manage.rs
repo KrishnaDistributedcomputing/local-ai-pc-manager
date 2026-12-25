@@ -69,9 +69,8 @@ impl<T: Send + 'static> Job<T> {
     /// Like `ensure`, but also reloads in the background when the cached result is older than
     /// `ttl`. The old result stays on screen while the new one loads.
     pub fn ensure_ttl(&mut self, ctx: &egui::Context, ttl: std::time::Duration, f: impl FnOnce() -> Result<T, String> + Send + 'static) {
-        if self.data.is_none() {
-            self.start(ctx, f);
-        } else if self.rx.is_none() && self.loaded_instant.is_some_and(|t| t.elapsed() > ttl) {
+        let stale = self.data.is_some() && self.loaded_instant.is_some_and(|t| t.elapsed() > ttl);
+        if self.data.is_none() || (stale && self.rx.is_none()) {
             self.start(ctx, f);
         }
     }
