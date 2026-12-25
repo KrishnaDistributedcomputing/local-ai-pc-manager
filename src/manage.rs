@@ -742,7 +742,10 @@ impl<T: Clone> Job<T> {
     /// Shared handle to the loaded value. The value is copied once per load, not once per frame,
     /// so pages can hold it while drawing and still change `self`.
     pub fn ok_rc(&mut self) -> Option<std::rc::Rc<T>> {
-        let ok = self.data.as_ref().and_then(|r| r.as_ref().ok())?;
+        let Some(ok) = self.data.as_ref().and_then(|r| r.as_ref().ok()) else {
+            self.shared = None;
+            return None;
+        };
         if !matches!(&self.shared, Some((g, _)) if *g == self.generation) {
             self.shared = Some((self.generation, std::rc::Rc::new(ok.clone())));
         }

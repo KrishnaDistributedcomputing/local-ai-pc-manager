@@ -15,9 +15,9 @@ use std::time::Instant;
 /// Stop after this many entries so a scan of a whole drive cannot run for ever.
 pub const MAX_ENTRIES: u64 = 3_000_000;
 /// Levels of sub-folders kept for drilling into the treemap.
-const MAX_DEPTH: usize = 12;
+const MAX_DEPTH: usize = 6;
 /// Children kept per folder (the rest are summed up as "Other").
-const MAX_CHILDREN: usize = 60;
+const MAX_CHILDREN: usize = 30;
 
 #[derive(Clone, Debug, Default)]
 pub struct Node {
@@ -82,6 +82,8 @@ impl Walker<'_> {
             }
         };
         let mut kids = Vec::new();
+        let mut own_files_bytes = 0u64;
+        let mut own_files = 0u64;
         for entry in entries.flatten() {
             if self.progress.cancel.load(Ordering::Relaxed) {
                 break;
@@ -111,16 +113,24 @@ impl Walker<'_> {
                 node.folders += child.folders + 1;
                 add_child(&mut kids, child, depth < MAX_DEPTH);
             } else if meta.is_file() {
+                // File-level nodes are not kept: on a full drive they were millions of small
+                // allocations. The folder keeps the totals, and one "Files" entry per folder
+                // stands for all of its files so the charts still add up.
                 let len = meta.len();
                 node.bytes += len;
                 node.files += 1;
                 self.progress.bytes.fetch_add(len, Ordering::Relaxed);
-                add_child(
-                    &mut kids,
-                    Node { name: name_of(&path), path: path.display().to_string(), bytes: len, files: 1, ..Default::default() },
-                    depth < MAX_DEPTH,
-                );
+                own_files_bytes += len;
+                own_files += 1;
             }
+        }
+        if own_files > 0 && depth < MAX_DEPTH {
+            kids.push(Node {
+                name: if own_files == 1 { "1 file".to_owned() } else { format!("{} files", crate::procs::group_thousands(own_files)) },
+                bytes: own_files_bytes,
+                files: own_files,
+                ..Default::default()
+            });
         }
         node.children = if depth < MAX_DEPTH { keep_top(kids) } else { Vec::new() };
         node
@@ -340,7 +350,8 @@ mod tests {
         assert_eq!(r.root.files, 3);
         assert_eq!(r.root.folders, 2);
         assert_eq!(r.root.children[0].name, "big");
-        assert_eq!(r.root.children[0].children[0].name, "a.bin");
+        assert_eq!(r.root.children[0].children[0].name, "1 file");
+        assert_eq!(r.root.children[0].children[0].bytes, 5000);
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -353,8 +364,8 @@ mod tests {
         assert_eq!(kept.len(), MAX_CHILDREN + 1);
         assert_eq!(kept[0].bytes, 499);
         let other = kept.last().unwrap();
-        assert!(other.name.starts_with("Other (440 items)"), "{}", other.name);
-        assert_eq!(other.bytes, (0..440u64).sum::<u64>());
+        assert!(other.name.starts_with(&format!("Other ({} items)", 500 - MAX_CHILDREN)), "{}", other.name);
+        assert_eq!(other.bytes, (0..(500 - MAX_CHILDREN as u64)).sum::<u64>());
         assert!(other.children.is_empty());
     }
 

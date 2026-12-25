@@ -747,6 +747,10 @@ impl eframe::App for App {
             }
             if self.prev_tab == Tab::DiskUsage {
                 self.cancel_disk_scan();
+                // Free the scan tree when the page closes; the last result is not kept.
+                self.sysx.disk.data = None;
+                let _ = self.sysx.disk.ok_rc(); // drops the shared copy too
+                self.sysx.disk_nav.clear();
             }
             if self.tab == Tab::Feedback && self.prev_tab != Tab::Feedback {
                 self.feedback.from_page = guide::for_tab(self.prev_tab).title.to_owned();

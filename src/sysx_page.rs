@@ -187,7 +187,7 @@ impl App {
                                 })
                                 .collect(),
                         };
-                        views::sunburst(ui, "viz_sun", &root, 440.0)
+                        views::sunburst(ui, "viz_sun", &root, views::fit_height(ui, 8.0, 440.0))
                     }
                     View::Bars => views::bar_list(ui, "viz_bars", &tiles),
                     _ => views::table(ui, "viz_table", &tiles, "Memory"),
@@ -222,7 +222,7 @@ impl App {
                 .map(|r| Bubble { pid: r.pid, name: r.name.clone(), mem: r.mem_bytes, cpu: r.cpu })
                 .collect();
             let selected = self.selected.as_ref().map(|s| s.pid);
-            let h = (ui.available_height() * 0.62).clamp(380.0, 720.0);
+            let h = views::fit_height(ui, 30.0, 720.0).max(160.0);
             if let Some(pid) = viz_ui::bubble_map(ui, "proc_bubbles", &bubbles, h, selected) {
                 open = Some(pid);
             }
@@ -434,7 +434,7 @@ impl App {
             let click = match view {
                 View::Sunburst => {
                     let root = memory_sun(s, free, &b, self.sysx.mem_path.first().copied(), &tiles);
-                    views::sunburst(ui, "mem_sun", &root, 420.0)
+                    views::sunburst(ui, "mem_sun", &root, views::fit_height(ui, 8.0, 420.0))
                 }
                 View::Bars => views::bar_list(ui, "mem_bars", &tiles),
                 View::Table => views::table(ui, "mem_table", &tiles, "Memory"),
@@ -670,7 +670,9 @@ impl App {
         if start {
             self.start_disk_scan(ui.ctx());
         }
-        let Some(res) = self.sysx.disk.data.clone() else {
+        let disk_err = self.sysx.disk.err().map(str::to_owned);
+        let disk_rc = self.sysx.disk.ok_rc();
+        if disk_rc.is_none() && disk_err.is_none() {
             if !scanning && !self.sysx.disk.loading() {
                 card(ui, |ui| {
                     ui.label(muted(
@@ -680,14 +682,12 @@ impl App {
             }
             return;
         };
-        let result = match res {
-            Ok(r) => r,
-            Err(e) => {
-                ui.label(RichText::new(e).color(RED()));
-                return;
-            }
-        };
-        let cur = node_at(&result.root, &self.sysx.disk_nav).clone();
+        if let Some(e) = disk_err {
+            ui.label(RichText::new(e).color(RED()));
+            return;
+        }
+        let result = disk_rc.clone().unwrap_or_default();
+        let cur = node_at(&result.root, &self.sysx.disk_nav);
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 if !self.sysx.disk_nav.is_empty() && ui.button("‹  Back").clicked() {
@@ -738,7 +738,7 @@ impl App {
                 })
                 .collect();
             let click = match view {
-                View::Sunburst => views::sunburst(ui, "disk_sun", &disk_sun(&cur), 440.0),
+                View::Sunburst => views::sunburst(ui, "disk_sun", &disk_sun(cur), views::fit_height(ui, 30.0, 440.0)),
                 View::Bars => views::bar_list(ui, "disk_bars", &tiles),
                 View::Table => views::table(ui, "disk_table", &tiles, "Size"),
                 _ => viz_ui::treemap(ui, "disk_treemap", &tiles, 400.0),

@@ -503,6 +503,13 @@ pub fn table(ui: &mut Ui, id: &str, tiles: &[Tile], value_header: &str) -> TileC
     click
 }
 
+/// Height for a chart so it fits the space still visible below the cursor (at 1024x650 the
+/// fixed 420-440 pt charts ran past the bottom of the window).
+pub fn fit_height(ui: &egui::Ui, reserve: f32, max: f32) -> f32 {
+    let visible = ui.clip_rect().bottom() - ui.next_widget_position().y - reserve;
+    visible.clamp(140.0, max)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
