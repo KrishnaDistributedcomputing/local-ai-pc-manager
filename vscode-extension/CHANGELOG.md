@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.0
+
+- Works with Procwell 0.15.0, which adds page illustrations, a welcome screen, an About dialog and a Text size setting.
+
 ## 0.14.0
 
 - Works with Procwell 0.14.0. The MCP server it registers has the new read-only tools `memory_breakdown`, `disk_usage`, `who_uses_file` and `trust_check`, and snapshots include a `memory_breakdown`.

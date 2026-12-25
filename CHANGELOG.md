@@ -26,6 +26,8 @@ GitHub releases page.
 - **Text size.** A Text size choice (Small, Default or Large) sits under Appearance in the sidebar. It is saved between runs.
 - **Capitals.** Sidebar group titles, table headers and section labels now use sentence or Title case instead of capitals.
 - **Docs.** Long sentences and paragraphs in the guide, README and changelog were split.
+- **Crash fix.** Resizing the window to a very large size while the About dialog was open could crash the graphics back end (wgpu). Huge window sizes are now clamped, and minimize and restore are safe.
+- **Self-healing.** The all-clear state layout was fixed so its illustration and text line up.
 - **Visualize** (Monitor): a live bubble map of running programs. Bubble size is memory use and colour is CPU use. Hover a bubble for its name, PID, memory and CPU; click it to open that process on the Processes page. Below it, a heatmap with one tile per logical CPU core.
 - **Memory** (Monitor), like the summary views of RAMMap: physical memory split into in use, cached and free, the commit charge and limit, kernel paged and nonpaged memory. A table shows memory per process (working set, private bytes, peak working set). A treemap shows the breakdown; click *In use* or *Available* to look inside, and click a process tile to open it. Processes that Windows only shows to administrators are counted as "not readable without admin".
 - **Disk usage** (Manage), like DU: choose a folder or drive and see the sizes of its sub-folders and files as a treemap and a list. Click a folder to open it; Back and Top go up. Links and junctions are not followed, folders that cannot be read are counted, and the scan can be stopped. Read-only: nothing is deleted or moved.

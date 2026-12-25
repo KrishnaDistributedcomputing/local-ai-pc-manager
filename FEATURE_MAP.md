@@ -39,6 +39,8 @@ added, removed or materially changed. Current version: 0.15.0.
 - Software, Services, Scheduled Tasks, Startup entries: table minimum column widths reduced so all columns fit at 1024 pt wide.
 - Reports: status pills are laid out before the description, so long descriptions wrap instead of running under the pill.
 - Page banners: page buttons are on their own row under the banner.
+- Resize crash: window sizes reported by the OS are clamped to a safe maximum, so resizing with the About dialog open no longer crashes wgpu; minimize and restore are safe.
+- Self-healing: the all-clear state lays out its illustration and text without overlap.
 
 ## Changes in 0.14.0
 
