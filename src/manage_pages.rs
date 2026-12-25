@@ -573,7 +573,7 @@ impl App {
 
     pub(crate) fn patches_ui(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         ui.spacing_mut().item_spacing.y = 16.0;
-        self.mgmt.patches.ensure(ctx, imp::load_patches);
+        self.mgmt.patches.ensure_ttl(ctx, CACHE_TTL, imp::load_patches);
         let busy = self.mgmt.patches.loading();
         let mut refresh = false;
         let mut open: Option<&'static str> = None;

@@ -330,7 +330,19 @@ impl App {
 
     // ------------------------------------------------------------------ Processes
 
-    pub(crate) fn sorted_rows(&self) -> Vec<ProcRow> {
+    /// Sorted process rows, recomputed only when a new snapshot arrived or the sort changed.
+    pub(crate) fn sorted_rows(&mut self) -> std::rc::Rc<Vec<ProcRow>> {
+        if let Some((seq, sort, rows)) = &self.sorted_cache {
+            if *seq == self.sample_seq && *sort == self.sort {
+                return std::rc::Rc::clone(rows);
+            }
+        }
+        let rows = std::rc::Rc::new(self.sorted_rows_uncached());
+        self.sorted_cache = Some((self.sample_seq, self.sort, std::rc::Rc::clone(&rows)));
+        rows
+    }
+
+    fn sorted_rows_uncached(&self) -> Vec<ProcRow> {
         let mut rows = self.sampler.rows.clone();
         match self.sort {
             SortBy::Cpu => rows.sort_by(|a, b| b.cpu.total_cmp(&a.cpu)),
@@ -478,9 +490,9 @@ impl App {
 
         let filtering = !self.insp.filter.trim().is_empty();
         let rows: Vec<ProcRow> = if filtering {
-            rows.into_iter().filter(|r| crate::inspect::matches_query(&r.name, r.pid, &self.insp.filter)).collect()
+            rows.iter().filter(|r| crate::inspect::matches_query(&r.name, r.pid, &self.insp.filter)).cloned().collect()
         } else {
-            rows
+            rows.as_ref().clone()
         };
         if self.insp.tree {
             self.process_tree_table(ui);

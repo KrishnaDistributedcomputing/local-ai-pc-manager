@@ -207,6 +207,9 @@ pub struct App {
     sampler: Stats,
     sampler_thread: Sampler,
     sort: SortBy,
+    /// Counts process snapshots, so cached sorted rows can be reused between samples.
+    sample_seq: u64,
+    sorted_cache: Option<(u64, SortBy, std::rc::Rc<Vec<procs::ProcRow>>)>,
     selected: Option<SelectedProc>,
     confirm_kill: Option<(u32, String, Protection, Option<u64>)>,
     proc_ops: Ops,
@@ -280,6 +283,8 @@ impl App {
             sampler: Stats::default(),
             sampler_thread: timed!("sampler", Sampler::spawn(ctx.clone())),
             sort: SortBy::Cpu,
+            sample_seq: 0,
+            sorted_cache: None,
             selected: None,
             confirm_kill: None,
             proc_ops: Ops::new(),
@@ -319,6 +324,7 @@ impl App {
     /// Called when a new snapshot arrives from the sampler thread.
     fn on_sample(&mut self, s: Stats) {
         self.sampler = s;
+        self.sample_seq += 1;
         self.sysx_sample();
         if let Some(p) = self.selected.as_ref().map(|s| s.pid) {
             if !self.sampler.exists(p) {
