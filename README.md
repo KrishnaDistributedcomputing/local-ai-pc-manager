@@ -1,7 +1,7 @@
 # Procwell [![Beta](https://img.shields.io/badge/status-beta-orange)](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager)
 
-*Formerly **Process Manager**, **Local AI PC Manager** and, before that, **Windows Toolbox**.* A single-file Windows desktop app (Rust, egui) that watches, checks and explains **your own PC**,
-and can use **local AI models** (Ollama) to do it privately: chat about your PC, ask questions of your own files, run scheduled
+*Formerly **Process Manager**, **Local AI PC Manager** and, before that, **Windows Toolbox**.* A single-file Windows desktop app (Rust, egui) that watches, checks and explains **your own PC**.
+It can also use **local AI models** (Ollama) to do it privately: chat about your PC, ask questions of your own files, run scheduled
 AI "agents", and supervise a GPU training job while you are away.
 
 It manages **this PC only**: no server, no installed service, no driver, no telemetry. Everything is read-only until you click an
@@ -47,7 +47,7 @@ The result should be `e47682dcc01644aed07406c12d774c349a3e73cf3820f5eb47152aad8e
 
 | Area | Pages |
 | --- | --- |
-| **Monitor** | Dashboard, Processes (priority, end, tree, details, signatures, find DLL, suspend/resume, end tree, live per-process charts), **Network** (TCP/UDP endpoints per process), System Monitor (live charts and per-core heatmap), **Visualize** (process bubble map and CPU core heatmap), **Memory** (breakdown and treemap), **Battery** (charge, health, wear, cycles, rate, time left, 24 h / 7 day chart) |
+| **Monitor** | Dashboard. Processes (priority, end, tree, details, signatures, find DLL, suspend/resume, end tree, live per-process charts). **Network** (TCP/UDP endpoints per process). System Monitor (live charts and per-core heatmap), **Visualize** (process bubble map and CPU core heatmap), **Memory** (breakdown and treemap), **Battery** (charge, health, wear, cycles, rate, time left, 24 h / 7 day chart) |
 | **Manage this PC** | Inventory, Software, **Duplicate apps** (safe removal), Patches, Services, Event Logs, Scheduled Tasks, **Startup entries** (read-only, with signatures), **Disk usage** (folder sizes as a treemap), **Find file or window** (who has a file open, which program owns a window) |
 | **Security** | Read-only security score (Defender, firewall, updates, start-up items), **Trust check** (unsigned or invalid signatures, optional VirusTotal hash lookup), Reports you can keep or print |
 | **Automate (AI)** | **Agents** (scheduled checks with a model's summary, actions wait for your approval), **Chat with your PC**, **Know my PC** (private index of folders you choose), **AI providers**, **How local AI works**, **Self-healing** |
@@ -328,8 +328,8 @@ starts on demand or after a delay.
 
 ## Feedback and issues
 
-This is beta software, so reports are welcome. The app has a **Feedback & issues** page (sidebar, *Help*), a **Report a problem** link at the
-foot of the sidebar, and a **Report this problem** link on error boxes, the Chat problem box, the safe-mode notice and the crash item in
+This is beta software, so reports are welcome. The app has a **Feedback & issues** page (sidebar, *Help*). A **Report a problem** link sits at the
+foot of the sidebar. A **Report this problem** link on error boxes, the Chat problem box, the safe-mode notice and the crash item in
 Self-healing (these open the form with the message filled in).
 
 - **Type:** Bug, Idea, Question or Feedback. A title and a description; bugs also take *steps to reproduce*; feedback takes an optional 1-5 rating.
@@ -425,7 +425,7 @@ count is expected with `TOOLBOX_DEMO=1 cargo test --locked` on Linux. The suite 
 - Parser fuzz tests (event log / task / related text)
 - Office launcher and winget helpers (logic only)
 - Update pacing (live numbers only while a live page is in front and the window is in focus, 12 fps spinners), the usage-history trend sentences and the grouped top users, the services check (on-demand and delayed services are ignored)
-- Feedback & issues: report text, redaction of user name, PC name, profile paths, e-mail, IP and MAC (in the body, the title and the link), link encoding and the length limit, the draft and saved-report files, and that `.github/ISSUE_TEMPLATE` carries the same labels and title prefixes as the app
+- Feedback & issues: report text, redaction of user name, PC name, profile paths, e-mail, IP and MAC (in the body, the title and the link), link encoding and the length limit, the draft and saved-report files. It also checks that `.github/ISSUE_TEMPLATE` carries the same labels and title prefixes as the app
 
 **Demo mode.** On Linux, `TOOLBOX_DEMO=1` is a design preview with simulated data and a mock model. CI also runs the test suite
 with that flag. `TOOLBOX_DEMO` is ignored by the Windows build at run time.
@@ -470,7 +470,7 @@ On Windows, `cargo test --locked` after `cargo build --release --locked` is the 
 compiled and covered by unit tests, but have **not yet been fully exercised on a real Windows PC**:
 
 - Duplicate-app removal
-- Battery monitor: the Dashboard tile and the history were seen with real values on one Surface Laptop Studio (plugged in); the Battery page on that PC, rates and time left while discharging, battery saver on, and power modes other than Balanced have not been observed yet
+- Battery monitor: the Dashboard tile and the history were seen with real values on one Surface Laptop Studio (plugged in). The Battery page on that PC, rates and time left while discharging, battery saver on, and power modes other than Balanced have not been observed yet
 - Update pacing with the window in focus (the idle, unfocused case was measured: 2-4% of one core), the trigger and delayed service checks on other Windows versions
 - Microsoft Office launcher
 - Folder picker (Know my PC)

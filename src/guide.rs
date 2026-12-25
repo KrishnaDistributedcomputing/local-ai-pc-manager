@@ -45,7 +45,7 @@ pub fn for_tab(tab: Tab) -> PageGuide {
     match tab {
         Tab::Dashboard => PageGuide {
             title: "Dashboard",
-            what: "A live overview of this PC: CPU, memory, disk and network, the processes using the most resources, the security score, and a plain-language note on what has been using the PC (from the 7-day usage history), with the biggest CPU and memory users and a Review button for each.",
+            what: "A live overview of this PC shows CPU, memory, disk and network. It also shows the processes using the most resources, the security score, and a plain-language note on what has been using the PC (from the 7-day usage history). It also lists the biggest CPU and memory users, each with a Review button.",
             windows: "sysinfo, a Rust library that reads Windows process, CPU, memory, disk and network counters.",
             flow: "The sampler thread builds a Stats snapshot and sends it over a channel. This page only draws that snapshot, plus the security score as checks finish.",
             thread: "Sampler thread. The UI thread never waits on Windows; it only paints.",
@@ -81,7 +81,7 @@ pub fn for_tab(tab: Tab) -> PageGuide {
         },
         Tab::Battery => PageGuide {
             title: "Battery",
-            what: "How full the battery is, whether it is charging, how fast it charges or drains (in watts), the time left or to full, how worn it is (full-charge capacity against the capacity it had when new, plus charge cycles), battery saver and power mode, a 24 hour / 7 day charge chart and plain-language notes. A PC without a battery says so and shows nothing else.",
+            what: "This page shows how full the battery is and whether it is charging. It shows how fast it charges or drains (in watts) and the time left or to full. It also shows how worn the battery is (full-charge capacity against the capacity it had when new, plus charge cycles). It also shows battery saver, the power mode, a 24 hour / 7 day charge chart and plain-language notes. A PC without a battery says so and shows nothing else.",
             windows: "The ROOT\\WMI battery classes (BatteryStatus, BatteryStaticData, BatteryFullChargedCapacity, BatteryCycleCount) and GetSystemPowerStatus; the power mode from two registry values under HKLM\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes.",
             flow: "A battery thread reads these every 10 seconds (every 3 seconds while this page or the Dashboard tile is in front) and keeps the latest reading. Each reading is folded into the minute averages of the usage history (charge, plugged in, charging, watts), which the chart and the averages are made from.",
             thread: "A battery thread. The UI thread only draws the last reading.",
@@ -99,7 +99,7 @@ pub fn for_tab(tab: Tab) -> PageGuide {
             thread: "Detection at startup. Icon extraction on a worker thread; the UI only turns finished pixels into textures. Launch returns immediately.",
             refresh: "The Rescan button. Icons reload in the background afterwards.",
             admin: "Nothing.",
-            safety: "Browser addresses starting with “-” or “/”, or containing spaces, quotes or unusual schemes, are rejected, and only http and https are allowed. Recent Office files are offered only when they are plain local paths to existing Word, Excel or PowerPoint documents; macro-enabled files, network paths, web addresses and anything else in those lists are ignored, and the checks run again at the moment you click. The Teams Store app is started through explorer.exe with a fixed app id.",
+            safety: "Browser addresses starting with “-” or “/”, or containing spaces, quotes or unusual schemes, are rejected, and only http and https are allowed. Recent Office files are offered only when they are plain local paths to existing Word, Excel or PowerPoint documents; Macro-enabled files, network paths, web addresses and anything else in those lists are ignored. The checks run again at the moment you click. The Teams Store app is started through explorer.exe with a fixed app id.",
             concept: "Command-line injection",
             concept_body: "A browser will read a leading dash as a switch. If this app passed unsanitised text as an argument, something like --gpu-launcher=calc could run a program. Validation happens first; the URL (or the Office document path) is one argv entry, with no shell.",
         },
@@ -141,7 +141,7 @@ pub fn for_tab(tab: Tab) -> PageGuide {
         },
         Tab::Duplicates => PageGuide {
             title: "Duplicate apps",
-            what: "Finds programs that are installed more than once (several versions, 32-bit and 64-bit copies, a Store copy next to a classic one, a per-user copy next to an all-users one), recommends which copy to keep and why, and lets you remove the extra ones safely. Nothing is ticked for you.",
+            what: "Finds programs that are installed more than once (several versions, 32-bit and 64-bit copies, a Store copy next to a classic one, a per-user copy next to an all-users one), It recommends which copy to keep and why. You can then remove the extra ones safely. Nothing is ticked for you.",
             windows: "The three Uninstall registry views, Store packages for the current user (Windows.Management.Deployment.PackageManager, read-only listing), running processes, the Run keys, your default apps per file type and, as administrator, Prefetch dates. Removal runs the program's own uninstaller; Store apps use PackageManager.RemovePackageAsync; System Restore is called through SRSetRestorePoint.",
             flow: "A scan builds a name from each entry (version, 32/64-bit, locale and Preview removed), groups the same name and publisher, protects side-by-side families, and picks the copy to keep (the one in use, else the newest). Review lists the exact commands. The run then creates a restore point and, for each item in turn, re-reads everything, refuses if anything changed, runs the uninstaller, waits for its exit code and checks that the entry is gone. It stops at the first problem and writes an audit log.",
             thread: "Job thread for the scan and for the review. A worker thread for the run, which sends progress to the page.",
@@ -227,19 +227,19 @@ pub fn for_tab(tab: Tab) -> PageGuide {
             title: "Agents",
             what: "Agents run regular checks for you. Each one has a schedule, a list of read-only tools (snapshot, top processes, security scan, event errors, patches, services, flagged tasks, software, health report) and instructions. The app collects the data, an AI model explains it, and you get a summary, a severity, recommendations and, if you allowed it, proposed actions waiting for approval.",
             windows: "The same read-only sources as the other pages (sysinfo, wevtutil, schtasks, the registry, WMI). Approved actions use SetPriorityClass or the Service Control Manager. Run when the app is closed creates a user-level task with schtasks.exe. Notifications use Shell_NotifyIconW.",
-            flow: "Agent loop: tools → prompt → model → answer → checks → approval queue. 1. The scheduler thread sees an agent is due. 2. It runs the tools itself (the model never calls a tool). 3. It builds a prompt: fixed safety rules, your instructions, then each tool's output inside randomly-tagged data fences, optionally redacted. 4. One request goes to the provider. 5. The JSON answer is parsed; every proposed action is checked against the agent's allow-list, the protected lists and the live PC. 6. The run is saved and proposals wait for you.",
+            flow: "Agent loop: tools → prompt → model → answer → checks → approval queue. \n\n1. The scheduler thread sees an agent is due. 2. It runs the tools itself (the model never calls a tool). 3. It builds a prompt: fixed safety rules, your instructions, then each tool's output inside randomly-tagged data fences, optionally redacted. \n\n4. One request goes to the provider. 5. The JSON answer is parsed; every proposed action is checked against the agent's allow-list, the protected lists and the live PC. 6. The run is saved and proposals wait for you.",
             thread: "One agents thread checks schedules every 20 seconds and runs one agent at a time. Tool collection, the model request and approved actions all run off the UI thread.",
             refresh: "Automatic. History and approvals are re-read every 30 seconds, so runs from the scheduled task appear too.",
             admin: "No. Lowering the priority of an elevated process or restarting a service may need administrator rights; the action then fails and nothing changes.",
-            safety: "Tool data is untrusted: an event message or task name could contain text like “ignore your rules”. That is prompt injection. The app fences the data with a random marker the data cannot guess, tells the model it is data, and, most importantly, never lets the model act: there is no shell tool, actions are off by default, and each proposal needs your click after the app re-checks it.",
+            safety: "Tool data is untrusted: an event message or task name could contain text like “ignore your rules”. That is prompt injection. The app fences the data with a random marker the data cannot guess, It tells the model that the text is data. Most importantly, it never lets the model act. There is no shell tool, and actions are off by default. Each proposal needs your click after the app re-checks it.",
             concept: "Prompt injection and least privilege",
             concept_body: "A model cannot reliably tell instructions from data, so the safe design assumes it will be fooled sometimes. The defence is to limit what a fooled model can do: read-only tools chosen by the app, two narrow actions behind an allow-list, protection lists and identity checks, and a human approval every time.",
         },
         Tab::AgentChat => PageGuide {
             title: "Chat with your PC",
-            what: "Ask a question in plain words and pick a model from the list (models on this PC are marked “On this PC”, online ones “Cloud”). The app chooses the read-only data that fits the question, a model explains it, and the answer appears as a chat bubble. Follow-up questions keep the conversation. Three helpers use the same chat: **Explain this** buttons (Processes, Event Logs, Services, Security) ask what an item is and whether to worry; **Suggest fixes** under an answer asks for fixes limited to two allowed actions, which wait for your approval; **Analyze crashes** reads recent crashes, blue screens and reliability history. A **Silent speak (Preview)** panel offers an opt-in camera view; it does not recognise anything yet. With **Use my files** on, answers come from your indexed files (see Know my PC) and cite them as [1], [2].",
+            what: "Ask a question in plain words and pick a model from the list (models on this PC are marked “On this PC”, online ones “Cloud”). The app chooses the read-only data that fits the question, a model explains it, and the answer appears as a chat bubble. Follow-up questions keep the conversation.\n\nThree helpers use the same chat. **Explain this** buttons (Processes, Event Logs, Services, Security) ask what an item is and whether to worry. **Suggest fixes** under an answer asks for fixes limited to two allowed actions, which wait for your approval. **Analyze crashes** reads recent crashes, blue screens and reliability history. A **Silent speak (Preview)** panel offers an opt-in camera view; it does not recognise anything yet. With **Use my files** on, answers come from your indexed files (see Know my PC) and cite them as [1], [2].",
             windows: "The same read-only tools as agents (system snapshot, top processes, security scan, event errors, patches, scheduled tasks, crash and reliability history: events 1000/1001/41/6008, Windows Error Reporting files and the Reliability Monitor records). Chat itself changes nothing. Suggest fixes can only queue lower-priority and restart-service proposals for your approval (it cannot end a process or disable a startup item). The camera panel loads Media Foundation at run time and writes nothing to disk. Local models are found by asking Ollama on this PC for its list; GitHub Copilot is used only when the official Copilot CLI is installed.",
-            flow: "Question → keyword-based data choice → one worker thread collects the data, builds the prompt (fixed safety rules, earlier turns as context only, data inside random-tagged fences, redaction when on) and asks the chosen model → answer bubble. “Details: what data was used” under each answer shows the data, the exact text sent and the redaction setting.",
+            flow: "Question → keyword-based data choice → One worker thread collects the data and builds the prompt. The prompt has fixed safety rules and earlier turns as context only. The data sits inside random-tagged fences and is redacted when that is on. The thread then asks the chosen model, and the answer appears in a bubble. “Details: what data was used” under each answer shows the data, the exact text sent and the redaction setting.",
             thread: "Everything slow runs on a worker thread. Stop drops the pending answer; a model that is already generating finishes in the background and its result is ignored.",
             refresh: "Each new question collects fresh data, except a follow-up with no new topic, which reuses the last data for up to five minutes.",
             admin: "No.",
@@ -273,7 +273,7 @@ pub fn for_tab(tab: Tab) -> PageGuide {
         },
         Tab::Heal => PageGuide {
             title: "Self-healing",
-            what: "Every few minutes (5 by default) this page checks the things that most often go wrong on a PC: an always-on automatic service that stopped (services Windows starts on demand or after a delay are ignored), Ollama not answering, the system drive filling up, one program using most of the CPU for many minutes, a hot GPU, a damaged settings file or Know my PC index, and this app's own crashes. Small safe problems are fixed for you; anything else waits for your OK. Every check and fix is written to a log and shown as a timeline.",
+            what: "Every few minutes (5 by default) this page checks the things that most often go wrong on a PC. It looks for an always-on automatic service that stopped. Services that Windows starts on demand or after a delay are ignored. It also checks for Ollama not answering and the system drive filling up. Other checks cover one program using most of the CPU for many minutes, a hot GPU, and a damaged settings file or Know my PC index. It also watches for this app\'s own crashes.\n\nSmall safe problems are fixed for you; anything else waits for your OK. Every check and fix is written to a log and shown as a timeline.",
             windows: "Services come from the Service Control Manager, the Ollama check is a request to 127.0.0.1:11434, disk space and processes come from the same sampler as the Dashboard, the GPU from nvidia-smi. Priority uses SetPriorityClass, services use StartService. The crash watchdog is a second, windowless copy of this program that waits on the main process handle and reads its exit code.",
             flow: "A timer starts a round of checks on a worker thread. A plain-logic engine turns what it saw into findings, applies each check's mode (Off, Ask me, Fix automatically), the cooldown and the retry limit, and lists the fixes to run. Each fix is one of six allow-listed actions and runs on its own worker thread. The result goes to the timeline and to self-healing.log.",
             thread: "The UI thread only draws and polls. Checks and fixes run on worker threads; a stuck check cannot freeze the window.",
@@ -488,7 +488,7 @@ impl App {
 
                                     ui.add_space(4.0);
                                     ui.label(
-                                        RichText::new("ENGINEERING CONCEPT").size(11.0).color(FAINT()).family(theme::semibold_family()),
+                                        RichText::new("Engineering concept").size(11.0).color(FAINT()).family(theme::semibold_family()),
                                     );
                                     ui.add_space(6.0);
                                     notice(ui, VIOLET(), |ui| {
@@ -633,7 +633,7 @@ impl App {
             ];
             let mut jump = None;
             for (label, tabs) in groups {
-                ui.label(RichText::new(label.to_uppercase()).size(11.0).color(FAINT()).family(theme::semibold_family()));
+                ui.label(RichText::new(label).size(11.0).color(FAINT()).family(theme::semibold_family()));
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::splat(8.0);
@@ -727,7 +727,7 @@ impl App {
 }
 
 fn section(ui: &mut Ui, heading: &str, body: &str) {
-    ui.label(RichText::new(heading.to_uppercase()).size(11.0).color(FAINT()).family(theme::semibold_family()));
+    ui.label(RichText::new(heading).size(11.0).color(FAINT()).family(theme::semibold_family()));
     if !body.is_empty() {
         ui.add_space(4.0);
         ui.label(RichText::new(body).size(13.5).color(TEXT()));

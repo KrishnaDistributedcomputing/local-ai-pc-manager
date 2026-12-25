@@ -124,7 +124,7 @@ pub fn core_heatmap(ui: &mut Ui, id: &str, cores: &[f32]) {
                 t.center() - Vec2::new(0.0, 7.0),
                 Align2::CENTER_CENTER,
                 format!("{i}"),
-                FontId::proportional(10.5),
+                FontId::proportional(11.0),
                 tc.gamma_multiply(0.75),
             );
             p.text(
@@ -269,7 +269,7 @@ pub fn bubble_map(ui: &mut Ui, id: &str, bubbles: &[Bubble], height: f32, select
         p.circle_stroke(centre, r, ring);
         if r >= 22.0 {
             let tc0 = if theme::is_light() { Color32::from_rgb(20, 24, 32) } else { Color32::WHITE };
-            let font = FontId::new((r * 0.3).clamp(10.0, 14.0), theme::semibold_family());
+            let font = FontId::new((r * 0.3).clamp(11.0, 14.0), theme::semibold_family());
             // Usable width inside the circle at the label's height; never draw text past the edge.
             let max_w = r * 1.7;
             let full_w = p.layout_no_wrap(b.name.clone(), font.clone(), tc0).size().x;
@@ -499,7 +499,7 @@ pub fn history_chart(ui: &mut Ui, id: &str, values: &[f32], min_max: f32, color:
         p.add(egui::epaint::PathShape::convex_polygon(fill, color.gamma_multiply(0.16), Stroke::NONE));
         p.add(egui::Shape::line(pts, Stroke::new(2.0_f32, color)));
     }
-    p.text(rect.left_top() + Vec2::new(8.0, 5.0), Align2::LEFT_TOP, format!("max {}", fmt(top)), FontId::proportional(10.5), MUTED());
+    p.text(rect.left_top() + Vec2::new(8.0, 5.0), Align2::LEFT_TOP, format!("max {}", fmt(top)), FontId::proportional(11.0), MUTED());
     if let Some(last) = values.last() {
         p.text(rect.right_top() + Vec2::new(-8.0, 5.0), Align2::RIGHT_TOP, fmt(*last), FontId::new(11.5, theme::semibold_family()), color);
     }

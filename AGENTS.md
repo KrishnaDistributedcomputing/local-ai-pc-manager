@@ -9,6 +9,8 @@ Follow the Grok Bot engineering rules kept in the common library:
 common-library folder). They cover project setup, hygiene, verification, security, the feature map and the
 completion report. Where this file and those rules differ, the stricter one applies.
 
+Text style: follow [docs/TEXT_STYLE.md](docs/TEXT_STYLE.md) (Krishna's text style rules). Run `python3 tools/lint_text.py` before a commit; CI runs it too.
+
 ## Project facts
 
 - Rust + egui desktop app for Windows, one exe (procwell.exe). The Linux build is a design preview with
@@ -20,6 +22,8 @@ completion report. Where this file and those rules differ, the stricter one appl
 
 ## Checks before a commit
 
+    python3 tools/lint_text.py
+    python3 tools/test_lint_text.py
     cargo fmt --all -- --check
     cargo clippy --locked --all-targets -- -D warnings
     cargo test --locked

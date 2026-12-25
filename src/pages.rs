@@ -522,11 +522,7 @@ impl App {
             let reserve = if self.selected.is_some() { 330.0 } else { 8.0 };
             let table_height = (crate::inspect_page::visible_below(ui) - reserve).max(220.0);
             let head = |ui: &mut Ui, text: &str, active: bool, right: bool| {
-                let t = RichText::new(text.to_uppercase()).size(11.5).family(theme::semibold_family()).color(if active {
-                    ACCENT()
-                } else {
-                    MUTED()
-                });
+                let t = RichText::new(text).size(11.5).family(theme::semibold_family()).color(if active { ACCENT() } else { MUTED() });
                 let body = |ui: &mut Ui| {
                     ui.label(t);
                     if active {

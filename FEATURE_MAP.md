@@ -64,6 +64,8 @@ Added:
 - Snapshot schema version 2: per-process signature, network endpoints, startup entries.
 - IPv6 address redaction.
 - Appearance: Light is the default (first run, and when nothing is saved). Dark and System (follows Windows) can be picked with the Appearance menu at the bottom of the sidebar; the choice is saved in %LocalAppData%\Windows Toolbox\appearance.txt.
+- Text size: Small (90%), Default (100%) or Large (125%) can be picked with the Text size menu under Appearance at the bottom of the sidebar. It zooms the whole UI with egui zoom and is saved in %LocalAppData%\Windows Toolbox\text-size.txt. Ctrl+plus, Ctrl+minus and Ctrl+0 also zoom.
+- Text style: labels, headings, table headers and docs follow docs/TEXT_STYLE.md. Sidebar group titles and table headers use sentence or Title case, not capitals. tools/lint_text.py checks this in CI.
 - Fix: on a PC with many processes, selecting a process pushed its details below all rows; the list and tree now leave room for the details panel.
 
 Removed:
@@ -87,6 +89,7 @@ Removed:
 | MCP server | procwell.exe --mcp | Read-only tools for AI assistants; actions only with --allow-actions. |
 | VS Code extension | vscode-extension/ | Views in VS Code and MCP registration. |
 | Appearance | Sidebar, bottom: Appearance | Light (default), Dark, or System (follows Windows). |
+| Text size | Sidebar, bottom: Text size | Small, Default or Large. Saved between runs. |
 
 ## New features in detail
 

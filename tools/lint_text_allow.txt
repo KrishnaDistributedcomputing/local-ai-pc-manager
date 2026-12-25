@@ -1,0 +1,6 @@
+# Extra acronyms and names that may appear in capitals in Procwell text.
+# One or more per line; # starts a comment. The built-in list is in tools/lint_text.py.
+POST GET PUT DELETE   # HTTP methods
+PATH                  # the PATH environment variable
+RAMMap                # Microsoft Sysinternals tool name
+SYSTEM                # Modelfile keyword

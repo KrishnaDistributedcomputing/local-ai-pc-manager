@@ -143,6 +143,86 @@ pub fn follow_system(ctx: &egui::Context) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Text size (accessibility): Small, Default or Large, applied with egui's zoom factor.
+// ---------------------------------------------------------------------------------------------
+
+/// Text size choices shown in the sidebar under Appearance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextSize {
+    Small,
+    Default,
+    Large,
+}
+
+impl TextSize {
+    pub const ALL: [TextSize; 3] = [TextSize::Small, TextSize::Default, TextSize::Large];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TextSize::Small => "Small",
+            TextSize::Default => "Default",
+            TextSize::Large => "Large",
+        }
+    }
+
+    /// egui zoom factor for this size. Default keeps the designed sizes (body text 14.5 px).
+    pub fn zoom(self) -> f32 {
+        match self {
+            TextSize::Small => 0.9,
+            TextSize::Default => 1.0,
+            TextSize::Large => 1.25,
+        }
+    }
+
+    fn code(self) -> u8 {
+        match self {
+            TextSize::Small => 1,
+            TextSize::Default => 0,
+            TextSize::Large => 2,
+        }
+    }
+}
+
+/// Reads a saved text size. Only "small", "default" or "large" count; anything else is Default.
+pub fn parse_text_size(text: Option<&str>) -> TextSize {
+    match text.map(|t| t.trim().trim_start_matches('\u{feff}').trim().to_ascii_lowercase()).as_deref() {
+        Some("small") => TextSize::Small,
+        Some("large") => TextSize::Large,
+        _ => TextSize::Default,
+    }
+}
+
+static TEXT_SIZE: AtomicU8 = AtomicU8::new(0);
+
+pub fn text_size() -> TextSize {
+    match TEXT_SIZE.load(Ordering::Relaxed) {
+        1 => TextSize::Small,
+        2 => TextSize::Large,
+        _ => TextSize::Default,
+    }
+}
+
+/// File that stores the chosen text size, next to appearance.txt.
+pub fn text_size_path() -> std::path::PathBuf {
+    appearance_path().with_file_name("text-size.txt")
+}
+
+pub fn load_text_size() -> TextSize {
+    let text = std::fs::read_to_string(text_size_path()).ok();
+    parse_text_size(text.as_deref())
+}
+
+pub fn save_text_size(t: TextSize) -> Result<(), String> {
+    crate::agents::write_atomic(&text_size_path(), t.label().to_ascii_lowercase().as_str())
+}
+
+/// Sets the text size for this run and applies the zoom.
+pub fn set_text_size(ctx: &egui::Context, t: TextSize) {
+    TEXT_SIZE.store(t.code(), Ordering::Relaxed);
+    ctx.set_zoom_factor(t.zoom());
+}
+
 macro_rules! palette {
     ($($name:ident = $dark:expr, $light:expr;)*) => {
         $(
@@ -821,9 +901,9 @@ pub fn kv_grid(ui: &mut Ui, id: &str, rows: &[(String, String)]) {
     });
 }
 
-/// Upper-case table header cell.
+/// Table header cell (shown as written, in sentence or Title case).
 pub fn table_head(ui: &mut Ui, text: &str, right: bool) {
-    let t = RichText::new(text.to_uppercase()).size(11.5).family(semibold_family()).color(MUTED());
+    let t = RichText::new(text).size(11.5).family(semibold_family()).color(MUTED());
     if right {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(t);
@@ -957,5 +1037,29 @@ mod appearance_tests {
         assert!(resolve(ThemePref::System, true));
         assert!(!resolve(ThemePref::System, false));
         assert!(resolve(ThemePref::Light, false));
+    }
+}
+
+#[cfg(test)]
+mod text_size_tests {
+    use super::*;
+
+    #[test]
+    fn default_when_nothing_or_garbage_is_saved() {
+        assert_eq!(parse_text_size(None), TextSize::Default);
+        assert_eq!(parse_text_size(Some("")), TextSize::Default);
+        assert_eq!(parse_text_size(Some("huge")), TextSize::Default);
+        assert_eq!(TextSize::Default.zoom(), 1.0);
+    }
+
+    #[test]
+    fn saved_text_size_is_read_back() {
+        assert_eq!(parse_text_size(Some("small")), TextSize::Small);
+        assert_eq!(parse_text_size(Some(" Large\n")), TextSize::Large);
+        assert_eq!(parse_text_size(Some("\u{feff}large")), TextSize::Large);
+        for t in TextSize::ALL {
+            assert_eq!(parse_text_size(Some(&t.label().to_ascii_lowercase())), t);
+        }
+        assert!(TextSize::Small.zoom() < 1.0 && TextSize::Large.zoom() > 1.0);
     }
 }

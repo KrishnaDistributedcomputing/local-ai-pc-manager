@@ -706,11 +706,11 @@ impl App {
             disclosure(ui, &mut o, "See an example");
             self.agents.open[3] = o;
             if o {
-                let sample = r"C:\Users\dana\AppData\Local\Temp\setup.exe on DANA-PC, dana@example.com, 192.168.1.20";
+                let sample = r"C:\Users\dana\AppData\Local\Temp\setup.exe on Dana-PC, dana@example.com, 192.168.1.20";
                 ui.add(egui::Label::new(caption(format!("Before: {sample}"))).wrap());
                 ui.add(
                     egui::Label::new(
-                        caption(format!("Sent as: {}", crate::agents::Redactor::new("dana", "DANA-PC").apply(sample))).color(GREEN()),
+                        caption(format!("Sent as: {}", crate::agents::Redactor::new("dana", "Dana-PC").apply(sample))).color(GREEN()),
                     )
                     .wrap(),
                 );
