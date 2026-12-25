@@ -758,7 +758,7 @@ impl App {
                     ui.label(RichText::new(e).color(RED()));
                 }
                 Some(Ok(hits)) if hits.is_empty() => {
-                    ui.label(muted("Nothing in the index matches that closely enough."));
+                    crate::graphics::state_block(ui, "empty-search", "No matches", "Nothing in the index matches that closely enough.");
                 }
                 Some(Ok(hits)) => {
                     for h in hits {

@@ -927,6 +927,7 @@ impl App {
                         ui.label(RichText::new(e).color(RED()));
                     }
                     Ok(users) if users.is_empty() => {
+                        crate::graphics::spot(ui, "empty-results", 112.0);
                         ui.label(RichText::new(format!("No program that Windows can see is using {f}.")).color(GREEN()));
                         ui.label(caption("Programs of other users or some services may not be listed without administrator rights."));
                     }

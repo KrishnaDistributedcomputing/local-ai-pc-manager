@@ -3,6 +3,22 @@
 All notable changes, newest first. The project is called **Procwell** since v0.11.0 (formerly **Process Manager**, then **Local AI PC Manager** and, before that, **Windows Toolbox**). Entries below keep the names that were current at the time. Until v0.11.0 the program file was `windows-toolbox.exe`; the data folders are still named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
 GitHub releases page.
 
+## v0.15.0 — Illustrations on every page and a new app icon
+
+- **Page banners**: each page shows a wide illustration at the top, with the page title, subtitle and the page buttons (How it works, Refresh and so on) on the empty left side. The illustrations were generated with ChatGPT (GPT-6.3 Astra).
+- The banner keeps the artwork on the right fully visible at every window width: on wide windows the image is aligned to the right, on narrow windows the empty left part is cropped. It is smaller in short windows and turns back into the plain header when the window is very short, so it never hides the page data.
+- In the dark theme the banner stays a light card with dark text, so the illustrations look the same in both themes.
+- **New app icon** and sidebar logo, also generated with ChatGPT (GPT-6.3 Astra).
+- Pages whose illustration has not been made yet keep the plain header.
+- The images are stored as compressed WebP inside the exe. Each one is decoded on a background thread the first time its page is opened, then kept ready, so start-up and idle use do not change.
+- `tools/import_graphics.py` converts new batches of images into the app.
+- **Welcome screen**: shown once on the first start of this version. It can be skipped, and it can be opened again from the Guide page (Show welcome screen).
+- **About dialog**: opened from the Guide page (About Procwell). It shows the version and credits the illustrations as generated with ChatGPT (GPT-6.3 Astra).
+- **Spot illustrations**: loading cards, error cards (a permission illustration when access is denied or administrator rights are needed), empty results (Event Logs with no matching events, Agents with no runs, Self-healing with no history, Know my PC and Find file with no matches) and "all clear" states (Security when every check passes, Patches when Windows is up to date, Self-healing when nothing needs fixing, Duplicate apps when none are found) show an illustration when one has been imported. Without it, the text stays as before.
+- **How it works illustrations**: the How it works panel of Dashboard, Processes, Disk usage, Memory, Startup entries, Security, Services, Event Logs, Scheduled Tasks, Network, Self-healing and Chat with your PC starts with a 16:9 illustration of that page. These illustrations were made with Gemini. They are stored as 960x540 WebP and decoded only when the panel is opened. The help guide shows them too.
+- **Review fixes**: the Software, Services, Scheduled Tasks and Startup entries tables no longer cut off their last columns at 1024 pt wide. On Reports, the Ready labels no longer overlap the description text. Page buttons now sit on their own row under the banner, so they no longer cover the artwork on pages with several buttons.
+- The changelog's duplicate v0.14.0 section was removed, and the v0.14.0 entries for the view switcher, Disk usage changes and performance work were added.
+
 ## v0.14.0 — More Sysinternals-style tools and new graphics
 
 - **Visualize** (Monitor): a live bubble map of running programs. Bubble size is memory use and colour is CPU use. Hover a bubble for its name, PID, memory and CPU; click it to open that process on the Processes page. Below it, a heatmap with one tile per logical CPU core.
@@ -18,22 +34,13 @@ GitHub releases page.
 - **Snapshots**: a new `memory_breakdown` object (physical memory, cached, commit charge and limit, kernel memory). The schema version stays 2 because the field is added, not changed.
 - **Fixes**: the built-in SHA-256 used for VirusTotal lookups looped forever when the input arrived in pieces (it is only used in this unreleased version) and its test had a mistyped expected value for "abc". The SHA-256 in the process details is now calculated on a worker thread.
 - Everything works as a standard user, without administrator rights or a driver, for Microsoft Store packaging. Light stays the default.
-
-## v0.14.0 — More Sysinternals-style tools and new graphics
-
-- **Visualize** (Monitor): a live bubble map of running programs. Bubble size is memory use and colour is CPU use. Hover a bubble for its name, PID, memory and CPU; click it to open that process on the Processes page. Below it, a heatmap with one tile per logical CPU core.
-- **Memory** (Monitor), like the summary views of RAMMap: physical memory split into in use, cached and free, the commit charge and limit, kernel paged and nonpaged memory, and a table of memory per process (working set, private bytes, peak working set). A treemap shows the breakdown; click *In use* or *Available* to look inside, and click a process tile to open it. Processes that Windows only shows to administrators are counted as "not readable without admin".
-- **Disk usage** (Manage), like DU: choose a folder or drive and see the sizes of its sub-folders and files as a treemap and a list. Click a folder to open it; Back and Top go up. Links and junctions are not followed, folders that cannot be read are counted, and the scan can be stopped. Read-only: nothing is deleted or moved.
-- **Find file or window** (Manage): type or pick a file to see which programs have it open, using the Windows Restart Manager (nothing is closed). **Find window's process**, like the Process Explorer target, waits for your next click on any window and shows that window's title, class and owning process; Esc cancels.
-- **Trust check** (Security), like the signature checks of Sigcheck and Autoruns: running programs and startup entries whose file is unsigned or whose signature does not verify, with hints for files in Temp, Downloads, AppData, ProgramData or the Public folder.
-- **VirusTotal hash lookup** (optional, on Trust check and in the process details): off by default. Save your own VirusTotal API key (kept in Windows Credential Manager) and turn it on. A lookup happens only when you press **Check on VirusTotal** for one file and sends only that file's SHA-256 hash, never the file or its path. AI assistants cannot use it. The process details also show the SHA-256 of the program file.
-- **Process details**: live charts of the process's CPU, memory and disk I/O for the last 2 minutes, plus working set, private bytes and peak working set.
-- **System Monitor**: a per-core heatmap above the per-core bars.
-- **Animations**: the Dashboard progress bars, the core heatmap, the bubble map and treemap drill-in move smoothly to new values and only redraw while something is moving.
-- **MCP**: new read-only tools `memory_breakdown`, `disk_usage`, `who_uses_file` and `trust_check` (24 read tools in total). No new action tools; no MCP tool contacts VirusTotal.
-- **Snapshots**: a new `memory_breakdown` object (physical memory, cached, commit charge and limit, kernel memory). The schema version stays 2 because the field is added, not changed.
-- **Fixes**: the built-in SHA-256 used for VirusTotal lookups looped forever when the input arrived in pieces (it is only used in this unreleased version) and its test had a mistyped expected value for "abc". The SHA-256 in the process details is now calculated on a worker thread.
-- Everything works as a standard user, without administrator rights or a driver, for Microsoft Store packaging. Light stays the default.
+- **View switcher**: Disk usage, Memory and Visualize can show their data as a treemap, sunburst, bar list or table (Visualize also has the bubble map). The choice is remembered for each page. The sunburst and bubble map fit the visible height, so they are no longer cut off at the bottom in small windows.
+- **Disk usage**: opening the page no longer starts a scan; a scan starts only when you press Scan. Scans run at low background priority, can be stopped, and stop when you leave the page. Each folder keeps one "N files" entry instead of every file, and the result is freed when you leave the page, so memory after a scan of C: stays under about 400 MB (about 1.2 GB before).
+- **Faster start and lower idle use**: the window appears in about 0.3 s (about 3.7 s before) and the Dashboard has process data in about 2.3 s on a cold start (about 5.8 s before). The default renderer on Windows is now OpenGL. The sampler starts before the renderer and takes a light first reading, and the watchdog starts after the first frame.
+- **Idle CPU**: the idle Dashboard uses about 3% of one processor core (about 17.5% before). The Know my PC indexer only redraws while its own page is open, the Dashboard meters only animate on whole-percent changes, and Visualize caches its bubble layout.
+- **Faster revisits**: Inventory, Software and Startup entries reuse results for 5 minutes, and Duplicate apps, Inventory and Patches share their results instead of copying them every frame.
+- **Numbers**: values use tabular digits, consistent units and precision, right-aligned number columns, and blue for levels below 75%.
+- `--diag` writes start-up and frame-rate timing marks to startup.log.
 
 ## v0.13.0 — Modern, easier-to-use design
 

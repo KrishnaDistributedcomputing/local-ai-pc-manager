@@ -226,7 +226,9 @@ impl App {
                         let _ = w;
                     });
                 } else {
-                    theme::icon_badge(ui, icon::WARNING, AMBER(), 40.0);
+                    if !crate::graphics::spot_inline(ui, "offline", 64.0) {
+                        theme::icon_badge(ui, icon::WARNING, AMBER(), 40.0);
+                    }
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         ui.label(theme::h2("No AI model is ready yet"));

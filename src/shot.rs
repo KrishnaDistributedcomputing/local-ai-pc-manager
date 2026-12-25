@@ -68,6 +68,20 @@ const STEPS: &[(Tab, &str)] = &[
     (Tab::System, "system-monitor-heatmap"),
     (Tab::Visualize, "visualize-dark"),
     (Tab::DiskUsage, "disk-usage-dark"),
+    // v0.15.0: How it works panels with illustrations
+    (Tab::Dashboard, "howto-dashboard"),
+    (Tab::Processes, "howto-processes"),
+    (Tab::DiskUsage, "howto-disk-usage"),
+    (Tab::Memory, "howto-memory"),
+    (Tab::Autoruns, "howto-startup"),
+    (Tab::Security, "howto-security"),
+    (Tab::Services, "howto-services"),
+    (Tab::Events, "howto-event-logs"),
+    (Tab::Tasks, "howto-scheduled-tasks"),
+    (Tab::Network, "howto-network"),
+    (Tab::Heal, "howto-self-healing"),
+    (Tab::AgentChat, "howto-chat-with-pc"),
+    (Tab::Battery, "howto-battery-none"),
 ];
 const WARMUP: Duration = Duration::from_secs(14);
 const SETTLE: Duration = Duration::from_millis(2200);
@@ -175,7 +189,7 @@ impl App {
                     Tab::LocalAi if name == "local-ai-training" => self.ai_learn.target = Some(crate::ai_learn::AiSection::Training),
                     _ => {}
                 }
-                self.explain_open = name == "how-it-works";
+                self.explain_open = name == "how-it-works" || name.starts_with("howto-");
                 if name == "how-it-works" || name == "guide" {
                     self.status.clear();
                 }

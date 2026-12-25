@@ -127,6 +127,10 @@ fn refresh_button(ui: &mut Ui, busy: bool) -> bool {
 
 fn error_card(ui: &mut Ui, what: &str, e: &str) {
     notice(ui, AMBER(), |ui| {
+        let text = format!("{what}: {e}");
+        let lower = text.to_lowercase();
+        let spot = if lower.contains("denied") || lower.contains("admin") || lower.contains("privilege") { "permission" } else { "error" };
+        crate::graphics::spot(ui, spot, 104.0);
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(icon::WARNING).size(16.0).color(AMBER()));
             ui.label(RichText::new(format!("{what}: {e}")).color(AMBER()));
@@ -492,12 +496,13 @@ impl App {
             .striped(true)
             .cell_layout(Layout::left_to_right(Align::Center))
             .max_scroll_height(h)
-            .column(Column::remainder().at_least(220.0).clip(true))
+            // Minimum widths fit a 1024 pt wide window (about 730 pt of content); wider windows grow the name column.
+            .column(Column::remainder().at_least(170.0).clip(true))
+            .column(Column::exact(110.0).clip(true))
             .column(Column::exact(150.0).clip(true))
-            .column(Column::exact(210.0).clip(true))
-            .column(Column::exact(100.0))
             .column(Column::exact(90.0))
-            .column(Column::exact(110.0))
+            .column(Column::exact(76.0))
+            .column(Column::exact(100.0))
             .header(34.0, |mut hd| {
                 hd.col(|ui| table_head(ui, "Name", false));
                 hd.col(|ui| table_head(ui, "Version", false));
@@ -642,14 +647,20 @@ impl App {
             });
         });
 
+        if state == "Up to date" && !p.pending_reboot {
+            card(ui, |ui| {
+                crate::graphics::state_block(ui, "all-clear", "All clear", "Windows is up to date and no restart is waiting.");
+            });
+        }
+
         let h = (ui.available_height() - 8.0).max(240.0);
         TableBuilder::new(ui)
             .striped(true)
             .cell_layout(Layout::left_to_right(Align::Center))
             .max_scroll_height(h)
-            .column(Column::exact(160.0))
-            .column(Column::exact(200.0))
-            .column(Column::exact(150.0))
+            .column(Column::exact(140.0))
+            .column(Column::exact(170.0))
+            .column(Column::exact(120.0))
             .column(Column::remainder().at_least(160.0).clip(true))
             .header(34.0, |mut hd| {
                 hd.col(|ui| table_head(ui, "Update", false));
@@ -694,6 +705,7 @@ impl App {
         if !self.scan.admin {
             notice(ui, AMBER(), |ui| {
                 ui.horizontal_wrapped(|ui| {
+                    crate::graphics::spot_inline(ui, "permission", 40.0);
                     ui.label(RichText::new(icon::SHIELD_WARNING).size(16.0).color(AMBER()));
                     ui.label(
                         RichText::new(
@@ -829,11 +841,12 @@ impl App {
             .sense(Sense::click())
             .cell_layout(Layout::left_to_right(Align::Center))
             .max_scroll_height(h)
-            .column(Column::remainder().at_least(240.0).clip(true))
-            .column(Column::exact(190.0).clip(true))
-            .column(Column::exact(120.0))
-            .column(Column::exact(110.0))
-            .column(Column::exact(170.0).clip(true))
+            // Minimum widths fit a 1024 pt wide window; wider windows grow the display name column.
+            .column(Column::remainder().at_least(180.0).clip(true))
+            .column(Column::exact(140.0).clip(true))
+            .column(Column::exact(104.0))
+            .column(Column::exact(92.0))
+            .column(Column::exact(130.0).clip(true))
             .header(34.0, |mut hd| {
                 hd.col(|ui| table_head(ui, "Display name", false));
                 hd.col(|ui| table_head(ui, "Service", false));
@@ -991,9 +1004,12 @@ impl App {
             .collect();
         if shown.is_empty() {
             card(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(icon::CHECK_CIRCLE).size(18.0).color(GREEN()));
-                    ui.label(muted("No matching events in this range."));
+                crate::graphics::spot(ui, "empty-search", 120.0);
+                ui.vertical_centered(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(icon::CHECK_CIRCLE).size(18.0).color(GREEN()));
+                        ui.label(muted("No matching events in this range."));
+                    });
                 });
             });
             return;
@@ -1224,11 +1240,12 @@ impl App {
             .sense(Sense::click())
             .cell_layout(Layout::left_to_right(Align::Center))
             .max_scroll_height(h)
-            .column(Column::remainder().at_least(240.0).clip(true))
-            .column(Column::exact(110.0))
-            .column(Column::exact(180.0).clip(true))
+            // Minimum widths fit a 1024 pt wide window; wider windows grow the task column.
+            .column(Column::remainder().at_least(170.0).clip(true))
+            .column(Column::exact(90.0))
+            .column(Column::exact(136.0).clip(true))
+            .column(Column::exact(130.0).clip(true))
             .column(Column::exact(170.0).clip(true))
-            .column(Column::exact(260.0).clip(true))
             .header(34.0, |mut hd| {
                 hd.col(|ui| table_head(ui, "Task", false));
                 hd.col(|ui| table_head(ui, "Status", false));
@@ -1339,15 +1356,18 @@ impl App {
                     for (title, ic, sub, ready, err) in sources {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(ic).size(18.0).color(MUTED()));
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 0.0;
-                                ui.label(semi(title));
-                                ui.label(caption(sub));
-                            });
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| match (ready, err) {
-                                (_, Some(_)) => pill(ui, Some(icon::WARNING), "Unavailable", AMBER()),
-                                (true, _) => pill(ui, Some(icon::CHECK_CIRCLE), "Ready", GREEN()),
-                                (false, _) => pill(ui, Some(icon::CIRCLE_NOTCH), "Collected on export", MUTED()),
+                            // Status pill first on the right, so a long caption wraps before it instead of running under it.
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                match (ready, err) {
+                                    (_, Some(_)) => pill(ui, Some(icon::WARNING), "Unavailable", AMBER()),
+                                    (true, _) => pill(ui, Some(icon::CHECK_CIRCLE), "Ready", GREEN()),
+                                    (false, _) => pill(ui, Some(icon::CIRCLE_NOTCH), "Collected on export", MUTED()),
+                                };
+                                ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
+                                    ui.spacing_mut().item_spacing.y = 0.0;
+                                    ui.label(semi(title));
+                                    ui.add(egui::Label::new(caption(sub)).wrap());
+                                });
                             });
                         });
                     }

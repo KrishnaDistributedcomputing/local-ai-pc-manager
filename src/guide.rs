@@ -476,6 +476,7 @@ impl App {
                                 ui.add_space(16.0);
                                 ui.vertical(|ui| {
                                     ui.set_width(inner);
+                                    crate::graphics::howto_image(ui, g.title);
                                     section(ui, "What it does", g.what);
                                     section(ui, "How it works behind the scenes", "");
                                     kv(ui, "Windows", g.windows);
@@ -575,6 +576,14 @@ impl App {
     pub(crate) fn guide_ui(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 16.0;
         page_header(ui, icon::BOOK_OPEN_TEXT, "Guide", "How Procwell works, in one place", |_| {});
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Show welcome screen").clicked() {
+                crate::graphics::reopen_welcome(ui.ctx());
+            }
+            if ui.button("About Procwell").clicked() {
+                crate::graphics::open_about(ui.ctx());
+            }
+        });
 
         card(ui, |ui| {
             ui.label(h2("The short version"));

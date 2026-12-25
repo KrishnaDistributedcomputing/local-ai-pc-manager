@@ -593,11 +593,12 @@ impl App {
         TableBuilder::new(ui)
             .striped(true)
             .cell_layout(Layout::left_to_right(Align::Center))
-            .column(Column::exact(120.0))
-            .column(Column::exact(170.0))
-            .column(Column::initial(160.0).at_least(100.0))
-            .column(Column::remainder().at_least(200.0))
-            .column(Column::exact(200.0))
+            // Minimum widths fit a 1024 pt wide window; wider windows grow the program column.
+            .column(Column::exact(104.0))
+            .column(Column::exact(130.0))
+            .column(Column::initial(140.0).at_least(90.0))
+            .column(Column::remainder().at_least(170.0))
+            .column(Column::exact(130.0))
             .header(30.0, |mut h| {
                 for t in ["Type", "Location", "Name", "Program", "Signature"] {
                     h.col(|ui| {

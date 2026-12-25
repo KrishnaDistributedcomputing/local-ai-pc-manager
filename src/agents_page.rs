@@ -788,7 +788,7 @@ impl App {
         }
         let Some(rec) = rec.cloned() else {
             card(ui, |ui| {
-                ui.label(muted("No runs yet. Press Run now, or wait for the schedule."));
+                crate::graphics::state_block(ui, "empty-results", "No runs yet", "Press Run now, or wait for the schedule.");
             });
             return;
         };

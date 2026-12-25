@@ -744,6 +744,10 @@ pub fn chart(ui: &mut Ui, id: &str, history: &VecDeque<Sample>, height: f32, y_m
 
 /// Page title with controls (for example Refresh) aligned to the right.
 pub fn page_header(ui: &mut Ui, icon: &str, title: &str, subtitle: &str, mut right: impl FnMut(&mut Ui)) {
+    // v0.15.0: pages with an illustration get a banner with the title on its empty left side.
+    if crate::graphics::banner(ui, title, subtitle, &mut right) {
+        return;
+    }
     let mut stacked = false;
     ui.horizontal(|ui| {
         icon_badge(ui, icon, ACCENT(), 44.0);
@@ -863,9 +867,13 @@ pub fn spinner_sized(ui: &mut Ui, size: f32) {
 /// Centered spinner with a label, for pages that are still loading.
 pub fn loading(ui: &mut Ui, text: &str) {
     card(ui, |ui| {
-        ui.horizontal(|ui| {
-            spinner(ui);
-            ui.label(muted(text));
+        // v0.15.0: a spot illustration above the spinner when one was imported.
+        crate::graphics::spot(ui, "loading", 104.0);
+        ui.vertical_centered(|ui| {
+            ui.horizontal(|ui| {
+                spinner(ui);
+                ui.label(muted(text));
+            });
         });
     });
 }

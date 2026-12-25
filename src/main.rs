@@ -32,6 +32,8 @@ mod feedback_page;
 #[cfg(test)]
 mod fuzz_tests;
 mod gpu;
+mod graphics;
+mod graphics_assets;
 mod heal;
 mod heal_ops;
 mod heal_page;
@@ -817,6 +819,8 @@ impl eframe::App for App {
         self.mgmt_confirm_dialog(ctx);
         self.agents_confirm_dialog(ctx);
         self.first_launch_tip(ctx);
+        crate::graphics::welcome_window(ctx);
+        crate::graphics::about_window(ctx);
         #[cfg(not(windows))]
         self.drive_shots(ctx);
     }

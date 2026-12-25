@@ -1,6 +1,6 @@
 [package]
 name = "procwell"
-version = "0.14.0"
+version = "0.15.0"
 edition = "2021"
 description = "Procwell (formerly Process Manager, Local AI PC Manager and Windows Toolbox): a Windows PC manager with local-LLM agents and a 'Know my PC' index. Process manager, security checks, inventory, services, scheduled tasks and reports."
 license = "MIT"
@@ -29,10 +29,12 @@ serde_json = "1"
 # operating system's certificate store (platform-verifier), so corporate roots work.
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
 
+# Page header illustrations (v0.15.0) are embedded as WebP and decoded on a worker thread.
+image = { version = "0.25", default-features = false, features = ["webp"] }
+
 # The app targets Windows. These are only for the Linux preview build used to render screenshots.
 [target.'cfg(not(windows))'.dependencies]
 eframe = { version = "0.38", default-features = false, features = ["glow", "wgpu", "default_fonts", "x11"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(windows)'.dependencies]
 wmi = { version = "0.18", default-features = false }

@@ -57,12 +57,12 @@ If a browser or antivirus held the file back, right-click the file, choose **Pro
 
 | Page | What it is for |
 | --- | --- |
-| **Dashboard** | A live overview: CPU, memory, disk and network, the programs using the most, your security score, and a plain-language note on what has been using your PC over the last 7 days, with a **Review** button for the biggest users. |
-| **Processes** | Every running program, sorted by CPU, memory or disk activity, with a **Signature** column (signed, signed by a Windows catalog, unsigned, invalid). Switch to **Tree** to see which program started which. Select a program to see its details: image path, start time, threads, handles, integrity level and loaded DLLs. **Find DLL** lists the programs that have a given DLL or file loaded. **Suspend**, **Resume** and **End process tree** each ask you to confirm first. Fields that Windows only shows to administrators say *access denied (needs admin)*. Select one to lower its priority (so it slows down less important work), end it, or press **Explain this** to ask the AI chat what it is. **Export snapshot** saves the whole list as files (see [section 5](#5-headless-snapshots-for-scripts-and-ai-agents)). |
-| **Network** | TCP and UDP connections and listening ports, with the local and remote address and port, the state and the program that owns each one. Filter by TCP, UDP or listening, or search by program, address or port. |
+| **Dashboard** | ![How Dashboard works](images/howto-dashboard.webp) A live overview: CPU, memory, disk and network, the programs using the most, your security score, and a plain-language note on what has been using your PC over the last 7 days, with a **Review** button for the biggest users. |
+| **Processes** | ![How Processes works](images/howto-processes.webp) Every running program, sorted by CPU, memory or disk activity, with a **Signature** column (signed, signed by a Windows catalog, unsigned, invalid). Switch to **Tree** to see which program started which. Select a program to see its details: image path, start time, threads, handles, integrity level and loaded DLLs. **Find DLL** lists the programs that have a given DLL or file loaded. **Suspend**, **Resume** and **End process tree** each ask you to confirm first. Fields that Windows only shows to administrators say *access denied (needs admin)*. Select one to lower its priority (so it slows down less important work), end it, or press **Explain this** to ask the AI chat what it is. **Export snapshot** saves the whole list as files (see [section 5](#5-headless-snapshots-for-scripts-and-ai-agents)). |
+| **Network** | ![How Network works](images/howto-network.webp) TCP and UDP connections and listening ports, with the local and remote address and port, the state and the program that owns each one. Filter by TCP, UDP or listening, or search by program, address or port. |
 | **System Monitor** | The last 60 seconds of CPU (also per core), memory, disks and network as charts, with alerts for heavy use. |
 | **Visualize** | A live bubble map of running programs: bigger bubbles use more memory, and the colour goes from blue (idle) to red (busy). Hover a bubble for details and click it to open the program. Below it, a heatmap with one tile per CPU core. |
-| **Memory** | Where your memory goes: in use, cached and free, the commit charge, kernel memory and memory per program, with a treemap you can click into. |
+| **Memory** | ![How Memory works](images/howto-memory.webp) Where your memory goes: in use, cached and free, the commit charge, kernel memory and memory per program, with a treemap you can click into. |
 | **Battery** | Charge, charging or draining speed in watts, time left, how worn the battery is (compared with when it was new) and charge cycles, plus a 24-hour and 7-day chart. |
 
 ![Processes](screenshots/processes.png)
@@ -75,11 +75,11 @@ If a browser or antivirus held the file back, right-click the file, choose **Pro
 | **Software** | Installed programs with version, publisher, date and size. Search, sort, open *Programs and Features*, or start a program's own uninstaller after you confirm. |
 | **Duplicate apps** | Finds programs installed twice (different versions, 32-bit and 64-bit, Store and classic) and recommends which copy to keep. Removal is careful: it shows the exact command, tries to create a restore point and keeps an audit log. |
 | **Patches** | Installed Windows updates, when the last one was installed, whether a restart is waiting, and buttons that open Windows Update. Nothing is installed from here. |
-| **Services** | Windows services with status, start type and account. You can start, stop, restart or change the start type after you confirm. About 40 critical services are protected and cannot be changed. |
-| **Event Logs** | Recent critical, error and warning events from the System and Application logs, and failed sign-ins from the Security log (last 24 hours or 7 days). |
-| **Scheduled Tasks** | Every Task Scheduler job with status, next run and what it runs. Jobs that start from Temp, AppData or Downloads are flagged. You can enable or disable one after you confirm. |
-| **Startup entries** | Read-only list of what starts automatically: Run and RunOnce entries, Startup folders, scheduled tasks that run at logon or boot, and services that start automatically, each with its program and signature status. Unsigned entries are highlighted. Scheduled tasks are read from the task files when Windows allows it, otherwise with schtasks.exe, which works without administrator rights. |
-| **Disk usage** | Choose a folder or drive and press **Scan** to see which sub-folders and files use the space, as a treemap and a list. Click a folder to open it; **Back** goes up. Nothing is deleted or moved. |
+| **Services** | ![How Services works](images/howto-services.webp) Windows services with status, start type and account. You can start, stop, restart or change the start type after you confirm. About 40 critical services are protected and cannot be changed. |
+| **Event Logs** | ![How Event Logs works](images/howto-event-logs.webp) Recent critical, error and warning events from the System and Application logs, and failed sign-ins from the Security log (last 24 hours or 7 days). |
+| **Scheduled Tasks** | ![How Scheduled Tasks works](images/howto-scheduled-tasks.webp) Every Task Scheduler job with status, next run and what it runs. Jobs that start from Temp, AppData or Downloads are flagged. You can enable or disable one after you confirm. |
+| **Startup entries** | ![How Startup entries works](images/howto-startup.webp) Read-only list of what starts automatically: Run and RunOnce entries, Startup folders, scheduled tasks that run at logon or boot, and services that start automatically, each with its program and signature status. Unsigned entries are highlighted. Scheduled tasks are read from the task files when Windows allows it, otherwise with schtasks.exe, which works without administrator rights. |
+| **Disk usage** | ![How Disk usage works](images/howto-disk-usage.webp) Choose a folder or drive and press **Scan** to see which sub-folders and files use the space, as a treemap and a list. Click a folder to open it; **Back** goes up. Nothing is deleted or moved. |
 | **Find file or window** | If Windows says a file is in use, choose the file and press **Find** to see which programs have it open. Or press **Find window's process** and click any window to see which program owns it (Esc cancels). |
 
 ### Security
@@ -87,7 +87,7 @@ If a browser or antivirus held the file back, right-click the file, choose **Pro
 | Page | What it is for |
 | --- | --- |
 | **Trust check** | Running programs and startup entries that are unsigned or have a signature that does not verify, with a hint when they live in Temp, Downloads or AppData. Unsigned does not mean harmful. Optionally, check a file's SHA-256 hash on VirusTotal (see below). |
-| **Security** | Eleven read-only checks (Defender, firewall, UAC, updates, BitLocker, Remote Desktop, SMBv1, guest account, startup programs, suspicious processes, listening ports) and a score out of 100. Each warning says what it means and how to fix it. |
+| **Security** | ![How Security works](images/howto-security.webp) Eleven read-only checks (Defender, firewall, UAC, updates, BitLocker, Remote Desktop, SMBv1, guest account, startup programs, suspicious processes, listening ports) and a score out of 100. Each warning says what it means and how to fix it. |
 | **Reports** | A health report as a web page plus a spreadsheet (CSV), saved in *Documents\Windows Toolbox Reports* and opened for you. Nothing is uploaded. |
 
 ![Security](screenshots/security.png)
@@ -98,10 +98,10 @@ These pages use an AI model. You do not need them to use the rest of Procwell. B
 
 | Page | What it is for |
 | --- | --- |
-| **Chat with your PC** | Ask a question in plain words ("why is my PC slow?"). Procwell picks the read-only data that fits, and the model explains it. |
+| **Chat with your PC** | ![How Chat with your PC works](images/howto-chat-with-pc.webp) Ask a question in plain words ("why is my PC slow?"). Procwell picks the read-only data that fits, and the model explains it. |
 | **Know my PC** | A private, searchable index of folders you choose, so Chat can answer from your own documents and show you the file name. You can delete the index at any time. |
 | **Agents** | Scheduled checks (for example a daily health check) that write a summary. Anything they suggest waits in an approval queue for you. |
-| **Self-healing** | Every few minutes it checks the things that often go wrong (a stopped service, a nearly full system drive, Ollama not answering) and explains each finding: what it means and what to do. Safe fixes ask first. |
+| **Self-healing** | ![How Self-healing works](images/howto-self-healing.webp) Every few minutes it checks the things that often go wrong (a stopped service, a nearly full system drive, Ollama not answering) and explains each finding: what it means and what to do. Safe fixes ask first. |
 | **AI providers** | Shows which AI tools are ready on this PC (Ollama, GitHub Copilot CLI, an OpenAI-compatible service) and lets you pick a model. API keys are kept in Windows Credential Manager. |
 | **How local AI works** | A beginner's guide to tokens, context, Ollama, retrieval and fine-tuning. |
 
@@ -126,6 +126,35 @@ These pages use an AI model. You do not need them to use the rest of Procwell. B
 ### Appearance
 
 Procwell starts in **Light** mode. To change it, use **Appearance** at the bottom of the sidebar: **Light**, **Dark**, or **System**, which follows the Windows app colour mode. Your choice is remembered. If you never picked one, Procwell uses Light.
+
+### Pictures at the top of each page
+
+From version 0.15.0, most pages start with a wide illustration, and the page title and its buttons sit on the left side of it. The illustrations and the app icon were generated with ChatGPT (GPT-6.3 Astra). In a short window the illustration gets smaller, and in a very short window it is hidden so the page data stays visible. A page without an illustration yet shows the normal title. The pictures look the same in Light and Dark mode.
+
+### Pictures in How it works
+
+From version 0.15.0, the **How it works** panel of these pages starts with an illustration of what the page does. The illustrations were made with Gemini. They are:
+
+| Page | Illustration |
+| --- | --- |
+| **Dashboard** | ![How Dashboard works](images/howto-dashboard.webp) |
+| **Processes** | ![How Processes works](images/howto-processes.webp) |
+| **Network** | ![How Network works](images/howto-network.webp) |
+| **Memory** | ![How Memory works](images/howto-memory.webp) |
+| **Services** | ![How Services works](images/howto-services.webp) |
+| **Event Logs** | ![How Event Logs works](images/howto-event-logs.webp) |
+| **Scheduled Tasks** | ![How Scheduled Tasks works](images/howto-scheduled-tasks.webp) |
+| **Startup entries** | ![How Startup entries works](images/howto-startup.webp) |
+| **Disk usage** | ![How Disk usage works](images/howto-disk-usage.webp) |
+| **Security** | ![How Security works](images/howto-security.webp) |
+| **Chat with your PC** | ![How Chat with your PC works](images/howto-chat-with-pc.webp) |
+| **Self-healing** | ![How Self-healing works](images/howto-self-healing.webp) |
+
+### Welcome screen and About
+
+The first time you start this version, a welcome screen introduces Procwell. Press **Get started** or **Skip** to close it; it is shown only once. To see it again, open **Guide** and press **Show welcome screen**. **About Procwell** on the same page shows the version and credits.
+
+Some pages show a small illustration when there is nothing to show, while data is loading, when something could not be read, or when everything is fine (for example Security when every check passes).
 
 ## 4. Common tasks
 

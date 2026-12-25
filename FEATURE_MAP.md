@@ -1,7 +1,44 @@
 # Procwell feature map
 
 Authoritative inventory of user-facing features (engineering rules, section 8). Update it whenever a feature is
-added, removed or materially changed. Current version: 0.14.0.
+added, removed or materially changed. Current version: 0.15.0.
+
+## Changes in 0.15.0
+
+### Page header illustrations and new app icon
+- Feature name: Page banners.
+- Purpose: make the app rich in graphics, with an illustration for each page and service.
+- Entry point: the top of every page that has an illustration; the exe icon and the sidebar logo.
+- User journey: open a page from the sidebar; the banner appears above the page content.
+- Expected behavior: the banner shows the page illustration with the title, subtitle and page buttons on its empty left side. It scales with the width and keeps the artwork on the right visible. It is 84 pt tall when the visible page height is under 560 pt, 112 pt under 760 pt, and 140 pt otherwise. When the visible height is under 400 pt or the width under 420 pt, the plain header is shown instead. Pages without an imported illustration show the plain header. The banner is a light card with dark text in both themes.
+- Dependencies: images in `assets/graphics/*.webp`, embedded through the generated `src/graphics_assets.rs`; `tools/import_graphics.py` creates them from the raw PNG files. The illustrations and icon were generated with ChatGPT (GPT-6.3 Astra).
+- State transitions: not loaded -> decoding on the background thread -> texture cached. A failed decode falls back to the plain header.
+- Error conditions: a corrupt image shows the plain header; an unknown file name in the raw folder is skipped by the import script.
+- Acceptance criteria: no decoding at start-up; no extra repaints when idle; banner never covers data in short windows; light and dark themes readable.
+- Verification procedure: `cargo test graphics`; Linux preview screenshots (`TOOLBOX_SHOT_DIR`) at 1024x650, 1600x1000 and 1024x380, light and dark; on the PC, `--diag` start-up marks and idle CPU on the Dashboard, screenshots at 1024x650 and maximised.
+
+### Welcome screen, About dialog and spot illustrations
+- Feature name: Welcome screen, About dialog, state illustrations.
+- Purpose: a friendly first run and clearer empty, loading, error and all-clear states.
+- Entry point: welcome screen on first start, and Guide > Show welcome screen; Guide > About Procwell; state cards on the pages listed below.
+- Expected behavior: the welcome screen shows once (welcome.txt in the app config folder records that it was closed with Get started or Skip), can be skipped, and closes with Esc. Screenshots skip it unless TOOLBOX_WELCOME=1. The About dialog shows the About illustration when imported, otherwise text only. Spot illustrations appear only when imported; otherwise the previous text-only state is shown.
+- Dependencies: welcome-hero, about, empty-search, empty-results, all-clear, loading, error, offline and permission images, imported by `tools/import_graphics.py` into `assets/graphics` and embedded through `EXTRA_ART`.
+- Acceptance criteria: missing images never remove existing text; no decoding at start-up.
+- Verification procedure: Linux preview with TOOLBOX_WELCOME=1 and TOOLBOX_ABOUT=1; screenshots of loading and empty states.
+
+### How it works illustrations
+- Feature name: How it works illustrations.
+- Purpose: show what a page does with a picture inside its How it works panel.
+- Entry point: How it works button on Dashboard, Processes, Disk usage, Memory, Startup entries, Security, Services, Event Logs, Scheduled Tasks, Network, Self-healing and Chat with your PC; docs/HELP.md section "Pictures in How it works".
+- Expected behavior: a 16:9 illustration across the panel width above "What it does". Pages without one show the panel as before. Decoded lazily on the art thread when the panel opens, then cached.
+- Dependencies: howto-<page>.png files made with Gemini, imported by `tools/import_graphics.py` to `assets/graphics/howto-<page>.webp` (960x540) and `docs/images/`.
+- Acceptance criteria: no decoding at start-up; missing image leaves the panel unchanged.
+- Verification procedure: Linux preview screenshot `how-it-works` and panels of the listed pages.
+
+### Review fixes (0.15.0)
+- Software, Services, Scheduled Tasks, Startup entries: table minimum column widths reduced so all columns fit at 1024 pt wide.
+- Reports: status pills are laid out before the description, so long descriptions wrap instead of running under the pill.
+- Page banners: page buttons are on their own row under the banner.
 
 ## Changes in 0.14.0
 

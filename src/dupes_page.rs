@@ -250,7 +250,10 @@ impl App {
         let now = crate::cmd::now_unix();
         if scanned.groups.is_empty() {
             card(ui, |ui| {
-                ui.label(RichText::new(format!("{} No duplicate programs were found.", icon::CHECK_CIRCLE)).color(GREEN()));
+                crate::graphics::spot(ui, "all-clear", 120.0);
+                ui.vertical_centered(|ui| {
+                    ui.label(RichText::new(format!("{} No duplicate programs were found.", icon::CHECK_CIRCLE)).color(GREEN()));
+                });
             });
         }
         for g in &with_choice {

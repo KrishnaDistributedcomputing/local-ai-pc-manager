@@ -267,9 +267,12 @@ impl App {
             ),
         };
         let enabled = self.heal.engine.settings.enabled;
+        let all_clear = enabled && matches!(head, Headline::AllGood | Headline::FixedToday(_));
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                theme::icon_badge(ui, if enabled { ic } else { icon::PLAY_CIRCLE }, if enabled { color } else { MUTED() }, 56.0);
+                if !(all_clear && crate::graphics::spot(ui, "all-clear", 88.0)) {
+                    theme::icon_badge(ui, if enabled { ic } else { icon::PLAY_CIRCLE }, if enabled { color } else { MUTED() }, 56.0);
+                }
                 ui.add_space(6.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
@@ -450,7 +453,7 @@ impl App {
             .collect();
         card(ui, |ui| {
             if rows.is_empty() {
-                ui.label(muted("Nothing yet. Checks and fixes appear here, newest first."));
+                crate::graphics::state_block(ui, "empty-results", "Nothing yet", "Checks and fixes appear here, newest first.");
             }
             let mut last_day = i64::MIN;
             for e in rows {

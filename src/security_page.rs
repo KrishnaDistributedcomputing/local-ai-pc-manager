@@ -78,6 +78,7 @@ impl App {
         if !self.scan.admin {
             notice(ui, AMBER(), |ui| {
                 ui.horizontal_wrapped(|ui| {
+                    crate::graphics::spot_inline(ui, "permission", 40.0);
                     ui.label(RichText::new(icon::WARNING).size(16.0).color(AMBER()));
                     ui.label(
                         RichText::new(
@@ -88,6 +89,15 @@ impl App {
                     );
                 });
             });
+        }
+
+        if !self.scan.running() && self.scan.score().is_some() {
+            let (_, w, f) = self.scan.counts();
+            if w == 0 && f == 0 {
+                card(ui, |ui| {
+                    crate::graphics::state_block(ui, "all-clear", "All clear", "Every security check passed.");
+                });
+            }
         }
 
         let mut open: Option<&'static str> = None;
