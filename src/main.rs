@@ -685,7 +685,13 @@ impl eframe::App for App {
             match *w {
                 None => *w = Some(std::time::Instant::now()),
                 Some(t) if t.elapsed() >= std::time::Duration::from_secs(5) => {
-                    perf::mark(&format!("{n} frames in {:.1} s on {:?}", t.elapsed().as_secs_f32(), self.tab));
+                    perf::mark(&format!(
+                        "{n} frames in {:.1} s on {:?} (minimised {}, focused {})",
+                        t.elapsed().as_secs_f32(),
+                        self.tab,
+                        ctx.input(|i| i.viewport().minimized.unwrap_or(false)),
+                        ctx.input(|i| i.viewport().focused.unwrap_or(true))
+                    ));
                     FRAMES.store(0, Ordering::Relaxed);
                     *w = Some(std::time::Instant::now());
                 }
@@ -693,6 +699,7 @@ impl eframe::App for App {
             }
         }
         theme::follow_system(ctx);
+        crate::know_ingest::KNOW_PAGE_VISIBLE.store(self.tab == Tab::Knowledge, std::sync::atomic::Ordering::Relaxed);
         self.winplace.tick(ctx);
         // Keep the window within the GPU's maximum texture size (8192 px), so the surface stays valid.
         let ppp = ctx.pixels_per_point();

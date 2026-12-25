@@ -190,8 +190,31 @@ pub fn bubble_map(ui: &mut Ui, id: &str, bubbles: &[Bubble], height: f32, select
     }
     let max_mem = bubbles.iter().map(|b| b.mem).max().unwrap_or(1).max(1) as f64;
     let radii: Vec<f32> = bubbles.iter().map(|b| (14.0 + 70.0 * ((b.mem as f64 / max_mem).sqrt() as f32)).max(14.0)).collect();
-    let packed = viz::pack_circles(&radii, 4.0);
-    let (fit, _) = viz::fit_circles(&packed, rr(rect), 14.0);
+    // Packing is the expensive part; reuse it while the radii and the area are unchanged.
+    let pkey = egui::Id::unique((id, "bubble_pack"));
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    {
+        use std::hash::Hash;
+        for r in &radii {
+            // Whole pixels: tiny memory changes do not repack the bubbles.
+            (r.round() as i32).hash(&mut h);
+        }
+        ((rect.width() * 2.0) as i32).hash(&mut h);
+        ((rect.height() * 2.0) as i32).hash(&mut h);
+    }
+    let phash = {
+        use std::hash::Hasher;
+        h.finish()
+    };
+    let fit: Vec<viz::Circle> = match ui.data(|d| d.get_temp::<(u64, Vec<viz::Circle>)>(pkey)) {
+        Some((k, f)) if k == phash && f.len() == radii.len() => f,
+        _ => {
+            let packed = viz::pack_circles(&radii, 4.0);
+            let (f, _) = viz::fit_circles(&packed, rr(rect), 14.0);
+            ui.data_mut(|d| d.insert_temp(pkey, (phash, f.clone())));
+            f
+        }
+    };
     let dt = ui.input(|i| i.stable_dt).min(0.1);
     let sid = egui::Id::unique((id, "bubbles"));
     let mut state: BubbleState = ui.data(|d| d.get_temp(sid)).unwrap_or_default();

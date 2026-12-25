@@ -1883,7 +1883,9 @@ impl Worker {
         if let Ok(mut p) = self.progress.lock() {
             f(&mut p);
         }
-        if self.last_paint.elapsed() > Duration::from_millis(200) {
+        // Progress is only drawn on the Know my PC page; repainting the Dashboard for it kept the
+        // idle UI redrawing several times a second while the background index ran.
+        if KNOW_PAGE_VISIBLE.load(std::sync::atomic::Ordering::Relaxed) && self.last_paint.elapsed() > Duration::from_millis(200) {
             self.last_paint = Instant::now();
             self.ctx.request_repaint();
         }
@@ -2771,3 +2773,6 @@ mod tests {
         assert!(hw.text.contains("Graphics cards (GPU)") && !hw.text.to_lowercase().contains("serial"), "{}", hw.text);
     }
 }
+
+/// Set by the UI thread: true while the Know my PC page is showing.
+pub static KNOW_PAGE_VISIBLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
