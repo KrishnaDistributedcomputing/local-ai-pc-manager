@@ -275,6 +275,7 @@ pub fn run() -> Result<(), eframe::Error> {
         start_diag();
     }
     install_panic_hook(headless);
+    crate::perf::mark_start();
     diag("process hardening done");
 
     // The crash watchdog (v0.9.4): a windowless copy that only waits for the app to end.

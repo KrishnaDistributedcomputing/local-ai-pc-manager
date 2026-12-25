@@ -35,6 +35,8 @@ pub fn check_file(p: &str) -> Result<String, String> {
 }
 
 pub fn who_uses(path: &str) -> Result<Vec<User>, String> {
+    // Low CPU and disk priority while asking the Restart Manager.
+    let _priority = crate::diskuse::background_priority();
     #[cfg(windows)]
     {
         crate::filelock_win::who_uses(path)

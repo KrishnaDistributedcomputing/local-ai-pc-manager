@@ -83,6 +83,7 @@ mod office;
 mod office_page;
 mod pace;
 mod pages;
+mod perf;
 mod pick;
 mod procs;
 mod providers_page;
@@ -108,6 +109,7 @@ mod theme;
 mod trust;
 mod usage;
 mod usage_ui;
+mod views;
 mod viz;
 mod viz_ui;
 mod vt;
@@ -657,6 +659,17 @@ impl eframe::App for App {
 
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &root.ctx().clone();
+        {
+            use std::sync::atomic::{AtomicBool, Ordering};
+            static FIRST: AtomicBool = AtomicBool::new(false);
+            if !FIRST.swap(true, Ordering::Relaxed) {
+                perf::mark("first frame");
+            }
+            static DATA: AtomicBool = AtomicBool::new(false);
+            if !self.sampler.rows.is_empty() && !DATA.swap(true, Ordering::Relaxed) {
+                perf::mark("dashboard has process data");
+            }
+        }
         theme::follow_system(ctx);
         self.winplace.tick(ctx);
         // Keep the window within the GPU's maximum texture size (8192 px), so the surface stays valid.
@@ -702,6 +715,9 @@ impl eframe::App for App {
         if self.tab != self.prev_tab {
             if self.tab == Tab::Security && !self.scan.running() && self.scan.started.elapsed() > RESCAN_AFTER {
                 self.rescan(ctx);
+            }
+            if self.prev_tab == Tab::DiskUsage {
+                self.cancel_disk_scan();
             }
             if self.tab == Tab::Feedback && self.prev_tab != Tab::Feedback {
                 self.feedback.from_page = guide::for_tab(self.prev_tab).title.to_owned();

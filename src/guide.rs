@@ -313,7 +313,7 @@ pub fn for_tab(tab: Tab) -> PageGuide {
             windows: "Windows APIs, read directly; no driver.",
             flow: "Slow work runs on a worker thread; the page draws the result when it arrives.",
             thread: "Worker thread.",
-            refresh: "When you open the page or press Refresh / Scan.",
+            refresh: "Only when you press Scan. The last result stays on screen; leaving the page stops a running scan.",
             admin: "Works as a standard user. Items Windows only shows to administrators are counted as not readable.",
             safety: "Read-only. Nothing is deleted or moved.",
             concept: "Inspection without administrator rights",

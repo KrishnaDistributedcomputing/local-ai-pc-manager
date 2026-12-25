@@ -101,35 +101,102 @@ impl Walker<'_> {
                 continue;
             };
             if meta.is_dir() {
+                // Be gentle with the disk: pause briefly every so often.
+                if self.progress.entries.load(Ordering::Relaxed).is_multiple_of(4000) {
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
                 let child = self.walk(&path, depth + 1);
                 node.bytes += child.bytes;
                 node.files += child.files;
                 node.folders += child.folders + 1;
-                kids.push(child);
+                add_child(&mut kids, child, depth < MAX_DEPTH);
             } else if meta.is_file() {
                 let len = meta.len();
                 node.bytes += len;
                 node.files += 1;
                 self.progress.bytes.fetch_add(len, Ordering::Relaxed);
-                kids.push(Node { name: name_of(&path), path: path.display().to_string(), bytes: len, files: 1, ..Default::default() });
+                add_child(
+                    &mut kids,
+                    Node { name: name_of(&path), path: path.display().to_string(), bytes: len, files: 1, ..Default::default() },
+                    depth < MAX_DEPTH,
+                );
             }
         }
-        kids.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
-        if depth < MAX_DEPTH {
-            if kids.len() > MAX_CHILDREN {
-                let rest = kids.split_off(MAX_CHILDREN);
-                let other = Node {
-                    name: format!("Other ({} items)", rest.len()),
-                    bytes: rest.iter().map(|k| k.bytes).sum(),
-                    files: rest.iter().map(|k| k.files).sum(),
-                    folders: rest.iter().map(|k| k.folders + u64::from(k.is_dir)).sum(),
-                    ..Default::default()
-                };
-                kids.push(other);
-            }
-            node.children = kids;
-        }
+        node.children = if depth < MAX_DEPTH { keep_top(kids) } else { Vec::new() };
         node
+    }
+}
+
+/// Adds a child, keeping the list bounded: once it grows past twice MAX_CHILDREN it is
+/// trimmed to the largest ones plus one running "Other" entry, so a folder with millions of
+/// files never holds millions of nodes in memory.
+fn add_child(kids: &mut Vec<Node>, child: Node, keep: bool) {
+    if !keep {
+        return;
+    }
+    kids.push(child);
+    if kids.len() > MAX_CHILDREN * 2 {
+        *kids = keep_top(std::mem::take(kids));
+    }
+}
+
+/// Keeps only the MAX_CHILDREN largest children, sorted largest first; the rest are summed up
+/// as one "Other (N items)" entry, and their sub-trees are dropped to cap memory use.
+fn keep_top(mut kids: Vec<Node>) -> Vec<Node> {
+    kids.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
+    // Earlier trims may already have left an "Other (N items)" entry; fold it in.
+    let mut prev_other_n = 0u64;
+    let mut prev_other = Node::default();
+    if let Some(i) = kids.iter().position(|k| k.path.is_empty() && k.name.starts_with("Other (") && k.name.ends_with(" items)")) {
+        prev_other = kids.remove(i);
+        prev_other_n = prev_other.name.trim_start_matches("Other (").trim_end_matches(" items)").replace(',', "").parse().unwrap_or(0);
+        kids.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
+    }
+    if kids.len() > MAX_CHILDREN || prev_other_n > 0 {
+        let rest = if kids.len() > MAX_CHILDREN { kids.split_off(MAX_CHILDREN) } else { Vec::new() };
+        let n = rest.len() as u64 + prev_other_n;
+        let other = Node {
+            name: format!("Other ({} items)", crate::procs::group_thousands(n)),
+            bytes: rest.iter().map(|k| k.bytes).sum::<u64>() + prev_other.bytes,
+            files: rest.iter().map(|k| k.files).sum::<u64>() + prev_other.files,
+            folders: rest.iter().map(|k| k.folders + u64::from(k.is_dir)).sum::<u64>() + prev_other.folders,
+            ..Default::default()
+        };
+        kids.push(other);
+    }
+    kids
+}
+
+/// Puts the current thread into Windows background mode: lowest CPU priority and very low
+/// disk I/O priority, so a scan does not slow down the programs the user is working in.
+/// Returns a guard that restores normal priority when dropped.
+pub fn background_priority() -> BackgroundPriority {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
+        // SAFETY: GetCurrentThread returns a pseudo-handle for the calling thread; the call only
+        // changes that thread's scheduling and I/O priority.
+        let ok = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) }.is_ok();
+        BackgroundPriority(ok)
+    }
+    #[cfg(not(windows))]
+    {
+        BackgroundPriority(false)
+    }
+}
+
+pub struct BackgroundPriority(#[allow(dead_code)] bool);
+
+impl Drop for BackgroundPriority {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        if self.0 {
+            use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_END};
+            // SAFETY: same pseudo-handle as in background_priority; restores this thread's priority.
+            unsafe {
+                let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+            }
+        }
     }
 }
 
@@ -141,6 +208,7 @@ pub fn scan(root: &Path, progress: &Progress) -> Result<ScanResult, String> {
     if crate::know_ingest::is_link_path(root) {
         return Err("The chosen folder is a link or junction. Choose the real folder instead.".to_owned());
     }
+    let _priority = background_priority();
     let t = Instant::now();
     let mut w = Walker { progress, skipped: 0, not_readable: 0, truncated: false };
     let mut node = w.walk(root, 0);
@@ -273,6 +341,36 @@ mod tests {
         assert_eq!(r.root.folders, 2);
         assert_eq!(r.root.children[0].name, "big");
         assert_eq!(r.root.children[0].children[0].name, "a.bin");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn keep_top_caps_children_and_sums_the_rest() {
+        let kids: Vec<Node> = (0..500u64)
+            .map(|i| Node { name: format!("f{i}"), bytes: i, files: 1, children: vec![Node::default()], ..Default::default() })
+            .collect();
+        let kept = keep_top(kids);
+        assert_eq!(kept.len(), MAX_CHILDREN + 1);
+        assert_eq!(kept[0].bytes, 499);
+        let other = kept.last().unwrap();
+        assert!(other.name.starts_with("Other (440 items)"), "{}", other.name);
+        assert_eq!(other.bytes, (0..440u64).sum::<u64>());
+        assert!(other.children.is_empty());
+    }
+
+    #[test]
+    fn cancelled_scan_stops_early() {
+        let base = std::env::temp_dir().join(format!("procwell-diskuse-cancel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        for i in 0..20 {
+            std::fs::write(base.join(format!("f{i}.bin")), vec![0u8; 10]).unwrap();
+        }
+        let p = Progress::default();
+        p.cancel.store(true, Ordering::Relaxed);
+        let r = scan(&base, &p).unwrap();
+        assert!(r.cancelled);
+        assert_eq!(r.root.files, 0);
         let _ = std::fs::remove_dir_all(&base);
     }
 

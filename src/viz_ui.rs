@@ -17,7 +17,7 @@ fn er(r: Rect) -> ERect {
 }
 
 /// Shortens `text` with an ellipsis so it fits `max_w`; None when not even 3 characters fit.
-fn fit_text(p: &egui::Painter, text: &str, font: &FontId, max_w: f32, color: Color32) -> Option<String> {
+pub fn fit_text(p: &egui::Painter, text: &str, font: &FontId, max_w: f32, color: Color32) -> Option<String> {
     if max_w <= 8.0 {
         return None;
     }

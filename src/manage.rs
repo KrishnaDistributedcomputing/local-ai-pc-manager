@@ -29,6 +29,8 @@ pub struct Job<T> {
     rx: Option<Receiver<Result<T, String>>>,
     pub data: Option<Result<T, String>>,
     pub loaded_at: Option<String>,
+    /// When the last load finished (for the cache TTL).
+    pub loaded_instant: Option<std::time::Instant>,
 }
 
 impl<T: Send + 'static> Default for Job<T> {
@@ -39,7 +41,7 @@ impl<T: Send + 'static> Default for Job<T> {
 
 impl<T: Send + 'static> Job<T> {
     pub fn new() -> Self {
-        Self { rx: None, data: None, loaded_at: None }
+        Self { rx: None, data: None, loaded_at: None, loaded_instant: None }
     }
 
     /// Starts a (re)load unless one is already running.
@@ -64,11 +66,22 @@ impl<T: Send + 'static> Job<T> {
         }
     }
 
+    /// Like `ensure`, but also reloads in the background when the cached result is older than
+    /// `ttl`. The old result stays on screen while the new one loads.
+    pub fn ensure_ttl(&mut self, ctx: &egui::Context, ttl: std::time::Duration, f: impl FnOnce() -> Result<T, String> + Send + 'static) {
+        if self.data.is_none() {
+            self.start(ctx, f);
+        } else if self.rx.is_none() && self.loaded_instant.is_some_and(|t| t.elapsed() > ttl) {
+            self.start(ctx, f);
+        }
+    }
+
     pub fn poll(&mut self) {
         if let Some(rx) = &self.rx {
             if let Ok(r) = rx.try_recv() {
                 self.data = Some(r);
                 self.loaded_at = Some(crate::procs::local_time_label());
+                self.loaded_instant = Some(std::time::Instant::now());
                 self.rx = None;
             }
         }

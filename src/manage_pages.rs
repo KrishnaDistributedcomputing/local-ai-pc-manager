@@ -3,6 +3,9 @@
 //! after a confirmation dialog.
 
 #![forbid(unsafe_code)]
+
+/// How long a loaded Inventory or Software list is reused before it is read again in the background.
+pub(crate) const CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(300);
 use crate::icons as icon;
 use eframe::egui::{self, Align, Align2, Color32, Layout, RichText, Sense, Ui, Vec2};
 use egui_extras::{Column, TableBuilder};
@@ -224,7 +227,7 @@ impl App {
 
     pub(crate) fn inventory_ui(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         ui.spacing_mut().item_spacing.y = 16.0;
-        self.mgmt.inventory.ensure(ctx, imp::load_inventory);
+        self.mgmt.inventory.ensure_ttl(ctx, CACHE_TTL, imp::load_inventory);
         let busy = self.mgmt.inventory.loading();
         let mut refresh = false;
         page_header(ui, icon::DESKTOP_TOWER, "Inventory", "Hardware, firmware and operating system of this PC", |ui| {
@@ -427,7 +430,7 @@ impl App {
 
     pub(crate) fn software_ui(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         ui.spacing_mut().item_spacing.y = 16.0;
-        self.mgmt.software.ensure(ctx, imp::load_software);
+        self.mgmt.software.ensure_ttl(ctx, CACHE_TTL, imp::load_software);
         let busy = self.mgmt.software.loading();
         let mut refresh = false;
         let mut appwiz = false;
@@ -1447,7 +1450,7 @@ impl App {
         if name != "software-uninstall" {
             return true;
         }
-        self.mgmt.software.ensure(ctx, crate::manage::imp::load_software);
+        self.mgmt.software.ensure_ttl(ctx, CACHE_TTL, crate::manage::imp::load_software);
         self.mgmt.software.poll();
         if self.mgmt.confirm.is_some() {
             return true;
@@ -1484,8 +1487,8 @@ impl App {
     /// Loads whatever the report still needs, then writes and opens it (see `poll_mgmt`).
     pub(crate) fn start_report_export(&mut self, ctx: &egui::Context) {
         let m = &mut self.mgmt;
-        m.inventory.ensure(ctx, imp::load_inventory);
-        m.software.ensure(ctx, imp::load_software);
+        m.inventory.ensure_ttl(ctx, CACHE_TTL, imp::load_inventory);
+        m.software.ensure_ttl(ctx, CACHE_TTL, imp::load_software);
         m.patches.ensure(ctx, imp::load_patches);
         m.report_wanted = true;
         self.status = "Collecting data for the report…".to_owned();

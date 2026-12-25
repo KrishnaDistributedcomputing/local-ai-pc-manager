@@ -21,6 +21,7 @@ use crate::meminfo::{self, Breakdown};
 use crate::procs::fmt_bytes;
 use crate::theme::{caption, card, kv_grid, muted, num, page_title, pill, semi, ACCENT, AMBER, GREEN, MUTED, RED, TEAL, VIOLET};
 use crate::trust::{self, Report as TrustReport, Source};
+use crate::views::{self, SunNode, View};
 use crate::viz_ui::{self, Bubble, Tile, TileClick};
 use crate::vt::{self, Report as VtReport};
 use crate::winfind::{self, Picker, Step};
@@ -59,6 +60,10 @@ pub struct SysxUi {
     pub vt_confirm_delete: bool,
     pub proc_mem: (Option<u32>, Option<()>),
     pub proc_mem_job: Job<Option<meminfo::ProcMemory>>,
+    /// Chosen view per page (saved in views.txt in the settings folder).
+    pub view_disk: View,
+    pub view_mem: View,
+    pub view_viz: View,
 }
 
 impl Default for SysxUi {
@@ -89,6 +94,9 @@ impl Default for SysxUi {
             vt_confirm_delete: false,
             proc_mem: (None, None),
             proc_mem_job: Job::new(),
+            view_disk: views::load_view("disk", View::Treemap),
+            view_mem: views::load_view("memory", View::Treemap),
+            view_viz: views::load_view("visualize", View::Bubbles),
         }
     }
 }
@@ -121,9 +129,80 @@ impl App {
 
     pub(crate) fn visualize_ui(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 14.0;
-        page_title(ui, icon::CHART_BAR, "Visualize", "Live bubble map of processes and a heatmap of every CPU core");
+        page_title(
+            ui,
+            icon::CHART_BAR,
+            "Visualize",
+            "Processes by memory, as a bubble map, treemap, sunburst, bar list or table, and a heatmap of every CPU core",
+        );
         let mut open = None;
+        let mut view = self.sysx.view_viz;
         card(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(semi("Processes by memory"));
+                ui.add_space(8.0);
+                if views::switcher(ui, "viz_view", &mut view, &[View::Bubbles, View::Treemap, View::Sunburst, View::Bars, View::Table]) {
+                    self.sysx.view_viz = view;
+                    views::save_view("visualize", view);
+                }
+            });
+            if view != View::Bubbles {
+                let mut rows: Vec<_> = self.sampler.rows.iter().filter(|r| r.pid != 0).collect();
+                rows.sort_by_key(|r| std::cmp::Reverse(r.mem_bytes));
+                let top = self.sysx.bubbles_count;
+                let tiles: Vec<Tile> = rows
+                    .iter()
+                    .take(top)
+                    .enumerate()
+                    .map(|(i, r)| Tile {
+                        label: format!("{} ({})", r.name, r.pid),
+                        value: r.mem_bytes as f64,
+                        value_text: format!("{}  ·  CPU {}", fmt_bytes(r.mem_bytes), crate::procs::fmt_percent(r.cpu)),
+                        index: i,
+                        can_open: false,
+                        color: viz_ui::tile_palette(i),
+                    })
+                    .collect();
+                let pids: Vec<u32> = rows.iter().take(top).map(|r| r.pid).collect();
+                let click = match view {
+                    View::Treemap => viz_ui::treemap(ui, "viz_treemap", &tiles, 420.0),
+                    View::Sunburst => {
+                        let root = SunNode {
+                            label: format!("Top {} processes", tiles.len()),
+                            value: tiles.iter().map(|t| t.value).sum(),
+                            value_text: fmt_bytes(tiles.iter().map(|t| t.value as u64).sum()),
+                            top: 0,
+                            can_open: false,
+                            color: ACCENT(),
+                            children: tiles
+                                .iter()
+                                .map(|t| SunNode {
+                                    label: t.label.clone(),
+                                    value: t.value,
+                                    value_text: t.value_text.clone(),
+                                    top: t.index,
+                                    can_open: false,
+                                    color: t.color,
+                                    children: Vec::new(),
+                                })
+                                .collect(),
+                        };
+                        views::sunburst(ui, "viz_sun", &root, 440.0)
+                    }
+                    View::Bars => views::bar_list(ui, "viz_bars", &tiles),
+                    _ => views::table(ui, "viz_table", &tiles, "Memory"),
+                };
+                match click {
+                    TileClick::Select(i) | TileClick::Open(i) => {
+                        if let Some(&pid) = pids.get(i) {
+                            open = Some(pid);
+                        }
+                    }
+                    TileClick::None => {}
+                }
+                ui.label(caption("Hover an item for details; click it to open the process on the Processes page."));
+                return;
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.label(semi("Process bubble map"));
                 ui.add_space(8.0);
@@ -345,7 +424,23 @@ impl App {
                 }
             }
             let mut open_proc = None;
-            match viz_ui::treemap(ui, "mem_treemap", &tiles, 380.0) {
+            let mut view = self.sysx.view_mem;
+            ui.horizontal_wrapped(|ui| {
+                if views::switcher(ui, "mem_view", &mut view, &[View::Treemap, View::Sunburst, View::Bars, View::Table]) {
+                    self.sysx.view_mem = view;
+                    views::save_view("memory", view);
+                }
+            });
+            let click = match view {
+                View::Sunburst => {
+                    let root = memory_sun(s, free, &b, self.sysx.mem_path.first().copied(), &tiles);
+                    views::sunburst(ui, "mem_sun", &root, 420.0)
+                }
+                View::Bars => views::bar_list(ui, "mem_bars", &tiles),
+                View::Table => views::table(ui, "mem_table", &tiles, "Memory"),
+                _ => viz_ui::treemap(ui, "mem_treemap", &tiles, 380.0),
+            };
+            match click {
                 TileClick::Open(i) if self.sysx.mem_path.is_empty() => self.sysx.mem_path.push(i),
                 TileClick::Select(i) if self.sysx.mem_path.first() == Some(&1) => {
                     open_proc = self.sysx.mem_groups_pid.get(i).copied();
@@ -470,8 +565,9 @@ impl App {
                         if for_file {
                             self.sysx.file_text = p;
                         } else {
+                            // Only fill in the folder; the scan starts when the user presses Scan.
                             self.sysx.disk_path_text = p;
-                            self.start_disk_scan(ctx);
+                            let _ = ctx;
                         }
                     }
                     Ok(None) => {}
@@ -488,8 +584,7 @@ impl App {
             return;
         }
         let text = self.sysx.disk_path_text.clone();
-        self.sysx.disk.data = None;
-        self.sysx.disk_nav.clear();
+        // Keep showing the last result while the new scan runs.
         if demo() {
             let root = if text.trim().is_empty() { "C:\\Users\\demo".to_owned() } else { text };
             self.sysx.disk.start(ctx, move || Ok(diskuse::demo(&root)));
@@ -502,6 +597,13 @@ impl App {
                 self.sysx.disk.start(ctx, move || diskuse::scan(&path, &prog));
             }
             Err(e) => self.sysx.disk.data = Some(Err(e)),
+        }
+    }
+
+    /// Stops a running Disk usage scan (called when the user leaves that page).
+    pub(crate) fn cancel_disk_scan(&self) {
+        if self.sysx.disk.loading() {
+            self.sysx.disk_progress.cancel.store(true, Ordering::Relaxed);
         }
     }
 
@@ -542,7 +644,6 @@ impl App {
                 for d in diskuse::drives() {
                     if ui.small_button(&d).clicked() {
                         self.sysx.disk_path_text = d;
-                        start = true;
                     }
                 }
                 if let Ok(home) = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
@@ -557,7 +658,11 @@ impl App {
                 let b = self.sysx.disk_progress.bytes.load(Ordering::Relaxed);
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(muted(format!("Scanning… {n} items, {}", fmt_bytes(b))));
+                    ui.label(muted(format!(
+                        "Scanning in the background (low priority)… {} items, {}",
+                        crate::procs::group_thousands(n),
+                        fmt_bytes(b)
+                    )));
                 });
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
             }
@@ -569,7 +674,7 @@ impl App {
             if !scanning && !self.sysx.disk.loading() {
                 card(ui, |ui| {
                     ui.label(muted(
-                        "Choose a folder or drive and press Scan. Links and junctions are not followed, and nothing is changed.",
+                        "Choose a folder or drive and press Scan. The scan runs in the background at low priority and stops if you leave this page. Links and junctions are not followed, and nothing is changed.",
                     ));
                 });
             }
@@ -607,6 +712,13 @@ impl App {
                     ui.label(caption(format!("{}  ·  {} files  ·  {} folders", fmt_bytes(cur.bytes), cur.files, cur.folders)));
                 });
             });
+            let mut view = self.sysx.view_disk;
+            ui.horizontal_wrapped(|ui| {
+                if views::switcher(ui, "disk_view", &mut view, &[View::Treemap, View::Sunburst, View::Bars, View::Table]) {
+                    self.sysx.view_disk = view;
+                    views::save_view("disk", view);
+                }
+            });
             let tiles: Vec<Tile> = cur
                 .children
                 .iter()
@@ -625,10 +737,16 @@ impl App {
                     color: if c.is_dir { viz_ui::tile_palette(i) } else { MUTED() },
                 })
                 .collect();
-            if let TileClick::Open(i) = viz_ui::treemap(ui, "disk_treemap", &tiles, 400.0) {
+            let click = match view {
+                View::Sunburst => views::sunburst(ui, "disk_sun", &disk_sun(&cur), 440.0),
+                View::Bars => views::bar_list(ui, "disk_bars", &tiles),
+                View::Table => views::table(ui, "disk_table", &tiles, "Size"),
+                _ => viz_ui::treemap(ui, "disk_treemap", &tiles, 400.0),
+            };
+            if let TileClick::Open(i) = click {
                 self.sysx.disk_nav.push(i);
             }
-            ui.label(caption("Click a folder to open it; Back goes up one level. Grey tiles are files."));
+            ui.label(caption("Click a folder to open it; Back goes up one level. Grey items are files."));
         });
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -1204,4 +1322,103 @@ impl App {
             },
         );
     }
+}
+
+/// Sunburst hierarchy for Disk usage: the current folder, its children and grandchildren.
+fn disk_sun(cur: &Node) -> SunNode {
+    fn conv(n: &Node, top: usize, depth: usize, i: usize) -> SunNode {
+        SunNode {
+            label: n.name.clone(),
+            value: n.bytes as f64,
+            value_text: fmt_bytes(n.bytes),
+            top,
+            // Only the inner ring (direct children) drills in; outer rings belong to those children.
+            can_open: depth == 1 && n.is_dir && !n.children.is_empty(),
+            color: if n.is_dir { viz_ui::tile_palette(i) } else { MUTED() },
+            children: if depth < 2 {
+                n.children
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| c.bytes > 0)
+                    .map(|(j, c)| conv(c, top, depth + 1, if depth == 0 { j } else { i }))
+                    .collect()
+            } else {
+                Vec::new()
+            },
+        }
+    }
+    let mut root = conv(cur, 0, 0, 0);
+    root.can_open = false;
+    root
+}
+
+/// Sunburst hierarchy for Memory at the current level.
+fn memory_sun(s: &meminfo::SystemMemory, free: u64, b: &Breakdown, level: Option<usize>, tiles: &[Tile]) -> SunNode {
+    let leaf = |t: &Tile| SunNode {
+        label: t.label.clone(),
+        value: t.value,
+        value_text: t.value_text.clone(),
+        top: t.index,
+        can_open: t.can_open,
+        color: t.color,
+        children: Vec::new(),
+    };
+    let mut children: Vec<SunNode> = tiles.iter().map(leaf).collect();
+    let (label, total) = match level {
+        None => {
+            // Outer ring: what "In use" and "Available" are made of.
+            for c in &mut children {
+                if c.top == 1 {
+                    let mut groups: Vec<(String, u64)> = Vec::new();
+                    for p in &b.procs {
+                        if let Some(g) = groups.iter_mut().find(|g| g.0.eq_ignore_ascii_case(&p.name)) {
+                            g.1 += p.working_set;
+                        } else {
+                            groups.push((p.name.clone(), p.working_set));
+                        }
+                    }
+                    groups.sort_by_key(|g| std::cmp::Reverse(g.1));
+                    c.children = groups
+                        .iter()
+                        .take(24)
+                        .map(|(n, v)| SunNode {
+                            label: n.clone(),
+                            value: *v as f64,
+                            value_text: fmt_bytes(*v),
+                            top: 1,
+                            can_open: true,
+                            color: c.color,
+                            children: Vec::new(),
+                        })
+                        .collect();
+                } else if c.top == 0 {
+                    let cached = s.cached.min(s.physical_available);
+                    c.children = vec![
+                        SunNode {
+                            label: "Cached (standby)".into(),
+                            value: cached as f64,
+                            value_text: fmt_bytes(cached),
+                            top: 0,
+                            can_open: true,
+                            color: TEAL(),
+                            children: Vec::new(),
+                        },
+                        SunNode {
+                            label: "Free".into(),
+                            value: free as f64,
+                            value_text: fmt_bytes(free),
+                            top: 0,
+                            can_open: true,
+                            color: GREEN(),
+                            children: Vec::new(),
+                        },
+                    ];
+                }
+            }
+            ("Physical memory", s.physical_total)
+        }
+        Some(0) => ("Available", s.physical_available),
+        Some(_) => ("In use", s.in_use()),
+    };
+    SunNode { label: label.into(), value: total as f64, value_text: fmt_bytes(total), top: 0, can_open: false, color: ACCENT(), children }
 }

@@ -549,9 +549,7 @@ impl App {
             "What starts automatically: Run keys, Startup folders, logon and boot tasks, auto-start services (read-only)",
         );
         self.insp.autoruns.poll();
-        if self.insp.autoruns.data.is_none() && !self.insp.autoruns.loading() {
-            self.insp.autoruns.start(ui.ctx(), || Ok(autoruns::collect()));
-        }
+        self.insp.autoruns.ensure_ttl(ui.ctx(), std::time::Duration::from_secs(300), || Ok(autoruns::collect()));
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(muted("Search"));
