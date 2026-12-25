@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 use crate::agents::Prompt;
 
-pub const LABEL: &str = "DEMO — mock LLM response; no model was contacted";
+pub const LABEL: &str = "Demo — mock LLM response; no model was contacted";
 
 pub fn mock_reply(prompt: &Prompt, want_json: bool) -> String {
     let u = &prompt.user;

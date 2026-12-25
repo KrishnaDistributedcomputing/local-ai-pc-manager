@@ -221,6 +221,7 @@ fn launch(choice: RendererChoice) -> Result<(), eframe::Error> {
                     eprintln!("wgpu error (ignored): {e}");
                 }));
             }
+            crate::winsize::install();
             let app = App::new(&cc.egui_ctx);
             crate::perf::mark("app constructed");
             Ok(Box::new(app))

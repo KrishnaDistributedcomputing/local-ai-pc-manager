@@ -475,7 +475,7 @@ impl App {
                 .header(30.0, |mut h| {
                     for t in ["Process", "PID", "Working set", "Private bytes", "Peak working set"] {
                         h.col(|ui| {
-                            ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED()));
+                            ui.label(RichText::new(t).size(11.5).color(MUTED()));
                         });
                     }
                 })
@@ -784,7 +784,7 @@ impl App {
                 .header(30.0, |mut h| {
                     for t in ["Name", "Type", "Size", "Share", "Files", ""] {
                         h.col(|ui| {
-                            ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED()));
+                            ui.label(RichText::new(t).size(11.5).color(MUTED()));
                         });
                     }
                 })
@@ -944,7 +944,7 @@ impl App {
                             .header(30.0, |mut h| {
                                 for t in ["Program", "PID", "Type", ""] {
                                     h.col(|ui| {
-                                        ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED()));
+                                        ui.label(RichText::new(t).size(11.5).color(MUTED()));
                                     });
                                 }
                             })
@@ -1146,7 +1146,7 @@ impl App {
                             .header(30.0, |mut h| {
                                 for t in ["Where", "Name", "File", "Signature", "Location", "VirusTotal"] {
                                     h.col(|ui| {
-                                        ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED()));
+                                        ui.label(RichText::new(t).size(11.5).color(MUTED()));
                                     });
                                 }
                             })

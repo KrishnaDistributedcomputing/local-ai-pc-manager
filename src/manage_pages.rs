@@ -1465,7 +1465,6 @@ impl App {
     }
 
     /// Linux preview: open the uninstall confirmation for a screenshot.
-    #[cfg(not(windows))]
     pub(crate) fn software_shot_ready(&mut self, name: &str, ctx: &egui::Context) -> bool {
         if name != "software-uninstall" {
             return true;

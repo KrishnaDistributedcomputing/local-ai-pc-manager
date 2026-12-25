@@ -14,15 +14,37 @@ GitHub releases page.
 - `tools/import_graphics.py` converts new batches of images into the app.
 - **Welcome screen**: shown once on the first start of this version. It can be skipped, and it can be opened again from the Guide page (Show welcome screen).
 - **About dialog**: opened from the Guide page (About Procwell). It shows the version and credits the illustrations as generated with ChatGPT (GPT-6.3 Astra).
-- **Spot illustrations**: loading cards, error cards (a permission illustration when access is denied or administrator rights are needed), empty results (Event Logs with no matching events, Agents with no runs, Self-healing with no history, Know my PC and Find file with no matches) and "all clear" states (Security when every check passes, Patches when Windows is up to date, Self-healing when nothing needs fixing, Duplicate apps when none are found) show an illustration when one has been imported. Without it, the text stays as before.
+- **Spot illustrations**: some states show a small illustration when one has been imported. Without it, the text stays as before.
+  - Loading cards.
+  - Error cards. A permission illustration is used when access is denied or administrator rights are needed.
+  - Empty results: Event Logs with no matching events, Agents with no runs, Self-healing with no history, and Know my PC and Find file with no matches.
+  - "All clear" states: Security when every check passes, Patches when Windows is up to date, Self-healing when nothing needs fixing, and Duplicate apps when none are found.
 - **How it works illustrations**: the How it works panel of Dashboard, Processes, Disk usage, Memory, Startup entries, Security, Services, Event Logs, Scheduled Tasks, Network, Self-healing and Chat with your PC starts with a 16:9 illustration of that page. These illustrations were made with Gemini. They are stored as 960x540 WebP and decoded only when the panel is opened. The help guide shows them too.
 - **Review fixes**: the Software, Services, Scheduled Tasks and Startup entries tables no longer cut off their last columns at 1024 pt wide. On Reports, the Ready labels no longer overlap the description text. Page buttons now sit on their own row under the banner, so they no longer cover the artwork on pages with several buttons.
 - The changelog's duplicate v0.14.0 section was removed, and the v0.14.0 entries for the view switcher, Disk usage changes and performance work were added.
+- **Text style rules.** docs/TEXT_STYLE.md records the text style rules. tools/lint_text.py checks them in CI.
+- **Text size.** A Text size choice (Small, Default or Large) sits under Appearance in the sidebar. It is saved between runs.
+- **Capitals.** Sidebar group titles, table headers and section labels now use sentence or Title case instead of capitals.
+- **Docs.** Long sentences and paragraphs in the guide, README and changelog were split.
+- **Visualize** (Monitor): a live bubble map of running programs. Bubble size is memory use and colour is CPU use. Hover a bubble for its name, PID, memory and CPU; click it to open that process on the Processes page. Below it, a heatmap with one tile per logical CPU core.
+- **Memory** (Monitor), like the summary views of RAMMap: physical memory split into in use, cached and free, the commit charge and limit, kernel paged and nonpaged memory. A table shows memory per process (working set, private bytes, peak working set). A treemap shows the breakdown; click *In use* or *Available* to look inside, and click a process tile to open it. Processes that Windows only shows to administrators are counted as "not readable without admin".
+- **Disk usage** (Manage), like DU: choose a folder or drive and see the sizes of its sub-folders and files as a treemap and a list. Click a folder to open it; Back and Top go up. Links and junctions are not followed, folders that cannot be read are counted, and the scan can be stopped. Read-only: nothing is deleted or moved.
+- **Find file or window** (Manage): type or pick a file to see which programs have it open, using the Windows Restart Manager (nothing is closed). **Find window's process**, like the Process Explorer target, waits for your next click on any window and shows that window's title, class and owning process; Esc cancels.
+- **Trust check** (Security), like the signature checks of Sigcheck and Autoruns: running programs and startup entries whose file is unsigned or whose signature does not verify, with hints for files in Temp, Downloads, AppData, ProgramData or the Public folder.
+- **VirusTotal hash lookup** (optional, on Trust check and in the process details): off by default. Save your own VirusTotal API key (kept in Windows Credential Manager) and turn it on. A lookup happens only when you press **Check on VirusTotal** for one file and sends only that file's SHA-256 hash, never the file or its path. AI assistants cannot use it. The process details also show the SHA-256 of the program file.
+- **Process details**: live charts of the process's CPU, memory and disk I/O for the last 2 minutes, plus working set, private bytes and peak working set.
+- **System Monitor**: a per-core heatmap above the per-core bars.
+- **Animations**: the Dashboard progress bars, the core heatmap, the bubble map and treemap drill-in move smoothly to new values and only redraw while something is moving.
+- **MCP**: new read-only tools `memory_breakdown`, `disk_usage`, `who_uses_file` and `trust_check` (24 read tools in total). No new action tools; no MCP tool contacts VirusTotal.
+- **Snapshots**: a new `memory_breakdown` object (physical memory, cached, commit charge and limit, kernel memory). The schema version stays 2 because the field is added, not changed.
+- **Fixes**: the built-in SHA-256 used for VirusTotal lookups looped forever when the input arrived in pieces (it is only used in this unreleased version) and its test had a mistyped expected value for "abc". The SHA-256 in the process details is now calculated on a worker thread.
+- Everything works as a standard user, without administrator rights or a driver, for Microsoft Store packaging. Light stays the default.
+
 
 ## v0.14.0 — More Sysinternals-style tools and new graphics
 
 - **Visualize** (Monitor): a live bubble map of running programs. Bubble size is memory use and colour is CPU use. Hover a bubble for its name, PID, memory and CPU; click it to open that process on the Processes page. Below it, a heatmap with one tile per logical CPU core.
-- **Memory** (Monitor), like the summary views of RAMMap: physical memory split into in use, cached and free, the commit charge and limit, kernel paged and nonpaged memory, and a table of memory per process (working set, private bytes, peak working set). A treemap shows the breakdown; click *In use* or *Available* to look inside, and click a process tile to open it. Processes that Windows only shows to administrators are counted as "not readable without admin".
+- **Memory** (Monitor), like the summary views of RAMMap: physical memory split into in use, cached and free, the commit charge and limit, kernel paged and nonpaged memory. A table shows memory per process (working set, private bytes, peak working set). A treemap shows the breakdown; click *In use* or *Available* to look inside, and click a process tile to open it. Processes that Windows only shows to administrators are counted as "not readable without admin".
 - **Disk usage** (Manage), like DU: choose a folder or drive and see the sizes of its sub-folders and files as a treemap and a list. Click a folder to open it; Back and Top go up. Links and junctions are not followed, folders that cannot be read are counted, and the scan can be stopped. Read-only: nothing is deleted or moved.
 - **Find file or window** (Manage): type or pick a file to see which programs have it open, using the Windows Restart Manager (nothing is closed). **Find window's process**, like the Process Explorer target, waits for your next click on any window and shows that window's title, class and owning process; Esc cancels.
 - **Trust check** (Security), like the signature checks of Sigcheck and Autoruns: running programs and startup entries whose file is unsigned or whose signature does not verify, with hints for files in Temp, Downloads, AppData, ProgramData or the Public folder.
@@ -74,7 +96,7 @@ GitHub releases page.
 
 - **New name: Procwell** (formerly Process Manager, Local AI PC Manager and Windows Toolbox). The new name is in the window title, the sidebar header, notifications, the program's file properties, the README and every document, the VS Code extension and the MCP server. The program file is now **`procwell.exe`**. Release files are named `procwell-<version>-win32-x64.exe`, `.vsix` and `.mcpb`.
 - **Kept for compatibility, as in v0.9.9:** the settings and data folders named `Windows Toolbox` under `%AppData%` and `%LocalAppData%` (including the new `snapshots` folder), the saved-credential names, the Task Scheduler folder `\Windows Toolbox\` and the reports folder `Documents\Windows Toolbox Reports`. The GitHub repository name is unchanged.
-- **Renamed for MCP and VS Code clients:** the MCP server is now called `procwell` (`serverInfo.name`, `server.json` name `io.github.KrishnaDistributedcomputing/procwell`, the MCPB manifest), resources use `procwell://` (the old `process-manager://` spelling is still accepted when reading), and the VS Code extension is `krishna-venkataraman.procwell` with commands and settings under `procwell.`. Settings that were stored under `processManager.` are not carried over: set `procwell.executablePath` and `procwell.allowActions` again if you changed them.
+- **Renamed for MCP and VS Code clients:** the MCP server is now called `procwell` (`serverInfo.name`, `server.json` name `io.github.KrishnaDistributedcomputing/procwell`, the MCPB manifest). Resources use `procwell://` (the old `process-manager://` spelling is still accepted when reading). The VS Code extension is `krishna-venkataraman.procwell`, with commands and settings under `procwell.`. Settings that were stored under `processManager.` are not carried over: set `procwell.executablePath` and `procwell.allowActions` again if you changed them.
 - **Process snapshots.** `procwell.exe --snapshot [--format json|md|both] [--out <folder>] [--stdout]` captures every running process (PID, parent, name, program path, CPU %, memory, start time, status, simple flags `high_cpu`, `high_memory`, `running_from_temp`) plus a host summary and top-N lists, as a JSON file and a Markdown report, with no window. It prints the paths it wrote and exits 0. Default folder: `%LocalAppData%\Windows Toolbox\snapshots\`. The JSON follows [docs/snapshot.schema.json](docs/snapshot.schema.json) (`schema_version` 1).
 - **Redacted, no command lines.** Snapshots use the same redaction as the MCP server (user name, PC name, profile paths, e-mail, IP and MAC addresses). Command lines are never collected, and signatures are not checked, so there is no "unsigned" flag.
 - **In the app:** *Processes → Export snapshot* and *Open folder*. The Guide page has a *Help guide* link.
@@ -84,7 +106,7 @@ GitHub releases page.
 
 ## v0.10.0 — MCP server and VS Code extension
 
-- **MCP server.** `windows-toolbox.exe --mcp` speaks the Model Context Protocol over stdio, so Copilot, Claude Desktop, Cursor and other assistants can read this PC: system summary, quick status, top processes, process details and tree, GPU, battery and battery history, usage trends, startup apps, services, security checks, installed apps and the self-healing findings, plus three resources and three prompts. Every reply is redacted (user name, PC name, profile paths, e-mail, IP and MAC addresses). No network, no window, no new dependency.
+- **MCP server.** `windows-toolbox.exe --mcp` speaks the Model Context Protocol over stdio, so Copilot, Claude Desktop, Cursor and other assistants can read this PC. They can see the system summary, quick status, top processes, process details and tree, GPU, battery and battery history, usage trends, startup apps, services, security checks, installed apps and the self-healing findings, plus three resources and three prompts. Every reply is redacted (user name, PC name, profile paths, e-mail, IP and MAC addresses). No network, no window, no new dependency.
 - **Optional actions, off by default** (`--allow-actions`): end a process and open one of 12 Windows Settings pages. Each needs a confirmation (MCP elicitation, or a one-time token the assistant must get from you), Windows and security programs are refused, nothing elevates, nothing runs a shell, and everything is logged to `mcp-actions.log`.
 - **VS Code extension** (`vscode-extension/`): Processes, System, Battery and Health views, a status bar, commands, a walkthrough, and the MCP server registered for VS Code. Windows only.
 - **Packaging.** `server.json` for the MCP Registry (an `mcpb` package), an MCPB manifest for Claude Desktop, and CI and release workflows. The release workflow attaches the program, the `.vsix` and the `.mcpb` to a GitHub Release; publishing to the Marketplace and the Registry only runs when the maintainer has added the secrets.
@@ -131,7 +153,7 @@ Found while checking what a real Windows 11 laptop (Surface Laptop Studio) repor
 ## v0.9.7 — Quieter app, fewer false alarms, "What is using your PC"
 
 Found by reading the app's own usage history from a real Windows 11 PC (i7-11370H, 8 threads, 32 GB): CPU averaged 60% over 12 recorded hours and sat at 100%
-for 93 minutes in one evening, memory sat at 80-84%, and Self-healing raised the same *service stopped* alarm every few minutes.
+for 93 minutes in one evening. Memory sat at 80-84%. Self-healing raised the same *service stopped* alarm every few minutes.
 
 - **Self-healing: no more false "service stopped" alarms.** The services check now watches only services that should run all the time: Automatic, not
   *Delayed Start* and not started on demand by a trigger. On the real PC every alarm (AppX Deployment Service, Windows Biometric Service, WAP Push, Edge
@@ -195,7 +217,7 @@ for 93 minutes in one evening, memory sat at 80-84%, and Self-healing raised the
   crashes…) use live PC data only, so they keep their Suggest fixes button; other questions use your files and show their sources. Ticking or
   unticking the box decides for every question. Search results say strong / good / weak match instead of a raw score.
 - **A fresh install defaults to the model on this PC** (Ollama) instead of GitHub Copilot. Saved settings are not changed.
-- **Docs.** A Beta badge and a warning that this is software in active development; a Why Rust section; new screenshots of Software, uninstall confirmation, Duplicate apps and the GPU Trainer; mermaid diagrams of the architecture, chat, self-healing, trainer and approval flow; and Disclaimer, Risks and Testing sections (including what CI actually runs).
+- **Docs.** A Beta badge and a warning that this is software in active development. It adds a Why Rust section and new screenshots of Software, uninstall confirmation, Duplicate apps and the GPU Trainer. It adds mermaid diagrams of the architecture, chat, self-healing, trainer and approval flow. It also adds Disclaimer, Risks and Testing sections (including what CI actually runs).
 - Tests: 343 pass (new: streamed-answer parsing, Stop, readiness states, plain error mapping, the files rule, starter questions).
 - **How to compile.** [docs/BUILDING.md](docs/BUILDING.md) and a *How to build* section in the README: native Windows (`cargo build --release --locked`),
   cross-compile from Linux/macOS with `cargo xwin` targeting `x86_64-pc-windows-msvc`, tests, running, and optional signing with your own certificate.
@@ -250,7 +272,7 @@ for 93 minutes in one evening, memory sat at 80-84%, and Self-healing raised the
   endpoint + key stored in Credential Manager, then Test connection). Long paths are under **Details**.
 - **How local AI works, as pictures.** A moving diagram of You → app → Ollama → GPU with this PC's real model and video memory, tokens as colour blocks,
   next-token bars, a context-window bar (12,288 tokens), a files → pieces → numbers → nearest match → answer picture, and a training loop with the
-  loss going down and what fits on 4 GB. Each section keeps its text under **Read more**.
+  loss going down and what fits on 4 GB. Each section keeps its text under **Show more details**.
 - **Readable everywhere.** Text colours of the shared theme were raised (labels, headers, disabled states and checkbox text were too grey), disabled
   controls say why, and the grey fade at the bottom of scrolling pages (egui's scroll-edge fade) is switched off so the last card is never cut off.
 - Technical: new `rfd` dependency (Windows only, the native folder dialog), `winget.rs` (installs only the fixed package `GitHub.Copilot`),
@@ -278,10 +300,11 @@ for 93 minutes in one evening, memory sat at 80-84%, and Self-healing raised the
 
 ## v0.9.1 — security review and speed of Know my PC
 
-Fixes: local Ollama calls no longer go through an `HTTP_PROXY` setting; a hostile
-line can no longer hang the secret scrubber; files are re-checked at read time (a link swapped in after the scan is not followed); `.docx` XML and
-entry limits; file text can no longer leak through a panic message; earlier file-based answers are not sent to a cloud model without the opt-in;
-Suggest fixes is off after file-based answers; *Open* from a citation no longer allows `.csv`, `.tsv` or `.pdf`; more secret shapes and history
+Fixes: local Ollama calls no longer go through an `HTTP_PROXY` setting. A hostile
+line can no longer hang the secret scrubber. Files are re-checked at read time, so a link swapped in after the scan is not followed. `.docx` XML and
+entry limits are enforced. File text can no longer leak through a panic message. Earlier file-based answers are not sent to a cloud model without the opt-in.
+
+Suggest fixes is off after file-based answers. *Open* from a citation no longer allows `.csv`, `.tsv` or `.pdf`; more secret shapes and history
 files are skipped. Faster: searching 100,000 passages 68 ms to about 13 ms, indexing 3,000 files about 4 to 6 times faster with batched embeddings,
 re-indexing changed files much faster (Linux benchmark numbers; details in `docs/CODE_REVIEW.md`).
 
@@ -361,16 +384,18 @@ raw system prompt and, with GitHub Copilot as the default model, often produced 
 - **AI providers** starts with **What is ready on this PC** and a one-click **Use this model**; the Agents page
   shows a Ready / Not ready badge for its default model.
 
-*GPU Trainer (new page under AUTOMATE).* Live NVIDIA GPU load, temperature, video memory and power (from the
-driver's `nvidia-smi.exe`), and an **idle trainer**: it starts a training program you chose when the PC has had no
-keyboard or mouse use for N minutes, is on AC power, the GPU is cool and (optionally) the time is inside your hours;
-it stops or pauses it when you come back, when the GPU gets too hot, on battery, or outside the hours. It keeps a
+*GPU Trainer (new page under Automate).* Live NVIDIA GPU load, temperature, video memory and power (from the
+driver's `nvidia-smi.exe`). An **idle trainer** starts a training program you chose when the PC has had no
+keyboard or mouse use for N minutes, is on AC power, the GPU is cool and (optionally) the time is inside your hours.
+It stops or pauses it when you come back, when the GPU gets too hot, on battery, or outside the hours. It keeps a
 log tail and counts GPU hours. A status card also appears on the Agents page. Safety: no shell, shells refused as
 the program, you confirm the exact command (tied to a fingerprint in Credential Manager), never runs while the app
-is elevated, below-normal priority, a Job object kills the whole process tree. See
+is elevated, below-normal priority, a Job object kills the whole process tree.
+
+See
 [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md) and `docs/LEARN.md` section 2.14. Limits: the app must be
-open (it can be minimised); GPU numbers need an NVIDIA driver; pausing a program inside WSL only freezes the
-Windows side, so use Stop with checkpoints for WSL; "GPU hours" is the wall-clock time the program ran.
+open (it can be minimised). GPU numbers need an NVIDIA driver. Pausing a program inside WSL only freezes the
+Windows side, so use Stop with checkpoints for WSL. "GPU hours" is the wall-clock time the program ran.
 
 The download package is `WindowsToolbox-v0.8.2-x64.zip`.
 
@@ -396,7 +421,7 @@ The features in v0.8.0 were unchanged by v0.8.1.
 
 ## v0.8.0 — Agents
 
-A new **AUTOMATE** group in the sidebar:
+A new **Automate** group in the sidebar:
 
 - **Agents** – named, scheduled checks (every N minutes, hourly, daily, weekly or manual). Each agent runs
   read-only built-in tools (system snapshot, top processes, security scan, event-log errors of the last 24 h,
@@ -442,10 +467,10 @@ Closes most of the risks the v0.6.1 review left open:
 ## v0.6.1 — security release
 
 A full security review of the code (`docs/SECURITY_REVIEW.md`: method, findings
-table, `cargo audit` / `cargo deny` results, and the risks that remain). Fixes include: the browser launcher no
-longer trusts HKCU; uninstall commands are parsed, refused if they point at a shell or network path, and shown in
-full (with a warning outside Program Files) before they run; only http, https and ms-settings addresses can be
-opened; reports carry a Content-Security-Policy and neutralise CSV formulas; the process "same program?" check fails
+table, `cargo audit` / `cargo deny` results, and the risks that remain). Fixes include the following. The browser launcher no
+longer trusts HKCU. Uninstall commands are parsed, refused if they point at a shell or network path, and shown in
+full (with a warning outside Program Files) before they run. Only http, https and ms-settings addresses can be
+opened. Reports carry a Content-Security-Policy and neutralise CSV formulas; the process "same program?" check fails
 closed; the security checks never touch network paths; DLL search and heap hardening at start-up.
 
 ## v0.6.0

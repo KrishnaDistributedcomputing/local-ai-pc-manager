@@ -336,7 +336,7 @@ pub(crate) fn demo_banner(ui: &mut Ui) {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(icon::SPARKLE).color(VIOLET()));
                 ui.label(semi("Preview build — mock model.").color(VIOLET()));
-                ui.label(muted("Answers on these pages come from a built-in mock, are marked DEMO, and no model or network is contacted."));
+                ui.label(muted("Answers on these pages come from a built-in mock, are marked Demo, and no model or network is contacted."));
             });
         });
         ui.add_space(4.0);
@@ -1369,7 +1369,6 @@ fn schedule_editor(ui: &mut Ui, s: &mut Schedule) {
     });
 }
 
-#[cfg(not(windows))]
 impl App {
     /// Screenshot driver: puts the Agents pages into the state each picture shows.
     pub(crate) fn agents_shot_setup(&mut self, name: &str, ctx: &egui::Context) {

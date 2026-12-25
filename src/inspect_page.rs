@@ -412,7 +412,7 @@ impl App {
             .header(30.0, |mut h| {
                 for t in ["Process", "PID", "CPU", "Memory", "Signature"] {
                     h.col(|ui| {
-                        ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED()));
+                        ui.label(RichText::new(t).size(11.5).color(MUTED()));
                     });
                 }
             })
@@ -509,7 +509,7 @@ impl App {
             .header(30.0, |mut h| {
                 for t in ["Proto", "Local", "Remote", "State", "PID", "Process"] {
                     h.col(|ui| {
-                        ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED()));
+                        ui.label(RichText::new(t).size(11.5).color(MUTED()));
                     });
                 }
             })
@@ -602,7 +602,7 @@ impl App {
             .header(30.0, |mut h| {
                 for t in ["Type", "Location", "Name", "Program", "Signature"] {
                     h.col(|ui| {
-                        ui.label(RichText::new(t.to_uppercase()).size(11.5).color(MUTED()));
+                        ui.label(RichText::new(t).size(11.5).color(MUTED()));
                     });
                 }
             })

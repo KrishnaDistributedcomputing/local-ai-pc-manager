@@ -888,7 +888,6 @@ fn snippet(text: &str, max: usize) -> String {
 
 impl App {
     /// Preview screenshots: wait until the demo index exists (and, for the page, a search ran).
-    #[cfg(not(windows))]
     pub(crate) fn know_shot_ready(&mut self, name: &str, ctx: &egui::Context) -> bool {
         let done = self.know.know.has_index() && matches!(self.know.know.progress().state, RunState::Done);
         match name {

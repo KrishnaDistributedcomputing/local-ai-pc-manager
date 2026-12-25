@@ -120,7 +120,7 @@ These pages use an AI model. You do not need them to use the rest of Procwell. B
 ### Finding things quickly (v0.13.0)
 
 - The **Dashboard** has a **Quick actions** row: *Find what is using CPU*, *See network connections*, *Manage startup entries*, *Check security* and *Create a report*.
-- In the sidebar, the **AI**, **TOOLS** and **HELP** groups start folded. Click a group name to show or hide its pages.
+- In the sidebar, the **AI**, **Tools** and **Help** groups start folded. Click a group name to show or hide its pages.
 - Buttons with a red outline, such as **End process…**, stop or remove something. Procwell always asks before doing it.
 
 ### Appearance
@@ -155,6 +155,8 @@ From version 0.15.0, the **How it works** panel of these pages starts with an il
 The first time you start this version, a welcome screen introduces Procwell. Press **Get started** or **Skip** to close it; it is shown only once. To see it again, open **Guide** and press **Show welcome screen**. **About Procwell** on the same page shows the version and credits.
 
 Some pages show a small illustration when there is nothing to show, while data is loading, when something could not be read, or when everything is fine (for example Security when every check passes).
+
+To make text larger or smaller, use **Text size** under Appearance: **Small**, **Default** or **Large**. Your choice is remembered. You can also press Ctrl+plus or Ctrl+minus to zoom, and Ctrl+0 to go back to 100%.
 
 ## 4. Common tasks
 
@@ -260,6 +262,7 @@ The folders are still called **Windows Toolbox** (the app's first name), so sett
 | --- | --- |
 | Settings, agents, AI provider list, start-up and crash logs, MCP action log | `%AppData%\Windows Toolbox\` |
 | Appearance (Light, Dark or System) | `%LocalAppData%\Windows Toolbox\appearance.txt` |
+| Text size (Small, Default or Large) | `%LocalAppData%\Windows Toolbox\text-size.txt` |
 | **Snapshots** | `%LocalAppData%\Windows Toolbox\snapshots\` |
 | Know my PC index | `%LocalAppData%\Windows Toolbox\index\` |
 | Usage history (7 days) | `%LocalAppData%\Windows Toolbox\usage-history\` |

@@ -522,7 +522,6 @@ impl App {
     }
 
     /// Screenshot setup for the Linux preview (no real removal exists there).
-    #[cfg(not(windows))]
     pub(crate) fn dupes_shot_setup(&mut self, name: &str, ctx: &egui::Context) {
         self.dupes.scan.start(ctx, imp::scan);
         self.dupes.review = None;

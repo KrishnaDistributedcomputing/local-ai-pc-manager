@@ -1009,7 +1009,7 @@ impl App {
         let mut stop = false;
         let mut retry = false;
         egui::CollapsingHeader::new(
-            RichText::new(format!("{}  Silent speak (Preview){}", icon::CAMERA, if active { "  ·  CAMERA ON" } else { "" })).size(13.0).color(if active { RED() } else { theme::MUTED() }).family(theme::semibold_family()),
+            RichText::new(format!("{}  Silent speak (Preview){}", icon::CAMERA, if active { "  ·  Camera on" } else { "" })).size(13.0).color(if active { RED() } else { theme::MUTED() }).family(theme::semibold_family()),
         )
         .id_salt("chat_silent")
         .default_open(false)
@@ -1039,10 +1039,10 @@ impl App {
             });
             match &state {
                 State::On(name) => {
-                    pill(ui, Some(icon::CAMERA), &format!("CAMERA ON · {name}"), RED());
+                    pill(ui, Some(icon::CAMERA), &format!("Camera on · {name}"), RED());
                 }
                 State::Starting => {
-                    pill(ui, Some(icon::CAMERA), "CAMERA STARTING…", RED());
+                    pill(ui, Some(icon::CAMERA), "Camera starting…", RED());
                 }
                 State::Stopping(_) => {
                     pill(ui, Some(icon::CAMERA_SLASH), "Stopping the camera…", AMBER());

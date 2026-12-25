@@ -91,7 +91,7 @@ impl Fit {
 
 /// "Read more": the longer explanation, closed until asked for.
 fn more(ui: &mut Ui, open: &mut bool, add: impl FnOnce(&mut Ui)) {
-    theme::disclosure(ui, open, "Read more");
+    theme::disclosure(ui, open, "Show more details");
     if *open {
         add(ui);
     }
@@ -404,8 +404,8 @@ impl App {
                     ],
                     104.0,
                 );
-                ui.add(egui::Label::new(RichText::new("FROM ./my-model-Q4_K_M.gguf\nSYSTEM \"You answer IT tickets in two short sentences.\"\n\nollama create my-model -f Modelfile").monospace().size(12.0).color(MUTED())).wrap());
-                small(ui, "These export steps are run by you in your training environment; Procwell does not run them. For a model family Ollama supports, a Modelfile can also load a LoRA adapter directly with an ADAPTER line, instead of merging; the adapter must come from the same base model that FROM names. Follow the Ollama and llama.cpp documentation for the exact commands of the versions you installed.");
+                ui.add(egui::Label::new(RichText::new("FROM ./my-model-Q4_K_M.gguf\nSYSTEM \"You answer IT tickets in two short sentences.\"\n\nollama create my-model -f Modelfile").monospace().size(12.0).color(MUTED())).wrap()); // lint-text: allow all-caps -- FROM and SYSTEM are Modelfile keywords, shown as written
+                small(ui, "These export steps are run by you in your training environment; Procwell does not run them. For a model family Ollama supports, a Modelfile can also load a LoRA adapter directly with an Adapter line, instead of merging; the adapter must come from the same base model that the From line names. Follow the Ollama and llama.cpp documentation for the exact commands of the versions you installed.");
             });
         });
 

@@ -98,7 +98,7 @@ mod sec_win;
 mod secrets;
 mod security;
 mod security_page;
-#[cfg(not(windows))]
+// Screenshot review mode (TOOLBOX_SHOT_DIR). Also built on Windows so PC review shots work.
 mod shot;
 mod silent;
 #[cfg(windows)]
@@ -120,6 +120,7 @@ mod winfind;
 #[cfg(windows)]
 mod winfind_win;
 mod winplace;
+mod winsize;
 
 mod winget;
 #[cfg(windows)]
@@ -241,7 +242,6 @@ pub struct App {
     battery: std::sync::Arc<battery_sys::Battery>,
     battery_ui: battery_page::BatteryUi,
     sysx: sysx_page::SysxUi,
-    #[cfg(not(windows))]
     shot: Option<shot::State>,
     winplace: winplace::Tracker,
 }
@@ -264,6 +264,8 @@ impl App {
             theme::set_preference(ctx, theme::load_preference());
             theme::apply_theme(ctx);
         });
+        // Text size: Default unless the user saved Small or Large.
+        theme::set_text_size(ctx, theme::load_text_size());
         #[cfg(not(windows))]
         if let Some(ppp) = std::env::var("TOOLBOX_PPP").ok().and_then(|v| v.parse::<f32>().ok()) {
             ctx.set_pixels_per_point(ppp);
@@ -313,7 +315,6 @@ impl App {
             battery: battery_sys::Battery::spawn(ctx.clone()),
             battery_ui: battery_page::BatteryUi::default(),
             sysx: sysx_page::SysxUi::default(),
-            #[cfg(not(windows))]
             shot: shot::State::from_env(),
             winplace: winplace::Tracker::default(),
         };
@@ -466,7 +467,7 @@ impl App {
                 let (battery_pct, battery_charging, battery_badge) = self.battery_nav();
                 let groups: [(&str, Vec<NavEntry>); 6] = [
                     (
-                        "MONITOR",
+                        "Monitor",
                         vec![
                             (Tab::Dashboard, icon::SQUARES_FOUR, "Dashboard", None),
                             (Tab::Processes, icon::LIST_BULLETS, "Processes", None),
@@ -478,7 +479,7 @@ impl App {
                         ],
                     ),
                     (
-                        "MANAGE",
+                        "Manage",
                         vec![
                             (Tab::Inventory, icon::DESKTOP_TOWER, "Inventory", None),
                             (Tab::Software, icon::PACKAGE, "Software", None),
@@ -498,7 +499,7 @@ impl App {
                         ],
                     ),
                     (
-                        "SECURITY",
+                        "Security",
                         vec![
                             (Tab::Security, icon::SHIELD_CHECK, "Security", sec_badge),
                             (Tab::Trust, icon::SEAL_CHECK, "Trust check", None),
@@ -516,9 +517,9 @@ impl App {
                             (Tab::LocalAi, icon::GRADUATION_CAP, "How local AI works", None),
                         ],
                     ),
-                    ("TOOLS", vec![(Tab::Browsers, icon::GLOBE_SIMPLE, "Launch", None)]),
+                    ("Tools", vec![(Tab::Browsers, icon::GLOBE_SIMPLE, "Launch", None)]),
                     (
-                        "HELP",
+                        "Help",
                         vec![
                             (Tab::Guide, icon::BOOK_OPEN_TEXT, "Guide", None),
                             (Tab::Feedback, icon::LIGHTBULB, "Feedback & issues", None),
@@ -526,7 +527,7 @@ impl App {
                     ),
                 ];
                 // Leave room for the bottom block: appearance, Report a problem, user pill, version.
-                let list_h = (ui.available_height() - 176.0).max(120.0);
+                let list_h = (ui.available_height() - 206.0).max(120.0);
                 egui::ScrollArea::vertical().id_salt("nav_scroll").max_height(list_h).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     for (g, (title, items)) in groups.into_iter().enumerate() {
@@ -535,7 +536,7 @@ impl App {
                         }
                         // Secondary groups (AI, Tools, Help) fold away so the sidebar stays short.
                         // A group always opens when one of its pages is showing.
-                        let foldable = matches!(title, "AI" | "TOOLS" | "HELP");
+                        let foldable = matches!(title, "AI" | "Tools" | "Help");
                         let holds_current = items.iter().any(|(tab, ..)| *tab == self.tab);
                         let key = egui::Id::unique(("nav_group_open", title));
                         let mut open = !foldable || holds_current || ui.data_mut(|d| d.get_persisted::<bool>(key).unwrap_or(false));
@@ -612,6 +613,30 @@ impl App {
                         theme::set_preference(ui.ctx(), p);
                         if let Err(e) = theme::save_preference(p) {
                             self.status = format!("Appearance changed for now, but could not be saved: {e}");
+                        }
+                    }
+                    // Text size: Small, Default or Large (egui zoom), saved between runs.
+                    let mut size_pick = None;
+                    ui.horizontal(|ui| {
+                        ui.label(theme::caption("Text size"));
+                        let cur = theme::text_size();
+                        egui::ComboBox::from_id_salt("text_size")
+                            .selected_text(egui::RichText::new(cur.label()).size(12.0))
+                            .width(84.0)
+                            .show_ui(ui, |ui| {
+                                for t in theme::TextSize::ALL {
+                                    if ui.selectable_label(cur == t, t.label()).clicked() && cur != t {
+                                        size_pick = Some(t);
+                                    }
+                                }
+                            });
+                    })
+                    .response
+                    .on_hover_text("Makes all text and controls smaller or larger. Ctrl+plus, Ctrl+minus and Ctrl+0 also zoom.");
+                    if let Some(t) = size_pick {
+                        theme::set_text_size(ui.ctx(), t);
+                        if let Err(e) = theme::save_text_size(t) {
+                            self.status = format!("Text size changed for now, but could not be saved: {e}");
                         }
                     }
                 });
@@ -821,7 +846,6 @@ impl eframe::App for App {
         self.first_launch_tip(ctx);
         crate::graphics::welcome_window(ctx);
         crate::graphics::about_window(ctx);
-        #[cfg(not(windows))]
         self.drive_shots(ctx);
     }
 }

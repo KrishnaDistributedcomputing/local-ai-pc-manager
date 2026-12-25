@@ -389,7 +389,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn howto_illustrations_decode_at_960x540_and_map_from_page_titles() {
         assert_eq!(HOWTO_ART.len(), 12);
         for (page, bytes) in HOWTO_ART {
@@ -422,6 +421,7 @@ mod tests {
         }
     }
 
+    #[test]
     fn wide_banner_keeps_art_on_the_right_and_narrow_banner_crops_the_left() {
         let img = vec2(1536.0, 512.0);
         let wide = Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 120.0));

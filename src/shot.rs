@@ -201,7 +201,9 @@ impl App {
             let ready = self.agents_shot_ready(name, ctx)
                 && self.know_shot_ready(name, ctx)
                 && self.software_shot_ready(name, ctx)
-                && self.feedback_shot_ready(name);
+                && self.feedback_shot_ready(name)
+                // Startup entries check signatures, which can take longer than the settle time.
+                && (tab != Tab::Autoruns || self.insp.autoruns.data.is_some() || at.elapsed() >= Duration::from_secs(30));
             let shot = st.captured.lock().ok().and_then(|mut g| g.take());
             if let Some(img) = shot {
                 let rgba: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_array()).collect();

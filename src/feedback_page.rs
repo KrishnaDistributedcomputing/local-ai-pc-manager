@@ -450,7 +450,6 @@ impl App {
 // Linux preview: sample forms for the screenshots
 // ---------------------------------------------------------------------------------------------
 
-#[cfg(not(windows))]
 impl App {
     pub(crate) fn feedback_shot_setup(&mut self, name: &str, ctx: &egui::Context) {
         self.feedback.from_page = "Software".to_owned();

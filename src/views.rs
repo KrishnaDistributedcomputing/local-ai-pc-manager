@@ -419,7 +419,7 @@ pub fn bar_list(ui: &mut Ui, id: &str, tiles: &[Tile]) -> TileClick {
                     - if unit.is_empty() {
                         0.0
                     } else {
-                        3.0 + p.layout_no_wrap(unit.clone(), FontId::proportional(10.5), MUTED()).size().x
+                        3.0 + p.layout_no_wrap(unit.clone(), FontId::proportional(11.0), MUTED()).size().x
                     },
                 rect.center().y - ng.size().y / 2.0,
             ),
@@ -427,7 +427,7 @@ pub fn bar_list(ui: &mut Ui, id: &str, tiles: &[Tile]) -> TileClick {
             TEXT(),
         );
         if !unit.is_empty() {
-            p.text(Pos2::new(right, rect.center().y), Align2::RIGHT_CENTER, unit, FontId::proportional(10.5), MUTED());
+            p.text(Pos2::new(right, rect.center().y), Align2::RIGHT_CENTER, unit, FontId::proportional(11.0), MUTED());
         }
         let resp = resp.on_hover_text(format!("{}\n{}", t.label, t.value_text));
         if resp.clicked() {
@@ -460,7 +460,7 @@ pub fn table(ui: &mut Ui, id: &str, tiles: &[Tile], value_header: &str) -> TileC
         .header(28.0, |mut h| {
             for (t, right) in [("Name", false), (value_header, true), ("Share", true), ("", false)] {
                 h.col(|ui| {
-                    let l = egui::RichText::new(t.to_uppercase()).size(11.5).color(MUTED());
+                    let l = egui::RichText::new(t).size(11.5).color(MUTED());
                     if right {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(l);

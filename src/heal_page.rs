@@ -270,7 +270,7 @@ impl App {
         let all_clear = enabled && matches!(head, Headline::AllGood | Headline::FixedToday(_));
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                if !(all_clear && crate::graphics::spot(ui, "all-clear", 88.0)) {
+                if !(all_clear && crate::graphics::spot_inline(ui, "all-clear", 88.0)) {
                     theme::icon_badge(ui, if enabled { ic } else { icon::PLAY_CIRCLE }, if enabled { color } else { MUTED() }, 56.0);
                 }
                 ui.add_space(6.0);
@@ -704,7 +704,6 @@ fn demo_items(engine: &mut Engine, now: i64) {
 }
 
 /// Preview only: after "Yes, start it" in the screenshot run, everything is fine (headline "Fixed 3 things today").
-#[cfg(not(windows))]
 pub fn demo_all_good(h: &mut HealUi) {
     h.engine.items.clear();
     h.engine.events.push_back(Event {
