@@ -187,7 +187,7 @@ impl App {
                                 })
                                 .collect(),
                         };
-                        views::sunburst(ui, "viz_sun", &root, views::fit_height(ui, 8.0, 440.0))
+                        views::sunburst(ui, "viz_sun", &root, views::fit_height(ui, 36.0, 440.0))
                     }
                     View::Bars => views::bar_list(ui, "viz_bars", &tiles),
                     _ => views::table(ui, "viz_table", &tiles, "Memory"),
@@ -434,7 +434,7 @@ impl App {
             let click = match view {
                 View::Sunburst => {
                     let root = memory_sun(s, free, &b, self.sysx.mem_path.first().copied(), &tiles);
-                    views::sunburst(ui, "mem_sun", &root, views::fit_height(ui, 8.0, 420.0))
+                    views::sunburst(ui, "mem_sun", &root, views::fit_height(ui, 36.0, 420.0))
                 }
                 View::Bars => views::bar_list(ui, "mem_bars", &tiles),
                 View::Table => views::table(ui, "mem_table", &tiles, "Memory"),

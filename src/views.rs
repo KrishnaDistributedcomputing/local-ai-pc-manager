@@ -507,7 +507,13 @@ pub fn table(ui: &mut Ui, id: &str, tiles: &[Tile], value_header: &str) -> TileC
 /// fixed 420-440 pt charts ran past the bottom of the window).
 pub fn fit_height(ui: &egui::Ui, reserve: f32, max: f32) -> f32 {
     let visible = ui.clip_rect().bottom() - ui.next_widget_position().y - reserve;
-    visible.clamp(140.0, max)
+    // Never taller than the space that is actually visible: a 140 pt floor pushed the Memory
+    // sunburst past the bottom of a 1024x650 window.
+    if visible < 40.0 {
+        40.0
+    } else {
+        visible.min(max)
+    }
 }
 
 #[cfg(test)]

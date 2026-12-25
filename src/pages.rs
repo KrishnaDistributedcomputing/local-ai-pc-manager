@@ -934,7 +934,6 @@ fn meter_bar(ui: &mut Ui, frac: f32, color: Color32) {
     // v0.14.0: ease the fill towards the new value (repaints only while it moves).
     // Whole percents: small changes between readings do not start an animation, so an idle
     // Dashboard only redraws when a reading actually changes.
-    let _ = rect;
     let frac = (frac.clamp(0.0, 1.0) * 100.0).round() / 100.0;
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::same(3), TRACK());
