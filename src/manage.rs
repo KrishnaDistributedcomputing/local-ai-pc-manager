@@ -31,6 +31,9 @@ pub struct Job<T> {
     pub loaded_at: Option<String>,
     /// When the last load finished (for the cache TTL).
     pub loaded_instant: Option<std::time::Instant>,
+    /// Bumped whenever `data` is replaced, so shared copies can tell when they are stale.
+    generation: u64,
+    shared: Option<(u64, std::rc::Rc<T>)>,
 }
 
 impl<T: Send + 'static> Default for Job<T> {
@@ -41,7 +44,7 @@ impl<T: Send + 'static> Default for Job<T> {
 
 impl<T: Send + 'static> Job<T> {
     pub fn new() -> Self {
-        Self { rx: None, data: None, loaded_at: None, loaded_instant: None }
+        Self { rx: None, data: None, loaded_at: None, loaded_instant: None, generation: 0, shared: None }
     }
 
     /// Starts a (re)load unless one is already running.
@@ -79,6 +82,7 @@ impl<T: Send + 'static> Job<T> {
         if let Some(rx) = &self.rx {
             if let Ok(r) = rx.try_recv() {
                 self.data = Some(r);
+                self.generation += 1;
                 self.loaded_at = Some(crate::procs::local_time_label());
                 self.loaded_instant = Some(std::time::Instant::now());
                 self.rx = None;
@@ -856,5 +860,17 @@ mod tests {
         assert_eq!(e[0].level, Level::Warning);
         assert_eq!(e[0].message, "The IO operation was retried.");
         assert_eq!(parse_iso_utc("1970-01-02T00:00:01Z"), Some(86_401));
+    }
+}
+
+impl<T: Clone> Job<T> {
+    /// Shared handle to the loaded value. The value is copied once per load, not once per frame,
+    /// so pages can hold it while drawing and still change `self`.
+    pub fn ok_rc(&mut self) -> Option<std::rc::Rc<T>> {
+        let ok = self.data.as_ref().and_then(|r| r.as_ref().ok())?;
+        if !matches!(&self.shared, Some((g, _)) if *g == self.generation) {
+            self.shared = Some((self.generation, std::rc::Rc::new(ok.clone())));
+        }
+        self.shared.as_ref().map(|(_, v)| v.clone())
     }
 }

@@ -240,7 +240,7 @@ impl App {
             error_card(ui, "Could not read the inventory", e);
             return;
         }
-        let Some(inv) = self.mgmt.inventory.ok().cloned() else {
+        let Some(inv) = self.mgmt.inventory.ok_rc() else {
             loading(ui, "Reading hardware information…");
             return;
         };
@@ -597,7 +597,7 @@ impl App {
             error_card(ui, "Could not list updates", e);
             return;
         }
-        let Some(p) = self.mgmt.patches.ok().cloned() else {
+        let Some(p) = self.mgmt.patches.ok_rc() else {
             loading(ui, "Reading installed updates…");
             return;
         };

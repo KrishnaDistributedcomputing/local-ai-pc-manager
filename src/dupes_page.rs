@@ -204,7 +204,7 @@ impl App {
             });
             return;
         }
-        let Some(scanned) = self.dupes.scan.ok().cloned() else {
+        let Some(scanned) = self.dupes.scan.ok_rc() else {
             loading(ui, "Reading installed programs and Store apps…");
             return;
         };
