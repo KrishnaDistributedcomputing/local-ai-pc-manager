@@ -738,6 +738,18 @@ pub fn parse_schtasks_csv(text: &str) -> Vec<Task> {
     out
 }
 
+impl<T: Clone> Job<T> {
+    /// Shared handle to the loaded value. The value is copied once per load, not once per frame,
+    /// so pages can hold it while drawing and still change `self`.
+    pub fn ok_rc(&mut self) -> Option<std::rc::Rc<T>> {
+        let ok = self.data.as_ref().and_then(|r| r.as_ref().ok())?;
+        if !matches!(&self.shared, Some((g, _)) if *g == self.generation) {
+            self.shared = Some((self.generation, std::rc::Rc::new(ok.clone())));
+        }
+        self.shared.as_ref().map(|(_, v)| v.clone())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -860,17 +872,5 @@ mod tests {
         assert_eq!(e[0].level, Level::Warning);
         assert_eq!(e[0].message, "The IO operation was retried.");
         assert_eq!(parse_iso_utc("1970-01-02T00:00:01Z"), Some(86_401));
-    }
-}
-
-impl<T: Clone> Job<T> {
-    /// Shared handle to the loaded value. The value is copied once per load, not once per frame,
-    /// so pages can hold it while drawing and still change `self`.
-    pub fn ok_rc(&mut self) -> Option<std::rc::Rc<T>> {
-        let ok = self.data.as_ref().and_then(|r| r.as_ref().ok())?;
-        if !matches!(&self.shared, Some((g, _)) if *g == self.generation) {
-            self.shared = Some((self.generation, std::rc::Rc::new(ok.clone())));
-        }
-        self.shared.as_ref().map(|(_, v)| v.clone())
     }
 }

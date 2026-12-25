@@ -2104,6 +2104,9 @@ impl Worker {
     }
 }
 
+/// Set by the UI thread: true while the Know my PC page is showing.
+pub static KNOW_PAGE_VISIBLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2773,6 +2776,3 @@ mod tests {
         assert!(hw.text.contains("Graphics cards (GPU)") && !hw.text.to_lowercase().contains("serial"), "{}", hw.text);
     }
 }
-
-/// Set by the UI thread: true while the Know my PC page is showing.
-pub static KNOW_PAGE_VISIBLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
