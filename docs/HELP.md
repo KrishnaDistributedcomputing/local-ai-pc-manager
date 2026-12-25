@@ -125,7 +125,7 @@ These pages use an AI model. You do not need them to use the rest of Procwell. B
 
 ### Appearance
 
-Procwell starts in **Light** mode. To change it, use **Appearance** at the bottom of the sidebar: **Light**, **Dark**, or **System**, which follows the Windows app colour mode. Your choice is remembered. If you never picked one, Procwell uses Light.
+Procwell starts in **Light** mode. To change it, open **Settings** (the gear near the bottom of the sidebar) and use **Appearance**: **Light**, **Dark**, or **System**, which follows the Windows app colour mode. Your choice is remembered. If you never picked one, Procwell uses Light.
 
 ### Pictures at the top of each page
 
@@ -156,7 +156,7 @@ The first time you start this version, a welcome screen introduces Procwell. Pre
 
 Some pages show a small illustration when there is nothing to show, while data is loading, when something could not be read, or when everything is fine (for example Security when every check passes).
 
-To make text larger or smaller, use **Text size** under Appearance: **Small**, **Default** or **Large**. Your choice is remembered. You can also press Ctrl+plus or Ctrl+minus to zoom, and Ctrl+0 to go back to 100%.
+To make text larger or smaller, use **Text size** under Settings: **Small**, **Default** or **Large**. Your choice is remembered. You can also press Ctrl+plus or Ctrl+minus to zoom, and Ctrl+0 to go back to 100%.
 
 ## 4. Common tasks
 

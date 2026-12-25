@@ -42,6 +42,14 @@ added, removed or materially changed. Current version: 0.15.0.
 - Resize crash: window sizes reported by the OS are clamped to a safe maximum, so resizing with the About dialog open no longer crashes wgpu; minimize and restore are safe.
 - Self-healing: the all-clear state lays out its illustration and text without overlap.
 
+### Settings page
+- Feature name: Settings.
+- Purpose: one place for Appearance and Text size, which were in the sidebar footer.
+- Entry point: Settings (gear icon) near the bottom of the sidebar, above Report a problem.
+- Expected behavior: a header banner (reuses the Services illustration, since there is no Settings art yet) and a card with a labelled grid: Appearance (Light, Dark, System) and Text size (Small, Default, Large), labels on the left and controls beside them, left-aligned. Choices apply at once and are saved in appearance.txt and text-size.txt, as before. The sidebar footer keeps Report a problem, the Standard user badge and the version.
+- Acceptance criteria: a choice saved by an earlier version is shown; changing a choice writes the same file as before.
+- Verification procedure: screenshot step "settings" (TOOLBOX_SHOT_ONLY=settings); cargo clippy, cargo test, tools/lint_text.py.
+
 ## Changes in 0.14.0
 
 All new pages are read-only and work as a standard user (no admin, no driver).
@@ -102,8 +110,8 @@ Added:
 - MCP action tools (only with --allow-actions, confirmed): suspend_process, resume_process, end_process_tree.
 - Snapshot schema version 2: per-process signature, network endpoints, startup entries.
 - IPv6 address redaction.
-- Appearance: Light is the default (first run, and when nothing is saved). Dark and System (follows Windows) can be picked with the Appearance menu at the bottom of the sidebar; the choice is saved in %LocalAppData%\Windows Toolbox\appearance.txt.
-- Text size: Small (90%), Default (100%) or Large (125%) can be picked with the Text size menu under Appearance at the bottom of the sidebar. It zooms the whole UI with egui zoom and is saved in %LocalAppData%\Windows Toolbox\text-size.txt. Ctrl+plus, Ctrl+minus and Ctrl+0 also zoom.
+- Appearance: Light is the default (first run, and when nothing is saved). Dark and System (follows Windows) can be picked with the Appearance menu on the Settings page (gear icon near the bottom of the sidebar); the choice is saved in %LocalAppData%\Windows Toolbox\appearance.txt.
+- Text size: Small (90%), Default (100%) or Large (125%) can be picked with the Text size menu on the Settings page. It zooms the whole UI with egui zoom and is saved in %LocalAppData%\Windows Toolbox\text-size.txt. Ctrl+plus, Ctrl+minus and Ctrl+0 also zoom.
 - Text style: labels, headings, table headers and docs follow docs/TEXT_STYLE.md. Sidebar group titles and table headers use sentence or Title case, not capitals. tools/lint_text.py checks this in CI.
 - Fix: on a PC with many processes, selecting a process pushed its details below all rows; the list and tree now leave room for the details panel.
 
@@ -127,8 +135,8 @@ Removed:
 | Headless snapshot | procwell.exe --snapshot | JSON and Markdown capture for scripts and agents. |
 | MCP server | procwell.exe --mcp | Read-only tools for AI assistants; actions only with --allow-actions. |
 | VS Code extension | vscode-extension/ | Views in VS Code and MCP registration. |
-| Appearance | Sidebar, bottom: Appearance | Light (default), Dark, or System (follows Windows). |
-| Text size | Sidebar, bottom: Text size | Small, Default or Large. Saved between runs. |
+| Appearance | Settings page: Appearance | Light (default), Dark, or System (follows Windows). |
+| Text size | Settings page: Text size | Small, Default or Large. Saved between runs. |
 
 ## New features in detail
 

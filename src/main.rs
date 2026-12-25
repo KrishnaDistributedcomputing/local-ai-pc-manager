@@ -98,6 +98,7 @@ mod sec_win;
 mod secrets;
 mod security;
 mod security_page;
+mod settings_page;
 // Screenshot review mode (TOOLBOX_SHOT_DIR). Also built on Windows so PC review shots work.
 mod shot;
 mod silent;
@@ -172,6 +173,7 @@ pub enum Tab {
     LocalAi,
     Guide,
     Feedback,
+    Settings,
     Visualize,
     Memory,
     DiskUsage,
@@ -526,8 +528,8 @@ impl App {
                         ],
                     ),
                 ];
-                // Leave room for the bottom block: appearance, Report a problem, user pill, version.
-                let list_h = (ui.available_height() - 206.0).max(120.0);
+                // Leave room for the bottom block: Settings, Report a problem, user pill, version.
+                let list_h = (ui.available_height() - 172.0).max(120.0);
                 egui::ScrollArea::vertical().id_salt("nav_scroll").max_height(list_h).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     for (g, (title, items)) in groups.into_iter().enumerate() {
@@ -591,53 +593,9 @@ impl App {
                     }
                     report = r.clicked();
                     ui.add_space(4.0);
-                    // Appearance: Light (default), Dark, or follow Windows.
-                    let mut pick = None;
-                    ui.horizontal(|ui| {
-                        ui.label(theme::caption("Appearance"));
-                        let cur = theme::preference();
-                        egui::ComboBox::from_id_salt("appearance")
-                            .selected_text(egui::RichText::new(cur.label()).size(12.0))
-                            .width(84.0)
-                            .show_ui(ui, |ui| {
-                                for p in theme::ThemePref::ALL {
-                                    if ui.selectable_label(cur == p, p.label()).clicked() && cur != p {
-                                        pick = Some(p);
-                                    }
-                                }
-                            });
-                    })
-                    .response
-                    .on_hover_text("Light is the default. System follows the Windows app colour mode.");
-                    if let Some(p) = pick {
-                        theme::set_preference(ui.ctx(), p);
-                        if let Err(e) = theme::save_preference(p) {
-                            self.status = format!("Appearance changed for now, but could not be saved: {e}");
-                        }
-                    }
-                    // Text size: Small, Default or Large (egui zoom), saved between runs.
-                    let mut size_pick = None;
-                    ui.horizontal(|ui| {
-                        ui.label(theme::caption("Text size"));
-                        let cur = theme::text_size();
-                        egui::ComboBox::from_id_salt("text_size")
-                            .selected_text(egui::RichText::new(cur.label()).size(12.0))
-                            .width(84.0)
-                            .show_ui(ui, |ui| {
-                                for t in theme::TextSize::ALL {
-                                    if ui.selectable_label(cur == t, t.label()).clicked() && cur != t {
-                                        size_pick = Some(t);
-                                    }
-                                }
-                            });
-                    })
-                    .response
-                    .on_hover_text("Makes all text and controls smaller or larger. Ctrl+plus, Ctrl+minus and Ctrl+0 also zoom.");
-                    if let Some(t) = size_pick {
-                        theme::set_text_size(ui.ctx(), t);
-                        if let Err(e) = theme::save_text_size(t) {
-                            self.status = format!("Text size changed for now, but could not be saved: {e}");
-                        }
+                    // Settings (Appearance and Text size) is its own item above the footer links.
+                    if nav_item(ui, icon::GEAR_SIX, "Settings", self.tab == Tab::Settings, None) {
+                        self.tab = Tab::Settings;
                     }
                 });
                 if report {
@@ -834,6 +792,7 @@ impl eframe::App for App {
                     Tab::LocalAi => self.local_ai_ui(ui),
                     Tab::Guide => self.guide_ui(ui),
                     Tab::Feedback => self.feedback_ui(ui, ctx),
+                    Tab::Settings => self.settings_ui(ui),
                     _ => {}
                 });
             }

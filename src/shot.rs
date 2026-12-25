@@ -82,6 +82,8 @@ const STEPS: &[(Tab, &str)] = &[
     (Tab::Heal, "howto-self-healing"),
     (Tab::AgentChat, "howto-chat-with-pc"),
     (Tab::Battery, "howto-battery-none"),
+    // v0.15.0: Settings page (Appearance and Text size)
+    (Tab::Settings, "settings"),
 ];
 const WARMUP: Duration = Duration::from_secs(14);
 const SETTLE: Duration = Duration::from_millis(2200);

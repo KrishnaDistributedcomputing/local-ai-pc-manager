@@ -147,7 +147,7 @@ pub fn follow_system(ctx: &egui::Context) {
 // Text size (accessibility): Small, Default or Large, applied with egui's zoom factor.
 // ---------------------------------------------------------------------------------------------
 
-/// Text size choices shown in the sidebar under Appearance.
+/// Text size choices shown on the Settings page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextSize {
     Small,

@@ -51,6 +51,8 @@ pub fn art_name(title: &str) -> Option<&'static str> {
         "How local AI works" => "local-ai",
         "Launch" => "launch",
         "Guide" => "help",
+        // No Settings art yet: reuse the Services illustration.
+        "Settings" => "services",
         _ => return None,
     })
 }
@@ -353,90 +355,6 @@ fn buttons(ui: &mut Ui, row: Rect, right: &mut dyn FnMut(&mut Ui)) {
     right(&mut child);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_mapped_name_is_a_known_page_file() {
-        for t in ["Dashboard", "Guide", "Startup entries", "How local AI works", "Find file or window"] {
-            assert!(art_name(t).is_some(), "{t}");
-        }
-        assert_eq!(art_name("Feedback & issues"), None);
-        assert_eq!(art_name("Guide"), Some("help"));
-    }
-
-    #[test]
-    fn pages_without_imported_art_have_no_banner() {
-        for (name, _) in PAGE_ART {
-            assert!(decode_ok(name), "{name} does not decode");
-        }
-        assert_eq!(art_for_title("Feedback & issues"), None);
-    }
-
-    fn decode_ok(name: &str) -> bool {
-        embedded(name).and_then(|(_, b)| decode(b)).is_some_and(|(size, _)| size == [1536, 512])
-    }
-
-    #[test]
-    fn banner_collapses_when_short_or_narrow() {
-        assert_eq!(banner_height(900.0, 380.0), None);
-        assert_eq!(banner_height(300.0, 900.0), None);
-        let small = banner_height(740.0, 559.0).unwrap();
-        let big = banner_height(1400.0, 1000.0).unwrap();
-        assert!(small < big);
-        assert!(small <= 84.0);
-    }
-
-    #[test]
-    fn howto_illustrations_decode_at_960x540_and_map_from_page_titles() {
-        assert_eq!(HOWTO_ART.len(), 12);
-        for (page, bytes) in HOWTO_ART {
-            let key = howto_key(page);
-            assert!(!key.is_empty(), "{page} has no cache key");
-            assert_eq!(embedded(key).map(|(k, _)| k), Some(key), "{page}");
-            let size = decode(bytes).map(|(size, _)| size);
-            assert_eq!(size, Some([960, 540]), "{page} is not 960x540");
-        }
-        for title in [
-            "Dashboard",
-            "Processes",
-            "Disk usage",
-            "Memory",
-            "Autoruns",
-            "Startup entries",
-            "Security",
-            "Services",
-            "Event Logs",
-            "Scheduled Tasks",
-            "Network",
-            "Self-healing",
-            "Chat with your PC",
-        ] {
-            assert!(howto_for_title(title).is_some(), "{title} should have a How it works illustration");
-        }
-        assert_eq!(howto_for_title("Autoruns"), howto_for_title("Startup entries"));
-        for title in ["Battery", "Guide", "Feedback & issues"] {
-            assert_eq!(howto_for_title(title), None, "{title}");
-        }
-    }
-
-    #[test]
-    fn wide_banner_keeps_art_on_the_right_and_narrow_banner_crops_the_left() {
-        let img = vec2(1536.0, 512.0);
-        let wide = Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 120.0));
-        let p = place(wide, img);
-        assert_eq!(p.dest.right(), wide.right());
-        assert!((p.dest.width() - 360.0).abs() < 0.01);
-        assert_eq!(p.uv.left(), 0.0);
-        let narrow = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 120.0));
-        let p = place(narrow, img);
-        assert_eq!(p.dest, narrow);
-        assert!((p.uv.left() - (1.0 - 300.0 / 360.0)).abs() < 0.001);
-        assert_eq!(p.uv.right(), 1.0);
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Spot illustrations, welcome screen and About dialog (v0.15.0)
 // ---------------------------------------------------------------------------------------------
@@ -730,4 +648,88 @@ pub fn howto_image(ui: &mut Ui, title: &str) {
     }
     ui.painter().rect_stroke(rect, radius, Stroke::new(1.0_f32, theme::BORDER()), egui::StrokeKind::Inside);
     ui.add_space(10.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_mapped_name_is_a_known_page_file() {
+        for t in ["Dashboard", "Guide", "Startup entries", "How local AI works", "Find file or window"] {
+            assert!(art_name(t).is_some(), "{t}");
+        }
+        assert_eq!(art_name("Feedback & issues"), None);
+        assert_eq!(art_name("Guide"), Some("help"));
+    }
+
+    #[test]
+    fn pages_without_imported_art_have_no_banner() {
+        for (name, _) in PAGE_ART {
+            assert!(decode_ok(name), "{name} does not decode");
+        }
+        assert_eq!(art_for_title("Feedback & issues"), None);
+    }
+
+    fn decode_ok(name: &str) -> bool {
+        embedded(name).and_then(|(_, b)| decode(b)).is_some_and(|(size, _)| size == [1536, 512])
+    }
+
+    #[test]
+    fn banner_collapses_when_short_or_narrow() {
+        assert_eq!(banner_height(900.0, 380.0), None);
+        assert_eq!(banner_height(300.0, 900.0), None);
+        let small = banner_height(740.0, 559.0).unwrap();
+        let big = banner_height(1400.0, 1000.0).unwrap();
+        assert!(small < big);
+        assert!(small <= 84.0);
+    }
+
+    #[test]
+    fn howto_illustrations_decode_at_960x540_and_map_from_page_titles() {
+        assert_eq!(HOWTO_ART.len(), 12);
+        for (page, bytes) in HOWTO_ART {
+            let key = howto_key(page);
+            assert!(!key.is_empty(), "{page} has no cache key");
+            assert_eq!(embedded(key).map(|(k, _)| k), Some(key), "{page}");
+            let size = decode(bytes).map(|(size, _)| size);
+            assert_eq!(size, Some([960, 540]), "{page} is not 960x540");
+        }
+        for title in [
+            "Dashboard",
+            "Processes",
+            "Disk usage",
+            "Memory",
+            "Autoruns",
+            "Startup entries",
+            "Security",
+            "Services",
+            "Event Logs",
+            "Scheduled Tasks",
+            "Network",
+            "Self-healing",
+            "Chat with your PC",
+        ] {
+            assert!(howto_for_title(title).is_some(), "{title} should have a How it works illustration");
+        }
+        assert_eq!(howto_for_title("Autoruns"), howto_for_title("Startup entries"));
+        for title in ["Battery", "Guide", "Feedback & issues"] {
+            assert_eq!(howto_for_title(title), None, "{title}");
+        }
+    }
+
+    #[test]
+    fn wide_banner_keeps_art_on_the_right_and_narrow_banner_crops_the_left() {
+        let img = vec2(1536.0, 512.0);
+        let wide = Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 120.0));
+        let p = place(wide, img);
+        assert_eq!(p.dest.right(), wide.right());
+        assert!((p.dest.width() - 360.0).abs() < 0.01);
+        assert_eq!(p.uv.left(), 0.0);
+        let narrow = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 120.0));
+        let p = place(narrow, img);
+        assert_eq!(p.dest, narrow);
+        assert!((p.uv.left() - (1.0 - 300.0 / 360.0)).abs() < 0.001);
+        assert_eq!(p.uv.right(), 1.0);
+    }
 }

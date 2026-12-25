@@ -14,7 +14,7 @@
       "registryType": "mcpb",
       "identifier": "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.15.0/procwell-0.15.0.mcpb",
       "version": "0.15.0",
-      "fileSha256": "0920ae07804e1cc02300637b74580428d9c2ccee698b3c4fe2ff75dc1aa794cb",
+      "fileSha256": "cb3d6c3a790282ca22794f40a4f943cb60dfb7647a344652acf0d18eb61f08c7",
       "transport": {
         "type": "stdio"
       }

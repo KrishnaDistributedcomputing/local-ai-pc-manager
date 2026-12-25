@@ -343,6 +343,18 @@ pub fn for_tab(tab: Tab) -> PageGuide {
             concept: "Inspection without administrator rights",
             concept_body: "Windows lets a standard user read a lot about its own processes and files. Procwell uses those APIs and says so when something needs admin.",
         },
+        Tab::Settings => PageGuide {
+            title: "Settings",
+            what: "Appearance (Light, Dark or System) and Text size (Small, Default or Large). Both used to be at the bottom of the sidebar.",
+            windows: "Nothing special: the page is drawn by the app. The choices are small text files in the app's settings folder.",
+            flow: "Picking a choice applies it at once and saves it to appearance.txt or text-size.txt. The saved choice is read again at the next start.",
+            thread: "The UI thread only. Saving is a small file write.",
+            refresh: "Nothing to refresh.",
+            admin: "Nothing.",
+            safety: "Only the chosen appearance and text size are written. Nothing is sent anywhere.",
+            concept: "Saved preferences",
+            concept_body: "A preference is useful only if it survives a restart. Procwell writes each choice to a small file and reads it back when it starts.",
+        },
         Tab::Feedback => PageGuide {
             title: "Feedback & issues",
             what: "A form to report a bug, suggest an idea, ask a question or give feedback. You read the finished text, then open it as a GitHub issue in your browser, copy it, or save it to a file.",
@@ -782,6 +794,7 @@ fn tab_icon(tab: Tab) -> &'static str {
         Tab::Find => icon::MAGNIFYING_GLASS,
         Tab::Trust => icon::SEAL_CHECK,
         Tab::Feedback => icon::LIGHTBULB,
+        Tab::Settings => icon::GEAR_SIX,
     }
 }
 

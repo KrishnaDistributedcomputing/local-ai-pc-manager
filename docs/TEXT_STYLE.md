@@ -76,7 +76,7 @@ Whitespace:
 - **Body size.** Body text is 14.5 px, inside the 14-16 px desktop range. No text is smaller than 11 px or
   larger than 40 px.
 - **Mobile.** Procwell is a Windows desktop app, so the 16-18 px mobile rule does not apply.
-- **Adjustable text size.** The sidebar has a **Text size** choice under Appearance: Small (90%), Default
+- **Adjustable text size.** The **Settings** page has a **Text size** choice: Small (90%), Default
   (100%) or Large (125%). It uses egui zoom, is saved in text-size.txt, and Ctrl+plus, Ctrl+minus and Ctrl+0
   also zoom.
 - **Capitals.** Sidebar group titles, table headers, section labels and status pills use sentence case or
