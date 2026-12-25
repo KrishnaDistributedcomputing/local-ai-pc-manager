@@ -8,7 +8,7 @@ use egui_extras::{Column, TableBuilder};
 use crate::procs::{self, fmt_bps, fmt_bytes, fmt_uptime, Priority, ProcRow, Protection, Sample};
 use crate::security::{self, grade};
 use crate::theme::{
-    self, caption, card, card_eq, chart, gauge, h2, hbar, icon_badge, level_color, mini_bar, muted, num, page_title, pill, semi, sparkline,
+    self, caption, card, card_eq, chart, gauge, h2, hbar, icon_badge, level_color, muted, num, page_title, pill, semi, sparkline,
     usage_bar, Series, ACCENT, AMBER, BORDER, CARD, CARD_HOVER, GREEN, MUTED, RED, TEAL, TEXT, TRACK, VIOLET,
 };
 use crate::{App, SortBy, Tab};
@@ -241,7 +241,7 @@ impl App {
                         let scale = top.first().map_or(10.0, |r| r.cpu).max(10.0);
                         for r in &top {
                             ui.push_id(("topcpu", r.pid), |ui| {
-                                hbar(ui, &r.name, r.cpu / scale, &format!("{:.1}%", r.cpu), level_color(r.cpu / 60.0));
+                                hbar(ui, &r.name, r.cpu / scale, &crate::procs::fmt_percent(r.cpu), level_color(r.cpu / 60.0));
                             });
                         }
                     });
@@ -564,7 +564,7 @@ impl App {
                         });
                         row.col(|ui| {
                             ui.add_space(8.0);
-                            usage_bar(ui, r.cpu / cpu_scale, &format!("{:.1}%", r.cpu), level_color(r.cpu / 60.0), hot);
+                            usage_bar(ui, r.cpu / cpu_scale, &crate::procs::fmt_percent(r.cpu), level_color(r.cpu / 60.0), hot);
                         });
                         row.col(|ui| {
                             ui.add_space(8.0);
@@ -679,25 +679,14 @@ impl App {
                         ui.add_space(4.0);
                         ui.label(caption("Per core heatmap"));
                         crate::viz_ui::core_heatmap(ui, "sys_cores", &s.per_core);
-                        ui.add_space(4.0);
-                        ui.label(caption("Per core"));
-                        let gap = 12.0;
-                        let avail = ui.available_width();
-                        let n = (((avail + gap) / (92.0 + gap)).floor() as usize).max(1);
-                        let w = (avail - gap * (n as f32 - 1.0)) / n as f32;
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(gap, 8.0);
-                            for (i, usage) in s.per_core.iter().enumerate() {
-                                mini_bar(ui, &format!("Core {i}"), usage / 100.0, &format!("{usage:.0}%"), level_color(usage / 100.0), w);
-                            }
-                        });
                     });
                 } else if k == 1 {
                     card_eq(ui, "pair2", 1, |ui| {
                         ui.horizontal(|ui| {
                             icon_badge(ui, icon::MEMORY, VIOLET(), 28.0);
                             ui.label(h2("Memory"));
-                            ui.label(semi(format!("{} / {}", fmt_bytes(s.mem_used), fmt_bytes(s.mem_total))));
+                            theme::value_label(ui, &fmt_bytes(s.mem_used), 16.0, true, TEXT());
+                            ui.label(caption(format!("of {}", fmt_bytes(s.mem_total))));
                         });
                         ui.label(caption(if s.swap_total > 0 {
                             format!("Pagefile {} of {}", fmt_bytes(s.swap_used), fmt_bytes(s.swap_total))
@@ -813,7 +802,7 @@ impl App {
                             for r in top_n(&self.sampler.rows, 5, key) {
                                 ui.horizontal(|ui| {
                                     let stat = match key {
-                                        TopKey::Cpu => format!("{:.1}%", r.cpu),
+                                        TopKey::Cpu => crate::procs::fmt_percent(r.cpu),
                                         TopKey::Memory => fmt_bytes(r.mem_bytes),
                                     };
                                     ui.label(&r.name);
@@ -918,7 +907,7 @@ fn gauge_card(
         // Big, clear number with a short caption, like a Windows 11 Settings stat tile.
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            ui.label(RichText::new(value).size(32.0).family(theme::semibold_family()).color(TEXT()));
+            theme::value_label(ui, value, 32.0, true, TEXT());
             ui.label(caption(label));
         });
         meter_bar(ui, frac, color);

@@ -198,14 +198,10 @@ pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
 
 /// Green below ~55%, blending to amber by ~70%, to red from ~80% to ~90%.
 pub fn level_color(frac: f32) -> Color32 {
-    if frac < 0.55 {
-        GREEN()
-    } else if frac < 0.70 {
-        lerp_color(GREEN(), AMBER(), (frac - 0.55) / 0.15)
-    } else if frac < 0.80 {
-        AMBER()
+    if frac < 0.75 {
+        ACCENT()
     } else if frac < 0.90 {
-        lerp_color(AMBER(), RED(), (frac - 0.80) / 0.10)
+        AMBER()
     } else {
         RED()
     }
@@ -217,11 +213,23 @@ pub fn level_color(frac: f32) -> Color32 {
 
 const INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
 const INTER_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
+const INTER_REGULAR_TABULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular-Tabular.ttf");
+const INTER_SEMIBOLD_TABULAR: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold-Tabular.ttf");
 const MONO_MEDIUM: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Medium.ttf");
 const PHOSPHOR: &[u8] = include_bytes!("../assets/fonts/Phosphor.ttf");
 
 pub fn semibold_family() -> FontFamily {
     FontFamily::Name("semibold".into())
+}
+
+/// Inter with tabular (even-width) digits, for numbers.
+pub fn tabular_family() -> FontFamily {
+    FontFamily::Name("tabular".into())
+}
+
+/// Semibold Inter with tabular digits, for emphasised numbers.
+pub fn tabular_semibold_family() -> FontFamily {
+    FontFamily::Name("tabular-semibold".into())
 }
 
 fn load_fonts(ctx: &egui::Context) {
@@ -231,6 +239,8 @@ fn load_fonts(ctx: &egui::Context) {
     };
     insert(&mut fonts, "inter", FontData::from_static(INTER_REGULAR));
     insert(&mut fonts, "inter-semibold", FontData::from_static(INTER_SEMIBOLD));
+    insert(&mut fonts, "inter-tabular", FontData::from_static(INTER_REGULAR_TABULAR));
+    insert(&mut fonts, "inter-semibold-tabular", FontData::from_static(INTER_SEMIBOLD_TABULAR));
     insert(&mut fonts, "jetbrains-mono", FontData::from_static(MONO_MEDIUM));
     fonts.font_data.insert("phosphor".to_owned(), Arc::new(FontData::from_static(PHOSPHOR)));
 
@@ -240,6 +250,8 @@ fn load_fonts(ctx: &egui::Context) {
         |first: &[&str], rest: &[String]| -> Vec<String> { first.iter().map(|s| (*s).to_owned()).chain(rest.iter().cloned()).collect() };
     fonts.families.insert(FontFamily::Proportional, with(&["inter", "phosphor"], &default_prop));
     fonts.families.insert(semibold_family(), with(&["inter-semibold", "phosphor"], &default_prop));
+    fonts.families.insert(tabular_family(), with(&["inter-tabular", "phosphor"], &default_prop));
+    fonts.families.insert(tabular_semibold_family(), with(&["inter-semibold-tabular", "phosphor"], &default_prop));
     fonts.families.insert(FontFamily::Monospace, with(&["jetbrains-mono", "phosphor"], &default_mono));
     ctx.set_fonts(fonts);
 }
@@ -350,9 +362,88 @@ pub fn ink(text: impl Into<String>) -> RichText {
     RichText::new(text.into()).color(TEXT())
 }
 
-/// Tabular numbers (PIDs, sizes, rates).
+/// Tabular numbers (PIDs, sizes, rates) in the main UI font with even-width digits.
 pub fn num(text: impl Into<String>) -> RichText {
-    RichText::new(text.into()).monospace().size(13.0)
+    RichText::new(text.into()).family(tabular_family()).size(13.0)
+}
+
+/// Space kept to the right of numbers for a short unit, so numbers in a column line up.
+const UNIT_SLOT: f32 = 34.0;
+
+const UNITS: [&str; 14] = ["B", "KB", "MB", "GB", "TB", "B/s", "KB/s", "MB/s", "GB/s", "%", "ms", "s", "W", "Wh"];
+
+/// Splits a formatted measurement into its number and unit: "28.3 GB" -> ("28.3", " GB").
+/// Text without a known unit is returned unchanged with an empty unit.
+pub fn split_value_unit(text: &str) -> (&str, &str) {
+    let t = text.trim_end();
+    if let Some(v) = t.strip_suffix('%') {
+        if v.chars().last().is_some_and(|c| c.is_ascii_digit()) {
+            return (&t[..v.len()], &t[v.len()..]);
+        }
+    }
+    if let Some(i) = t.rfind(' ') {
+        let unit = &t[i + 1..];
+        let value = &t[..i];
+        if UNITS.contains(&unit) && value.chars().last().is_some_and(|c| c.is_ascii_digit()) {
+            return (value, &t[i..]);
+        }
+    }
+    (t, "")
+}
+
+fn unit_size(size: f32) -> f32 {
+    (size * 0.62).max(11.0).min(size - 1.0)
+}
+
+/// Layout job for a value with its unit smaller and muted. Units are only split off when the
+/// whole text is a single measurement; compound text such as "3 GB of 8 GB" is left as is.
+pub fn value_job(text: &str, size: f32, strong: bool, color: Color32) -> egui::text::LayoutJob {
+    let (value, unit) = split_value_unit(text);
+    let fam = if strong { tabular_semibold_family() } else { tabular_family() };
+    let mut job = egui::text::LayoutJob::default();
+    job.append(value, 0.0, egui::TextFormat { font_id: FontId::new(size, fam.clone()), color, ..Default::default() });
+    if !unit.is_empty() {
+        job.append(unit, 1.0, egui::TextFormat { font_id: FontId::new(unit_size(size), fam), color: MUTED(), ..Default::default() });
+    }
+    job
+}
+
+/// A value in the main font with tabular digits and its unit smaller and muted beside it.
+pub fn value_label(ui: &mut Ui, text: &str, size: f32, strong: bool, color: Color32) -> egui::Response {
+    ui.label(value_job(text, size, strong, color))
+}
+
+/// A table cell with a number: right-aligned, tabular digits, unit smaller and muted.
+pub fn num_cell(ui: &mut Ui, text: impl Into<String>, color: Color32) {
+    let text = text.into();
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.add_space(6.0);
+        ui.label(value_job(&text, 13.0, false, color));
+    });
+}
+
+/// Paints a value with its unit, with the number ending at right_number. Returns the number width.
+pub fn paint_value_right(p: &egui::Painter, right_number: f32, cy: f32, text: &str, size: f32, strong: bool, color: Color32) -> f32 {
+    let (value, unit) = split_value_unit(text);
+    let fam = if strong { tabular_semibold_family() } else { tabular_family() };
+    let vg = p.layout_no_wrap(value.to_owned(), FontId::new(size, fam.clone()), color);
+    let vw = vg.size().x;
+    p.galley(Pos2::new(right_number - vw, cy - vg.size().y / 2.0), vg, color);
+    if !unit.is_empty() {
+        let ug = p.layout_no_wrap(unit.trim_start().to_owned(), FontId::new(unit_size(size), fam), MUTED());
+        p.galley(Pos2::new(right_number + 3.0, cy - ug.size().y / 2.0 + size * 0.08), ug, MUTED());
+    }
+    vw
+}
+
+/// Width of the unit part of text at size, plus its gap (0 when there is no unit).
+pub fn unit_width(p: &egui::Painter, text: &str, size: f32) -> f32 {
+    let (_, unit) = split_value_unit(text);
+    if unit.is_empty() {
+        0.0
+    } else {
+        p.layout_no_wrap(unit.trim_start().to_owned(), FontId::new(unit_size(size), tabular_family()), MUTED()).size().x + 3.0
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -538,7 +629,7 @@ pub fn hbar(ui: &mut Ui, label: &str, frac: f32, value: &str, color: Color32) {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());
     let p = ui.painter_at(rect);
     let label_w = (rect.width() * 0.34).min(190.0);
-    let value_w = 76.0;
+    let value_w = 92.0;
     let name: String = if label.chars().count() > 22 { label.chars().take(21).collect::<String>() + "…" } else { label.to_owned() };
     p.text(rect.left_center(), Align2::LEFT_CENTER, name, FontId::proportional(14.0), TEXT());
     let bar = Rect::from_min_max(
@@ -551,7 +642,8 @@ pub fn hbar(ui: &mut Ui, label: &str, frac: f32, value: &str, color: Color32) {
         let fill = Rect::from_min_size(bar.min, Vec2::new(w, bar.height()));
         p.rect_filled(fill, CornerRadius::same(4), color);
     }
-    p.text(rect.right_center(), Align2::RIGHT_CENTER, value, FontId::new(13.0, FontFamily::Monospace), MUTED());
+    let uw = unit_width(&p, value, 13.0);
+    paint_value_right(&p, rect.right() - uw.max(UNIT_SLOT), rect.center().y, value, 13.0, false, TEXT());
     resp.on_hover_text(label);
 }
 
@@ -560,31 +652,19 @@ pub fn usage_bar(ui: &mut Ui, frac: f32, text: &str, color: Color32, strong: boo
     let w = ui.available_width().max(40.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 22.0), Sense::hover());
     let p = ui.painter_at(rect);
-    let font = FontId::new(13.0, FontFamily::Monospace);
-    let galley = p.layout_no_wrap(text.to_owned(), font, if strong { strong_text() } else { TEXT() });
-    let tw = galley.size().x;
-    let bar_right = (rect.right() - tw - 12.0).max(rect.left() + 24.0);
-    p.galley(Pos2::new(rect.right() - tw, rect.center().y - galley.size().y / 2.0), galley, TEXT());
+    let text_color = if strong { strong_text() } else { TEXT() };
+    let (value, _) = split_value_unit(text);
+    let vw = p.layout_no_wrap(value.to_owned(), FontId::new(13.0, tabular_family()), text_color).size().x;
+    let uw = unit_width(&p, text, 13.0);
+    let slot = uw.max(UNIT_SLOT);
+    let number_right = rect.right() - slot;
+    let bar_right = (number_right - vw - 12.0).max(rect.left() + 24.0);
+    paint_value_right(&p, number_right, rect.center().y, text, 13.0, false, text_color);
     let bar = Rect::from_min_max(Pos2::new(rect.left(), rect.center().y - 3.0), Pos2::new(bar_right, rect.center().y + 3.0));
     p.rect_filled(bar, CornerRadius::same(3), TRACK());
     let frac = frac.clamp(0.0, 1.0);
     if frac > 0.0 {
         let fill = Rect::from_min_size(bar.min, Vec2::new((bar.width() * frac).max(6.0), bar.height()));
-        p.rect_filled(fill, CornerRadius::same(3), color);
-    }
-}
-
-/// A compact tile for per-core load: small label and value above a thin bar.
-pub fn mini_bar(ui: &mut Ui, label: &str, frac: f32, text: &str, color: Color32, width: f32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 34.0), Sense::hover());
-    let p = ui.painter_at(rect);
-    p.text(rect.left_top() + Vec2::new(0.0, 1.0), Align2::LEFT_TOP, label, FontId::proportional(12.0), MUTED());
-    p.text(rect.right_top() + Vec2::new(0.0, 1.0), Align2::RIGHT_TOP, text, FontId::new(12.0, FontFamily::Monospace), TEXT());
-    let bar = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - 7.0), Pos2::new(rect.right(), rect.bottom() - 2.0));
-    p.rect_filled(bar, CornerRadius::same(3), TRACK());
-    let frac = frac.clamp(0.0, 1.0);
-    if frac > 0.0 {
-        let fill = Rect::from_min_size(bar.min, Vec2::new((bar.width() * frac).max(5.0), bar.height()));
         p.rect_filled(fill, CornerRadius::same(3), color);
     }
 }
@@ -721,7 +801,7 @@ pub fn stat_tile(ui: &mut Ui, icon: &str, color: Color32, label: &str, value: &s
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.label(caption(label));
-                ui.add(egui::Label::new(RichText::new(value).family(semibold_family()).size(17.0).color(TEXT())).wrap());
+                ui.add(egui::Label::new(value_job(value, 17.0, true, TEXT())).wrap());
                 if !sub.is_empty() {
                     ui.add(egui::Label::new(caption(sub)).wrap());
                 }

@@ -432,10 +432,10 @@ impl App {
                         ui.label(num(r.pid.to_string()).color(MUTED()));
                     });
                     row.col(|ui| {
-                        ui.label(num(format!("{:.1}%", r.cpu)));
+                        crate::theme::num_cell(ui, crate::procs::fmt_percent(r.cpu), crate::theme::TEXT());
                     });
                     row.col(|ui| {
-                        ui.label(num(procs::fmt_bytes(r.mem_bytes)));
+                        crate::theme::num_cell(ui, procs::fmt_bytes(r.mem_bytes), crate::theme::TEXT());
                     });
                     row.col(|ui| {
                         let s = &sigs[&l.pid];

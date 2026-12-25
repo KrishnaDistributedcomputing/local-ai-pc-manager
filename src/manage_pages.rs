@@ -325,8 +325,8 @@ impl App {
                             ui.end_row();
                             for m in &inv.memory {
                                 ui.label(semi(&m.slot));
-                                ui.label(num(fmt_bytes(m.capacity)));
-                                ui.label(num(m.speed_mhz.map_or("—".to_owned(), |s| format!("{s} MT/s"))));
+                                theme::num_cell(ui, fmt_bytes(m.capacity), theme::TEXT());
+                                theme::num_cell(ui, m.speed_mhz.map_or("—".to_owned(), |s| format!("{s} MT/s")), theme::TEXT());
                                 ui.label(muted(format!("{} {}", m.manufacturer, m.part).trim()));
                                 ui.end_row();
                             }
@@ -517,7 +517,7 @@ impl App {
                     });
                     row.col(|ui| {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(num(p.size_kb.map_or("—".to_owned(), |k| fmt_bytes(k * 1024))).color(MUTED()));
+                            theme::num_cell(ui, p.size_kb.map_or("—".to_owned(), |k| fmt_bytes(k * 1024)), MUTED());
                         });
                     });
                     row.col(|ui| {
@@ -659,7 +659,7 @@ impl App {
                     let x = &p.list[row.index()];
                     row.col(|ui| {
                         row_icon(ui, icon::SEAL_CHECK, ACCENT());
-                        ui.label(num(&x.kb).color(TEXT()));
+                        theme::num_cell(ui, &x.kb, TEXT());
                     });
                     row.col(|ui| {
                         let sec = x.description.to_lowercase().contains("security");
@@ -1064,7 +1064,7 @@ impl App {
                     row.col(|ui| cell_text(ui, RichText::new(e.source.replace("Microsoft-Windows-", "")).color(TEXT()), &e.source));
                     row.col(|ui| {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(num(e.id.to_string()).color(MUTED()));
+                            theme::num_cell(ui, e.id.to_string(), MUTED());
                         });
                     });
                     row.col(|ui| {

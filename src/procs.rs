@@ -665,23 +665,85 @@ pub fn local_time_of(unix: i64) -> String {
     format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{:02}", t.rem_euclid(60))
 }
 
-pub fn fmt_bytes(n: u64) -> String {
-    const GB: f64 = 1_073_741_824.0;
-    const MB: f64 = 1_048_576.0;
-    if (n as f64) >= GB {
-        format!("{:.1} GB", n as f64 / GB)
+/// Adds thousands separators to a non-negative integer: 1234567 -> "1,234,567".
+pub fn group_thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// One decimal below 100, whole numbers from 100 up (with thousands separators).
+fn scaled(v: f64) -> String {
+    if v >= 99.95 {
+        group_thousands(v.round() as u64)
     } else {
-        format!("{:.1} MB", n as f64 / MB)
+        format!("{v:.1}")
     }
 }
 
-pub fn fmt_bps(bps: f64) -> String {
-    const MB: f64 = 1_048_576.0;
+/// Byte sizes: "512 B", "445 KB", "7.3 MB", "28.3 GB", "1.5 TB".
+pub fn fmt_bytes(n: u64) -> String {
     const KB: f64 = 1024.0;
-    if bps >= MB {
-        format!("{:.1} MB/s", bps / MB)
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+    const TB: f64 = GB * 1024.0;
+    let v = n as f64;
+    if v >= TB {
+        format!("{} TB", scaled(v / TB))
+    } else if v >= GB {
+        format!("{} GB", scaled(v / GB))
+    } else if v >= MB {
+        format!("{} MB", scaled(v / MB))
+    } else if v >= KB {
+        format!("{} KB", scaled(v / KB))
     } else {
-        format!("{:.1} KB/s", bps / KB)
+        format!("{n} B")
+    }
+}
+
+/// Rates: "0 B/s", "7.3 KB/s", "445 KB/s", "7.3 MB/s".
+pub fn fmt_bps(bps: f64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+    let bps = if bps.is_finite() { bps.max(0.0) } else { 0.0 };
+    if bps >= GB {
+        format!("{} GB/s", scaled(bps / GB))
+    } else if bps >= MB {
+        format!("{} MB/s", scaled(bps / MB))
+    } else if bps >= KB {
+        format!("{} KB/s", scaled(bps / KB))
+    } else {
+        format!("{} B/s", bps.round() as u64)
+    }
+}
+
+/// Percentages as whole numbers: "53%".
+pub fn fmt_percent(v: f32) -> String {
+    format!("{:.0}%", v.max(0.0))
+}
+
+#[cfg(test)]
+mod fmt_tests {
+    use super::*;
+
+    #[test]
+    fn sizes_and_rates_scale_sensibly() {
+        assert_eq!(fmt_bytes(30_386_257_920), "28.3 GB");
+        assert_eq!(fmt_bytes(445 * 1024), "445 KB");
+        assert_eq!(fmt_bytes(300), "300 B");
+        assert_eq!(fmt_bps(445.3 * 1024.0), "445 KB/s");
+        assert_eq!(fmt_bps(7.34 * 1_048_576.0), "7.3 MB/s");
+        assert_eq!(fmt_bps(7.26 * 1024.0), "7.3 KB/s");
+        assert_eq!(fmt_percent(52.6), "53%");
+        assert_eq!(group_thousands(1234567), "1,234,567");
+        assert_eq!(group_thousands(999), "999");
     }
 }
 

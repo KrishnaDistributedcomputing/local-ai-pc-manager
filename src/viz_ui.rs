@@ -54,23 +54,33 @@ pub fn animated(ui: &Ui, key: egui::Id, target: f32) -> f32 {
 
 /// Green (idle) to amber to red (busy), readable on both themes.
 pub fn heat_color(frac: f32) -> Color32 {
+    // Neutral/blue at normal load, amber from 75%, red from 90%.
     let f = frac.clamp(0.0, 1.0);
-    let (cool, mid, hot) = if theme::is_light() {
-        (Color32::from_rgb(214, 236, 226), Color32::from_rgb(250, 214, 120), Color32::from_rgb(226, 84, 76))
+    let (low, normal, warn, hot) = if theme::is_light() {
+        (
+            Color32::from_rgb(226, 237, 250),
+            Color32::from_rgb(150, 190, 235),
+            Color32::from_rgb(245, 190, 80),
+            Color32::from_rgb(226, 84, 76),
+        )
     } else {
-        (Color32::from_rgb(30, 64, 58), Color32::from_rgb(176, 132, 36), Color32::from_rgb(214, 70, 66))
+        (Color32::from_rgb(28, 44, 68), Color32::from_rgb(40, 84, 140), Color32::from_rgb(176, 132, 36), Color32::from_rgb(214, 70, 66))
     };
-    if f < 0.5 {
-        lerp_color(cool, mid, f * 2.0)
+    if f < 0.70 {
+        lerp_color(low, normal, f / 0.70)
+    } else if f < 0.80 {
+        lerp_color(normal, warn, (f - 0.70) / 0.10)
+    } else if f < 0.90 {
+        warn
     } else {
-        lerp_color(mid, hot, (f - 0.5) * 2.0)
+        lerp_color(warn, hot, (f - 0.90) / 0.10)
     }
 }
 
 /// Text colour that stays readable on a heat tile.
 fn heat_text(frac: f32) -> Color32 {
     if theme::is_light() {
-        if frac > 0.8 {
+        if frac > 0.92 {
             Color32::WHITE
         } else {
             Color32::from_rgb(24, 28, 36)
@@ -283,7 +293,7 @@ pub fn bubble_map(ui: &mut Ui, id: &str, bubbles: &[Bubble], height: f32, select
             ui.label(theme::semi(&b.name));
             ui.label(format!("PID {}", b.pid));
             ui.label(format!("Memory {}", crate::procs::fmt_bytes(b.mem)));
-            ui.label(format!("CPU {:.1}%", b.cpu));
+            ui.label(format!("CPU {}", crate::procs::fmt_percent(b.cpu)));
             ui.label(caption("Click to open the process details"));
         });
         if resp.clicked() {

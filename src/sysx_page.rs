@@ -392,11 +392,11 @@ impl App {
                             ui.label(&p.name);
                         });
                         row.col(|ui| {
-                            ui.label(num(p.pid.to_string()).color(MUTED()));
+                            crate::theme::num_cell(ui, p.pid.to_string(), MUTED());
                         });
                         for v in [p.working_set, p.private_bytes, p.peak_working_set] {
                             row.col(|ui| {
-                                ui.label(num(fmt_bytes(v)));
+                                crate::theme::num_cell(ui, fmt_bytes(v), crate::theme::TEXT());
                             });
                         }
                     });
@@ -616,9 +616,9 @@ impl App {
                     label: c.name.clone(),
                     value: c.bytes as f64,
                     value_text: format!(
-                        "{}  ·  {:.1}%",
+                        "{}  ·  {}",
                         fmt_bytes(c.bytes),
-                        if cur.bytes > 0 { c.bytes as f64 * 100.0 / cur.bytes as f64 } else { 0.0 }
+                        crate::procs::fmt_percent(if cur.bytes > 0 { (c.bytes as f64 * 100.0 / cur.bytes as f64) as f32 } else { 0.0 })
                     ),
                     index: i,
                     can_open: c.is_dir && !c.children.is_empty(),
@@ -686,14 +686,14 @@ impl App {
                             ui.label(caption(if c.is_dir { "Folder" } else { "File" }));
                         });
                         row.col(|ui| {
-                            ui.label(num(fmt_bytes(c.bytes)));
+                            crate::theme::num_cell(ui, fmt_bytes(c.bytes), crate::theme::TEXT());
                         });
                         let share = if cur.bytes > 0 { c.bytes as f32 / cur.bytes as f32 } else { 0.0 };
                         row.col(|ui| {
-                            ui.label(num(format!("{:.1}%", share * 100.0)));
+                            crate::theme::num_cell(ui, crate::procs::fmt_percent(share * 100.0), crate::theme::TEXT());
                         });
                         row.col(|ui| {
-                            ui.label(num(if c.is_dir { c.files.to_string() } else { String::new() }).color(MUTED()));
+                            crate::theme::num_cell(ui, if c.is_dir { c.files.to_string() } else { String::new() }, MUTED());
                         });
                         row.col(|ui| {
                             let (r, _) =
@@ -836,7 +836,7 @@ impl App {
                                         ui.label(&u.name);
                                     });
                                     row.col(|ui| {
-                                        ui.label(num(u.pid.to_string()).color(MUTED()));
+                                        crate::theme::num_cell(ui, u.pid.to_string(), MUTED());
                                     });
                                     row.col(|ui| {
                                         ui.label(&u.kind);
@@ -1140,13 +1140,13 @@ impl App {
         if let Some(Ok(Some(m))) = self.sysx.proc_mem_job.data.as_ref() {
             ui.horizontal_wrapped(|ui| {
                 ui.label(muted("Working set"));
-                ui.label(num(fmt_bytes(m.working_set)));
+                crate::theme::num_cell(ui, fmt_bytes(m.working_set), crate::theme::TEXT());
                 ui.add_space(10.0);
                 ui.label(muted("Private bytes"));
-                ui.label(num(fmt_bytes(m.private_bytes)));
+                crate::theme::num_cell(ui, fmt_bytes(m.private_bytes), crate::theme::TEXT());
                 ui.add_space(10.0);
                 ui.label(muted("Peak working set"));
-                ui.label(num(fmt_bytes(m.peak_working_set)));
+                crate::theme::num_cell(ui, fmt_bytes(m.peak_working_set), crate::theme::TEXT());
             });
         }
         ui.horizontal_wrapped(|ui| {
