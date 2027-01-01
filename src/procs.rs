@@ -16,7 +16,7 @@ use sysinfo::{DiskRefreshKind, Disks, Networks, ProcessRefreshKind, ProcessesToU
 #[path = "procs_demo.rs"]
 mod demo;
 
-pub use native::{creation_time, local_time_label, process_identity, resume, set_priority, suspend, terminate};
+pub use native::{creation_time, local_time_label, process_identity, process_tree_entries, resume, set_priority, suspend, terminate};
 
 const HISTORY_SECS: f32 = 60.0;
 /// Older alerts are dropped so the list cannot grow without bound.
@@ -524,15 +524,49 @@ impl Priority {
 
 #[cfg(windows)]
 mod native {
-    use super::Priority;
+    use super::{Priority, TreeSnapEntry};
     use windows::core::PWSTR;
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
     use windows::Win32::System::SystemInformation::GetLocalTime;
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, SetPriorityClass, TerminateProcess, BELOW_NORMAL_PRIORITY_CLASS, IDLE_PRIORITY_CLASS,
         NORMAL_PRIORITY_CLASS, PROCESS_ACCESS_RIGHTS, PROCESS_CREATION_FLAGS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
         PROCESS_SET_INFORMATION, PROCESS_SUSPEND_RESUME, PROCESS_TERMINATE,
     };
+
+    /// One Toolhelp process snapshot: pid, parent and image together.
+    pub fn process_tree_entries() -> Vec<TreeSnapEntry> {
+        // SAFETY: plain Win32 call; the snapshot handle is closed when this returns.
+        let snap = match unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) } {
+            Ok(h) => h,
+            Err(_) => return Vec::new(),
+        };
+        struct Snap(HANDLE);
+        impl Drop for Snap {
+            fn drop(&mut self) {
+                // SAFETY: handle from CreateToolhelp32Snapshot; closed once.
+                unsafe {
+                    let _ = CloseHandle(self.0);
+                }
+            }
+        }
+        let snap = Snap(snap);
+        let mut entry = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut out = Vec::new();
+        // SAFETY: `entry` has dwSize set as the API requires; `snap.0` is a valid snapshot.
+        let mut ok = unsafe { Process32FirstW(snap.0, &mut entry) }.is_ok();
+        while ok {
+            let nul = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+            let image = String::from_utf16_lossy(&entry.szExeFile[..nul]);
+            out.push(TreeSnapEntry { pid: entry.th32ProcessID, ppid: entry.th32ParentProcessID, image });
+            // SAFETY: same snapshot and entry contract as Process32FirstW.
+            ok = unsafe { Process32NextW(snap.0, &mut entry) }.is_ok();
+        }
+        out
+    }
 
     fn class(p: Priority) -> PROCESS_CREATION_FLAGS {
         match p {
@@ -685,7 +719,7 @@ mod native {
 
 #[cfg(not(windows))]
 mod native {
-    use super::Priority;
+    use super::{Priority, TreeSnapEntry};
 
     pub fn creation_time(pid: u32) -> Option<u64> {
         process_identity(pid).and_then(|(_, c)| c)
@@ -694,6 +728,23 @@ mod native {
     pub fn process_identity(pid: u32) -> Option<(String, Option<u64>)> {
         // Preview build: stable stand-in matching cmdline_demo::demo_created (pid * 1000).
         Some((format!("pid-{pid}.exe"), Some(u64::from(pid).saturating_mul(1000))))
+    }
+
+    /// One coherent enumeration for the Linux preview (sysinfo in one refresh).
+    pub fn process_tree_entries() -> Vec<TreeSnapEntry> {
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+        let Ok(mut sys) = System::new() else {
+            return Vec::new();
+        };
+        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        sys.processes()
+            .iter()
+            .map(|(pid, p)| TreeSnapEntry {
+                pid: pid.as_u32(),
+                ppid: p.parent().map(|x| x.as_u32()).unwrap_or(0),
+                image: p.name().to_string_lossy().into_owned(),
+            })
+            .collect()
     }
 
     pub fn set_priority(_pid: u32, _expected: &str, _expected_created: Option<u64>, _prio: Priority) -> Result<(), String> {
@@ -838,43 +889,77 @@ pub struct TreeMember {
     pub created: Option<u64>,
 }
 
+/// One row from a single point-in-time process enumeration (Toolhelp on Windows): pid, parent, image.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeSnapEntry {
+    pub pid: u32,
+    pub ppid: u32,
+    pub image: String,
+}
+
 /// Single snapshot pass for end-process-tree.
 ///
 /// `selected` is the identity from the user's original selection (pid + image + FILETIME) and is
-/// never replaced. The root is opened once to verify that identity still matches; on mismatch the
-/// snapshot aborts with "the process has ended". Children are read once each; membership chains
-/// from the verified selected root record. Listing and execute use these immutable records.
+/// never replaced. `entries` must come from one enumeration (pid + ppid + image together). Each
+/// admitted member is opened once for creation; a child is included only when its snapshot ppid
+/// equals a verified member, the open image matches the snapshot image, and creation >= parent
+/// creation. Links from an earlier enumeration are never combined with identities read later.
 pub fn snapshot_end_tree(
     selected: &TreeMember,
-    pids: &[u32],
-    parents: &HashMap<u32, u32>,
+    entries: &[TreeSnapEntry],
     mut read_identity: impl FnMut(u32) -> Option<(String, Option<u64>)>,
 ) -> Result<(TreeMember, Vec<TreeMember>), String> {
+    let Some(root_entry) = entries.iter().find(|e| e.pid == selected.pid) else {
+        return Err("the process has ended".to_owned());
+    };
+    if !root_entry.image.eq_ignore_ascii_case(&selected.name) {
+        return Err("the process has ended".to_owned());
+    }
     match read_identity(selected.pid) {
         Some((name, created)) if identity_matches(&selected.name, selected.created, &name, created).is_ok() => {}
         _ => return Err("the process has ended".to_owned()),
     }
     // Root stays the selection — never refresh name/creation from the live handle.
     let root = selected.clone();
-    let mut records: HashMap<u32, TreeMember> = HashMap::new();
-    records.insert(root.pid, root.clone());
-    for &pid in pids {
-        if pid == root.pid {
-            continue;
-        }
-        if let Some((name, created)) = read_identity(pid) {
-            records.insert(pid, TreeMember { pid, name, created });
+    let mut by_parent: HashMap<u32, Vec<&TreeSnapEntry>> = HashMap::new();
+    for e in entries {
+        by_parent.entry(e.ppid).or_default().push(e);
+    }
+    let mut members = Vec::new();
+    let mut verified: HashMap<u32, TreeMember> = HashMap::new();
+    verified.insert(root.pid, root.clone());
+    let mut queue = vec![root.pid];
+    while let Some(parent_pid) = queue.pop() {
+        let Some(parent) = verified.get(&parent_pid).cloned() else { continue };
+        let Some(parent_created) = parent.created else { continue };
+        let Some(children) = by_parent.get(&parent_pid) else { continue };
+        for child in children {
+            if child.pid == parent_pid || verified.contains_key(&child.pid) {
+                continue;
+            }
+            let Some((live_image, created)) = read_identity(child.pid) else {
+                continue;
+            };
+            // PID reused between enumeration and open: snapshot image no longer matches.
+            if !live_image.eq_ignore_ascii_case(&child.image) {
+                continue;
+            }
+            let Some(child_created) = created else { continue };
+            if child_created < parent_created {
+                continue;
+            }
+            let member = TreeMember { pid: child.pid, name: child.image.clone(), created: Some(child_created) };
+            verified.insert(member.pid, member.clone());
+            members.push(member);
+            queue.push(child.pid);
         }
     }
-    let started: HashMap<u32, u64> = records.iter().filter_map(|(&p, m)| m.created.map(|t| (p, t))).collect();
-    let members: Vec<TreeMember> =
-        crate::inspect::descendants(root.pid, pids, parents, &started).into_iter().filter_map(|d| records.get(&d).cloned()).collect();
     Ok((root, members))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{identity_matches, snapshot_end_tree, TreeMember};
+    use super::{identity_matches, snapshot_end_tree, TreeMember, TreeSnapEntry};
     use std::collections::HashMap;
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -909,6 +994,10 @@ mod tests {
             }
         }
         (ok, skipped)
+    }
+
+    fn entries(rows: &[(u32, u32, &str)]) -> Vec<TreeSnapEntry> {
+        rows.iter().map(|&(pid, ppid, image)| TreeSnapEntry { pid, ppid, image: image.into() }).collect()
     }
 
     #[test]
@@ -979,10 +1068,9 @@ mod tests {
         use std::cell::RefCell;
         use std::collections::HashMap as Map;
         let per_pid_calls: RefCell<Map<u32, u32>> = RefCell::new(Map::new());
-        let parents: HashMap<u32, u32> = [(201, 200)].into_iter().collect();
-        let pids = [200u32, 201];
+        let snap = entries(&[(200, 1, "chrome.exe"), (201, 200, "chrome.exe")]);
         let selected = TreeMember { pid: 200, name: "chrome.exe".into(), created: Some(2000) };
-        let (root, members) = snapshot_end_tree(&selected, &pids, &parents, |pid| {
+        let (root, members) = snapshot_end_tree(&selected, &snap, |pid| {
             let mut counts = per_pid_calls.borrow_mut();
             let n = counts.entry(pid).or_insert(0);
             *n += 1;
@@ -1015,9 +1103,8 @@ mod tests {
     fn end_tree_aborts_when_root_pid_reused_between_selection_and_dialog() {
         // Selection remembered creation 2000; the pid was reused and now reports 9999.
         let selected = TreeMember { pid: 200, name: "chrome.exe".into(), created: Some(2000) };
-        let parents: HashMap<u32, u32> = [(201, 200)].into_iter().collect();
-        let pids = [200u32, 201];
-        let err = snapshot_end_tree(&selected, &pids, &parents, |pid| match pid {
+        let snap = entries(&[(200, 1, "chrome.exe"), (201, 200, "chrome.exe")]);
+        let err = snapshot_end_tree(&selected, &snap, |pid| match pid {
             200 => Some(("chrome.exe".into(), Some(9999))),
             201 => Some(("chrome.exe".into(), Some(9999))),
             _ => None,
@@ -1026,6 +1113,23 @@ mod tests {
         assert!(err.contains("the process has ended"), "{err}");
         // Nothing listed or terminated: empty plan from an empty snapshot.
         let (ok, skipped) = plan_end_tree(&[], &HashMap::new());
+        assert!(ok.is_empty() && skipped.is_empty());
+    }
+
+    #[test]
+    fn end_tree_excludes_child_when_pid_reused_between_enumeration_and_open() {
+        // Enumeration still lists chrome.exe at 201 under 200; before open, that PID was reused
+        // by notepad.exe — image no longer matches the snapshot, so the child is excluded.
+        let selected = TreeMember { pid: 200, name: "chrome.exe".into(), created: Some(2000) };
+        let snap = entries(&[(200, 1, "chrome.exe"), (201, 200, "chrome.exe")]);
+        let (_root, members) = snapshot_end_tree(&selected, &snap, |pid| match pid {
+            200 => Some(("chrome.exe".into(), Some(2000))),
+            201 => Some(("notepad.exe".into(), Some(9999))),
+            _ => None,
+        })
+        .expect("root still live");
+        assert!(members.is_empty(), "reused child PID must not be listed: {members:?}");
+        let (ok, skipped) = plan_end_tree(&members, &HashMap::new());
         assert!(ok.is_empty() && skipped.is_empty());
     }
 }

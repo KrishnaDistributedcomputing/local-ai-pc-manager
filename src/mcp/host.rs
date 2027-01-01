@@ -50,6 +50,10 @@ pub trait Host {
             Some((name, created))
         }
     }
+    /// One point-in-time process enumeration for end-tree membership (pid + ppid + image).
+    fn process_tree_entries(&self) -> Vec<crate::procs::TreeSnapEntry> {
+        crate::procs::process_tree_entries()
+    }
     fn terminate(&self, pid: u32, name: &str, created: Option<u64>) -> Result<(), String>;
     fn open_uri(&self, uri: &str) -> Result<(), String>;
     /// One line in the MCP action log (the app's config folder, `mcp-actions.log`).
@@ -151,6 +155,10 @@ impl Host for RealHost {
 
     fn process_identity(&self, pid: u32) -> Option<(String, Option<u64>)> {
         crate::procs::process_identity(pid)
+    }
+
+    fn process_tree_entries(&self) -> Vec<crate::procs::TreeSnapEntry> {
+        crate::procs::process_tree_entries()
     }
 
     fn terminate(&self, pid: u32, name: &str, created: Option<u64>) -> Result<(), String> {

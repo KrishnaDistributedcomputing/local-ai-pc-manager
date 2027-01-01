@@ -237,11 +237,11 @@ impl App {
             .on_hover_text("End this process and every process it started. Asks first.")
             .clicked()
         {
-            let pids: Vec<u32> = self.sampler.rows.iter().map(|r| r.pid).collect();
-            // Root identity stays the selection; children are snapshotted once. If the PID was
-            // reused since the click, abort — nothing is listed or ended.
+            // One Toolhelp (or preview) enumeration for links+image; opens only for creation.
+            // Root identity stays the selection. If the PID was reused since the click, abort.
             let selected = procs::TreeMember { pid, name: name.to_owned(), created };
-            match procs::snapshot_end_tree(&selected, &pids, &self.sampler.parents, procs::process_identity) {
+            let entries = procs::process_tree_entries();
+            match procs::snapshot_end_tree(&selected, &entries, procs::process_identity) {
                 Ok((root, members)) => {
                     self.insp.pending = Some(Pending::EndTree { pid: root.pid, name: root.name, created: root.created, members });
                 }

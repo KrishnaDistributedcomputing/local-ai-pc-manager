@@ -128,7 +128,7 @@ impl ExportMap {
                 roots.insert(parent.to_ascii_lowercase());
             }
             if let Some(name) = file_name(path) {
-                if !well_known_profile_folder(name) {
+                if is_personal_profile_name(name) {
                     names.insert(name.to_owned());
                 }
             }
@@ -150,7 +150,7 @@ impl ExportMap {
             for root in &root_paths {
                 for child in list_profile_root_children(root) {
                     if let Some(name) = file_name(&child) {
-                        if !well_known_profile_folder(name) {
+                        if is_personal_profile_name(name) {
                             names.insert(name.to_owned());
                         }
                     }
@@ -209,29 +209,69 @@ impl ExportMap {
 
     /// Rewrites a disk-usage path so personal profile folders become placeholders.
     ///
-    /// Canonicalizes the path once (fold `/` and `\`, collapse repeats, keep `\\?\` /
-    /// `\\?\UNC\` / UNC prefixes), then runs every rule on path segments. Export paths use `\`.
-    ///
-    /// Union of: known full profile paths, known profile roots (relocated ProfilesDirectory),
-    /// and the generic `\Users\` / `\Documents and Settings\` segment rule on every drive and prefix.
+    /// One pass over canonical segments: markers (`Users` / `Documents and Settings`) are
+    /// protected first; then the generic "first non-marker after a marker run" rule and the
+    /// profile catalog classify each segment together. No string replacement runs before that
+    /// classification. Export paths use `\`.
     pub fn redact_path(&self, path: &str) -> String {
-        let mut out = canonicalize_for_redaction(path);
-        for (full, placeholder) in &self.by_path {
-            let rewritten = replace_known_prefix(&out, full, placeholder);
-            if rewritten != out {
-                out = rewritten;
-                break;
+        let canon = canonicalize_for_redaction(path);
+        let (prefix, body) = split_device_prefix(&canon);
+        let mut segs: Vec<String> = body.split('\\').filter(|s| !s.is_empty()).map(|s| s.to_owned()).collect();
+        if segs.is_empty() {
+            return prefix.trim_end_matches('\\').to_owned();
+        }
+
+        // Pass 1: which indices are markers (never names, never catalog-replaced).
+        let is_marker: Vec<bool> = segs.iter().map(|s| is_profile_marker(s)).collect();
+        let mut redact = vec![false; segs.len()];
+
+        // Pass 2: single classification — generic marker-run rule ∪ catalog.
+        let mut i = 0;
+        while i < segs.len() {
+            if !is_marker[i] {
+                i += 1;
+                continue;
+            }
+            let mut j = i + 1;
+            while j < segs.len() && is_marker[j] {
+                j += 1;
+            }
+            if j < segs.len() && !is_marker[j] && is_redactable_profile_segment(&segs[j]) {
+                redact[j] = true;
+            }
+            i = j.max(i + 1);
+        }
+        for k in 0..segs.len() {
+            if is_marker[k] || !is_redactable_profile_segment(&segs[k]) {
+                continue;
+            }
+            let parent = if k == 0 { prefix.trim_end_matches('\\').to_owned() } else { join_device_prefix(prefix, &segs[..k]) };
+            let parent_l = parent.to_ascii_lowercase();
+            let full_l = join_device_prefix(prefix, &segs[..=k]).to_ascii_lowercase();
+            let under_root = self.roots.contains(&parent_l) || is_users_root(&parent_l);
+            let known_path = self.by_path.iter().any(|(p, _)| p == &full_l);
+            if under_root || known_path {
+                redact[k] = true;
             }
         }
-        let roots: Vec<String> = self.roots.iter().cloned().collect();
-        let by_name = &self.by_name;
-        out = redact_roots_in_path(&out, &roots, |name| {
-            by_name.get(&name.to_ascii_lowercase()).cloned().unwrap_or_else(|| "<profile>".to_owned())
-        });
-        redact_generic_users_segments(&out, |name| {
-            by_name.get(&name.to_ascii_lowercase()).cloned().unwrap_or_else(|| "<profile>".to_owned())
-        })
+
+        for k in 0..segs.len() {
+            if redact[k] {
+                let name = segs[k].clone();
+                segs[k] = self.by_name.get(&name.to_ascii_lowercase()).cloned().unwrap_or_else(|| "<profile>".to_owned());
+            }
+        }
+        join_device_prefix(prefix, &segs)
     }
+}
+
+/// Personal profile folder name: not empty, not a well-known shared folder, not a marker segment.
+fn is_personal_profile_name(name: &str) -> bool {
+    !name.is_empty() && !well_known_profile_folder(name) && !is_profile_marker(name)
+}
+
+fn is_redactable_profile_segment(name: &str) -> bool {
+    is_personal_profile_name(name) && !keep_export_placeholder(name)
 }
 
 fn keep_export_placeholder(name: &str) -> bool {
@@ -276,7 +316,7 @@ fn assert_names_match_redacted_paths(node: &Node) {
 fn collect_profile_names(node: &Node, roots: &BTreeSet<String>, names: &mut BTreeSet<String>) {
     if let Some(parent) = parent_path(&node.path) {
         let parent_l = parent.to_ascii_lowercase();
-        if (roots.contains(&parent_l) || is_users_root(&parent_l)) && !well_known_profile_folder(&node.name) && !node.name.is_empty() {
+        if (roots.contains(&parent_l) || is_users_root(&parent_l)) && is_personal_profile_name(&node.name) {
             names.insert(node.name.clone());
         }
     }
@@ -288,7 +328,7 @@ fn collect_profile_names(node: &Node, roots: &BTreeSet<String>, names: &mut BTre
 fn collect_profile_paths(node: &Node, roots: &BTreeSet<String>, paths: &mut Vec<String>) {
     if let Some(parent) = parent_path(&node.path) {
         let parent_l = parent.to_ascii_lowercase();
-        if (roots.contains(&parent_l) || is_users_root(&parent_l)) && !well_known_profile_folder(&node.name) && !node.name.is_empty() {
+        if (roots.contains(&parent_l) || is_users_root(&parent_l)) && is_personal_profile_name(&node.name) {
             let p = normalize_path(&node.path);
             if p.len() >= 3 {
                 paths.push(p);
@@ -350,56 +390,6 @@ fn file_name(p: &str) -> Option<&str> {
     n.rsplit(['\\', '/']).next().filter(|s| !s.is_empty())
 }
 
-fn replace_last_segment(path: &str, placeholder: &str) -> String {
-    let trimmed_end = path.trim_end_matches(['\\', '/']);
-    match trimmed_end.rfind(['\\', '/']) {
-        Some(i) => format!("{}{}", &path[..=i], placeholder),
-        None => placeholder.to_owned(),
-    }
-}
-
-fn replace_known_prefix(path: &str, profile: &str, placeholder: &str) -> String {
-    let pn = normalize_path(path);
-    let pr = normalize_path(profile);
-    if pn.eq_ignore_ascii_case(&pr) {
-        return replace_last_segment(path, placeholder);
-    }
-    let prefix = format!("{}\\", pr.to_ascii_lowercase());
-    if !pn.to_ascii_lowercase().starts_with(&prefix) {
-        return path.to_owned();
-    }
-    // Find the original slice that corresponds to the profile prefix length.
-    let mut norm_i = 0usize;
-    let mut orig_i = 0usize;
-    for (i, c) in path.char_indices() {
-        orig_i = i + c.len_utf8();
-        norm_i += if c == '/' { 1 } else { c.len_utf8() };
-        if norm_i >= pr.len() {
-            break;
-        }
-    }
-    let rest = &path[orig_i..];
-    let head = replace_last_segment(&path[..orig_i], placeholder);
-    format!("{head}{rest}")
-}
-
-fn redact_roots_in_path(path: &str, roots: &[String], mut placeholder: impl FnMut(&str) -> String) -> String {
-    let mut roots: Vec<String> = roots.iter().map(|r| normalize_path(r)).filter(|r| r.len() >= 3).collect();
-    roots.push(normalize_path(r"C:\Users"));
-    roots.sort_by_key(|r| std::cmp::Reverse(r.len()));
-    roots.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
-    let mut out = path.to_owned();
-    for root in &roots {
-        out = redact_under_one_root(&out, root, |name| {
-            if name.is_empty() || well_known_profile_folder(name) || keep_export_placeholder(name) {
-                return None;
-            }
-            Some(placeholder(name))
-        });
-    }
-    out
-}
-
 fn is_profile_marker(seg: &str) -> bool {
     seg.eq_ignore_ascii_case("Users") || seg.eq_ignore_ascii_case("Documents and Settings")
 }
@@ -424,7 +414,7 @@ pub fn redact_generic_users_segments(path: &str, mut placeholder: impl FnMut(&st
         }
         if j < segs.len() {
             let name = segs[j].as_str();
-            if !name.is_empty() && !well_known_profile_folder(name) && !keep_export_placeholder(name) {
+            if is_redactable_profile_segment(name) {
                 segs[j] = placeholder(name);
             }
             i = j + 1;
@@ -458,42 +448,6 @@ fn join_device_prefix(prefix: &str, segs: &[String]) -> String {
         segs.join("\\")
     } else {
         format!("{prefix}{}", segs.join("\\"))
-    }
-}
-
-/// Rewrites the personal folder segment immediately under `root` wherever it appears in `path`.
-/// `placeholder` returns `None` to keep the original segment.
-fn redact_under_one_root(path: &str, root: &str, mut placeholder: impl FnMut(&str) -> Option<String>) -> String {
-    let root_n = normalize_path(root).to_ascii_lowercase();
-    if root_n.is_empty() {
-        return path.to_owned();
-    }
-    let mut out = String::with_capacity(path.len());
-    let mut rest = path;
-    loop {
-        // Search with `\` folded; also accept `/` in the original.
-        let rest_lower_slash = rest.to_ascii_lowercase();
-        let rest_lower_bs = rest_lower_slash.replace('/', "\\");
-        let needle_bs = format!("{root_n}\\");
-        let needle_slash = format!("{}/", root_n.replace('\\', "/"));
-        let hit = rest_lower_bs
-            .find(&needle_bs)
-            .map(|i| (i, root_n.len() + 1))
-            .or_else(|| rest_lower_slash.find(&needle_slash).map(|i| (i, needle_slash.len())));
-        let Some((i, plen)) = hit else {
-            out.push_str(rest);
-            return out;
-        };
-        let after = (i + plen).min(rest.len());
-        out.push_str(&rest[..after]);
-        let tail = &rest[after..];
-        let end = tail.char_indices().find(|(_, c)| matches!(c, '\\' | '/')).map(|(i, _)| i).unwrap_or(tail.len());
-        let name = &tail[..end];
-        match placeholder(name) {
-            Some(ph) => out.push_str(&ph),
-            None => out.push_str(name),
-        }
-        rest = &tail[end..];
     }
 }
 
@@ -661,6 +615,21 @@ mod tests {
         for (input, want) in cases {
             assert_eq!(map.redact_path(input), want, "input={input}");
         }
+        // Catalog that names the marker must not replace it before classification.
+        let tree = dir(
+            "Users",
+            r"D:\Backup\Users",
+            vec![dir(
+                "Documents and Settings",
+                r"D:\Backup\Users\Documents and Settings",
+                vec![dir("Alex Morgan", r"D:\Backup\Users\Documents and Settings\Alex Morgan", vec![])],
+            )],
+        );
+        let catalogued = ExportMap::build(&[r"D:\Backup\Users\Documents and Settings".into()], None, &tree);
+        assert_eq!(
+            catalogued.redact_path(r"D:\Backup\Users\Documents and Settings\Alex Morgan"),
+            r"D:\Backup\Users\Documents and Settings\<profile>"
+        );
     }
 
     #[test]

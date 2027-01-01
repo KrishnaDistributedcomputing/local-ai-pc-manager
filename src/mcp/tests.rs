@@ -153,6 +153,16 @@ impl Host for Fake {
     fn creation_time(&self, pid: u32) -> Option<u64> {
         Some(u64::from(pid) * 10)
     }
+    fn process_tree_entries(&self) -> Vec<crate::procs::TreeSnapEntry> {
+        // Coherent fake enumeration: image from the process list, parent from meta.
+        self.rows
+            .iter()
+            .map(|r| {
+                let ppid = self.meta.iter().find(|m| m.pid == r.pid).and_then(|m| m.parent).unwrap_or(0);
+                crate::procs::TreeSnapEntry { pid: r.pid, ppid, image: r.name.clone() }
+            })
+            .collect()
+    }
     fn terminate(&self, pid: u32, name: &str, created: Option<u64>) -> Result<(), String> {
         self.calls.borrow_mut().terminated.push((pid, name.to_owned(), created));
         Ok(())
@@ -469,6 +479,7 @@ fn watched(allow: bool) -> (Server, std::rc::Rc<RefCell<Calls>>) {
             battery() -> (Option<Reading>, Option<String>); history(n: i64) -> History; heal_events(m: usize) -> Vec<heal::Event>;
             services() -> Result<Vec<Service>, String>; software() -> Result<Vec<Program>, String>;
             security() -> (Vec<Check>, bool, Option<u32>); startup_items() -> Vec<StartupItem>; creation_time(p: u32) -> Option<u64>;
+            process_tree_entries() -> Vec<crate::procs::TreeSnapEntry>;
             now() -> i64; windows_dir() -> Option<String>; os_name() -> String;
         }
         fn terminate(&self, pid: u32, name: &str, created: Option<u64>) -> Result<(), String> {
@@ -1004,6 +1015,33 @@ fn mcp_disk_usage_redacts_nested_profile_paths() {
     assert!(!text.contains("Alex") && !text.contains("Connor"), "{text}");
     assert!(text.contains(r"C:\\Users\\<current profile>\\Documents"), "{text}");
     assert!(text.contains("Projects"), "{text}");
+}
+
+#[test]
+fn mcp_disk_usage_nested_markers_survive_catalog_named_documents_and_settings() {
+    // Real export path: catalog includes "Documents and Settings" as a profile name (as when a
+    // tree under Users lists that folder). Markers stay; Alex Morgan is redacted.
+    let tree = disk_dir(
+        "Backup",
+        r"D:\Backup",
+        vec![disk_dir(
+            "Users",
+            r"D:\Backup\Users",
+            vec![disk_dir(
+                "Documents and Settings",
+                r"D:\Backup\Users\Documents and Settings",
+                vec![disk_dir("Alex Morgan", r"D:\Backup\Users\Documents and Settings\Alex Morgan", vec![])],
+            )],
+        )],
+    );
+    let v = super::sysx_tools::export_disk_usage_for_test(&tree, 4, 20, &[r"D:\Backup\Users\Documents and Settings"], None);
+    let text = exported_text(&v);
+    assert!(text.contains("Documents and Settings"), "marker must stay: {text}");
+    assert!(!text.contains("Alex") && !text.contains("Morgan"), "name must redact: {text}");
+    assert!(
+        text.contains(r"D:\\Backup\\Users\\Documents and Settings\\<profile") || text.contains(r"Documents and Settings\\<profile"),
+        "{text}"
+    );
 }
 
 #[test]

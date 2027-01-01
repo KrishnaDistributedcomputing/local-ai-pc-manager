@@ -212,6 +212,7 @@ pub fn build_tree(pids: &[u32], parents: &HashMap<u32, u32>, started: &HashMap<u
 }
 
 /// All descendants of `root` (not the root itself), children before their own children.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn descendants(root: u32, pids: &[u32], parents: &HashMap<u32, u32>, started: &HashMap<u32, u64>) -> Vec<u32> {
     let lines = build_tree(pids, parents, started, None);
     let mut out = Vec::new();
