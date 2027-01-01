@@ -88,7 +88,7 @@ impl App {
                 ui.vertical(|ui| {
                     let mut on = crate::disk_actions::recycle_preview_enabled();
                     if ui
-                        .checkbox(&mut on, "Move to Recycle Bin (Preview)")
+                        .checkbox(&mut on, crate::disk_actions::RECYCLE_PREVIEW_LABEL)
                         .on_hover_text(
                             "Off by default. When on, a modal asks before each move and Windows must confirm Recycle Bin placement.",
                         )

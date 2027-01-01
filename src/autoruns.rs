@@ -54,22 +54,26 @@ pub struct Entry {
 /// environment variables are left as written except the common %windir%/%SystemRoot%.
 ///
 /// Whitelist: emit only the resolved program path, never any remainder.
-/// - Quoted: the quoted segment only.
+/// - Quoted: the quoted segment only (unmatched quotes → empty).
 /// - Non-path launcher (`cmd /c …`): the first whitespace token only.
-/// - Path-prefixed (`C:\…` or `\…`): the leftmost known extension ending at whitespace/EOS, and
-///   only when no earlier whitespace token begins with `-` or `/`. Ambiguous forms (for example
-///   `C:\Tools\runner --label X C:\Temp\helper.exe`) return empty so callers omit them.
+/// - Path-prefixed (`C:\…` or `\…`): stop at the first executable token (known extension at a
+///   token boundary). Nothing after that token is kept, including path-shaped arguments.
+///   Ambiguous forms (flag, bare word, or a second absolute path before an extension is found)
+///   return empty so callers omit them.
 pub fn program_from_command(cmd: &str) -> String {
     let cmd = cmd.trim();
     let exe = if let Some(rest) = cmd.strip_prefix('"') {
-        rest.split('"').next().unwrap_or("").to_owned()
+        match rest.split_once('"') {
+            Some((path, _)) => path.to_owned(),
+            None => String::new(), // unmatched opening quote
+        }
     } else {
         let looks_like_path = cmd.starts_with('\\') || (cmd.len() >= 2 && cmd.as_bytes()[1] == b':');
         if !looks_like_path {
             // Launcher or bare name: never scan later arguments for another .exe.
             cmd.split_whitespace().next().unwrap_or("").to_owned()
         } else {
-            match end_of_whitelisted_program_path(cmd) {
+            match end_of_first_executable_path(cmd) {
                 Some(e) => cmd[..e].to_owned(),
                 None => String::new(),
             }
@@ -78,47 +82,55 @@ pub fn program_from_command(cmd: &str) -> String {
     expand_windows_vars(exe.trim())
 }
 
-/// Leftmost known program extension at a token boundary, with no ambiguous token before it.
-fn end_of_whitelisted_program_path(cmd: &str) -> Option<usize> {
-    let lower = cmd.to_ascii_lowercase();
-    let mut best: Option<(usize, usize)> = None; // (ext_start, end)
-    for ext in [".exe", ".com", ".bat", ".cmd", ".lnk", ".sys"] {
-        let mut from = 0;
-        while let Some(i) = lower[from..].find(ext) {
-            let start = from + i;
-            let at = start + ext.len();
-            if at == lower.len() || lower.as_bytes().get(at).is_some_and(|b| b.is_ascii_whitespace()) {
-                best = Some(match best {
-                    Some((bs, be)) if start < bs || (start == bs && at < be) => (start, at),
-                    Some(prev) => prev,
-                    None => (start, at),
-                });
-                break;
-            }
-            from = start + 1;
-        }
-    }
-    let (ext_start, end) = best?;
-    if has_ambiguous_token_before(cmd, ext_start) {
-        return None;
-    }
-    Some(end)
+const PROGRAM_EXTS: &[&str] = &[".exe", ".com", ".bat", ".cmd", ".lnk", ".sys"];
+
+fn token_ends_with_program_ext(tok: &str) -> bool {
+    let lower = tok.to_ascii_lowercase();
+    PROGRAM_EXTS.iter().any(|ext| lower.ends_with(ext))
 }
 
-/// Flag switches (`-x`, `/x`) or bare positional words (no `\`) before the program extension
-/// make the command ambiguous — omit rather than guess.
-fn has_ambiguous_token_before(cmd: &str, before: usize) -> bool {
-    for tok in cmd[..before].split_whitespace() {
-        let t = tok.as_bytes();
-        if t.first().is_some_and(|b| *b == b'-' || *b == b'/') {
-            return true;
-        }
-        // Positional argument such as CASE42 — not a path segment.
-        if !tok.contains('\\') {
-            return true;
-        }
+/// End index (exclusive) of the first absolute path that ends with a known program extension.
+/// Stops at that token — path-shaped arguments after it are never included.
+fn end_of_first_executable_path(cmd: &str) -> Option<usize> {
+    let bytes = cmd.as_bytes();
+    if !(cmd.starts_with('\\') || (cmd.len() >= 2 && bytes[1] == b':')) {
+        return None;
     }
-    false
+    let mut pos = 0usize;
+    let mut tok_index = 0usize;
+    while pos < cmd.len() {
+        while pos < cmd.len() && bytes[pos].is_ascii_whitespace() {
+            pos += 1;
+        }
+        if pos >= cmd.len() {
+            break;
+        }
+        let start = pos;
+        while pos < cmd.len() && !bytes[pos].is_ascii_whitespace() {
+            pos += 1;
+        }
+        let tok = &cmd[start..pos];
+        if tok_index > 0 {
+            let t = tok.as_bytes();
+            if t.first().is_some_and(|b| *b == b'-' || *b == b'/') {
+                // Flag before the executable was identified.
+                return None;
+            }
+            // A second absolute path means the first token was not a complete program.
+            if tok.starts_with('\\') || (tok.len() >= 2 && t[1] == b':') {
+                return None;
+            }
+            // Bare positional (no `\`) before an extension — ambiguous.
+            if !tok.contains('\\') {
+                return None;
+            }
+        }
+        if token_ends_with_program_ext(tok) {
+            return Some(pos);
+        }
+        tok_index += 1;
+    }
+    None
 }
 
 fn expand_windows_vars(p: &str) -> String {
@@ -243,12 +255,44 @@ mod tests {
     }
 
     #[test]
+    fn path_shaped_arguments_after_exe_are_stripped() {
+        assert_eq!(program_from_command(r"C:\Tools\prog.exe C:\some\file.txt"), r"C:\Tools\prog.exe");
+        assert_eq!(program_from_command(r"C:\Tools\prog.exe /config:C:\x\y.json"), r"C:\Tools\prog.exe");
+        assert_eq!(
+            program_from_command(r#"C:\Windows\System32\rundll32.exe C:\Temp\MARKER_DLL\foo.dll,Entry"#),
+            r"C:\Windows\System32\rundll32.exe"
+        );
+        let program = program_from_command(r"C:\Tools\runner.exe C:\Temp\CASE42.cmd");
+        assert_eq!(program, r"C:\Tools\runner.exe");
+        assert!(!program.contains("CASE42"));
+    }
+
+    #[test]
+    fn path_shaped_argument_before_identified_exe_is_omitted() {
+        // No extension on the first token; second token is a path-shaped argument.
+        let cmd = r"C:\Tools\runner C:\Temp\CASE42.cmd";
+        let program = program_from_command(cmd);
+        assert!(program.is_empty(), "must omit, got {program:?}");
+        assert!(!program.contains("CASE42"));
+
+        let cmd = r"C:\Tools\runner DOMAIN\CASE42 C:\Temp\helper.exe";
+        let program = program_from_command(cmd);
+        assert!(program.is_empty(), "must omit, got {program:?}");
+        assert!(!program.contains("CASE42"));
+    }
+
+    #[test]
     fn shortcut_command_with_arguments_keeps_only_lnk_path() {
         let cmd = r#""C:\Users\demo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Helper.lnk" /arg:LNK_ARG_MARKER"#;
         let program = program_from_command(cmd);
         assert!(program.to_ascii_lowercase().ends_with("helper.lnk"), "{program}");
         assert!(!program.contains("LNK_ARG_MARKER"));
         assert!(!program.contains("/arg"));
+    }
+
+    #[test]
+    fn unmatched_quote_is_omitted() {
+        assert_eq!(program_from_command(r#""C:\Tools\app.exe --secret=X"#), "");
     }
 
     /// Property-style: every export/AI builder that touches startup or task commands must run the
@@ -262,6 +306,13 @@ mod tests {
             format!(r#""C:\Startup\app.lnk" /arg:{MARKER}"#),
             format!(r#"cmd /c echo {MARKER}"#),
             format!(r#""C:\Program Files\Vendor\app.exe" /silent {MARKER}"#),
+            // Path-shaped / backslash-containing arguments.
+            format!(r#"C:\Tools\prog.exe C:\some\{MARKER}.txt"#),
+            format!(r#"C:\Tools\prog.exe /config:C:\x\{MARKER}.json"#),
+            format!(r#"C:\Tools\runner C:\Temp\{MARKER}.cmd"#),
+            format!(r#"C:\Tools\runner DOMAIN\{MARKER} C:\Temp\helper.exe"#),
+            format!(r#"C:\Windows\System32\rundll32.exe C:\Temp\{MARKER}\foo.dll,Entry"#),
+            format!(r#"powershell.exe -File C:\Temp\{MARKER}.ps1"#),
         ];
         for cmd in &dirty {
             let program = program_from_command(cmd);
@@ -282,13 +333,13 @@ mod tests {
         // Scheduled-task CSV parser must store only the sanitized program path.
         let csv = format!(
             "\"HostName\",\"TaskName\",\"Next Run Time\",\"Status\",\"Logon Mode\",\"Last Run Time\",\"Last Result\",\"Author\",\"Task To Run\",\"Start In\",\"Comment\",\"Scheduled Task State\",\"Idle Time\",\"Power Management\",\"Run As User\"\n\
-\"PC\",\"\\Test\\Marker\",\"N/A\",\"Ready\",\"Interactive only\",\"N/A\",\"0\",\"Demo\",\"C:\\Tools\\app.exe --secret={MARKER}\",\"N/A\",\"N/A\",\"Enabled\",\"\",\"\",\"SYSTEM\"\n"
+\"PC\",\"\\Test\\Marker\",\"N/A\",\"Ready\",\"Interactive only\",\"N/A\",\"0\",\"Demo\",\"C:\\Tools\\app.exe C:\\Temp\\{MARKER}.txt\",\"N/A\",\"N/A\",\"Enabled\",\"\",\"\",\"SYSTEM\"\n"
         );
         let tasks = crate::manage::parse_schtasks_csv(&csv);
         assert!(!tasks.is_empty(), "expected a parsed task");
         for t in &tasks {
             assert!(!t.action.contains(MARKER), "Task.action still holds raw args: {}", t.action);
-            assert!(!t.action.contains("--secret"));
+            assert!(!t.action.contains(r"C:\Temp"), "path-shaped arg leaked: {}", t.action);
         }
     }
 

@@ -40,14 +40,34 @@ pub fn has_flag(args: &[String], flag: &str) -> bool {
 }
 
 /// `--smoke-cmdline <pid>` for local Windows smoke only. Not an MCP tool.
-fn smoke_cmdline_pid(args: &[String]) -> Option<u32> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum SmokeCmdline {
+    Pid(u32),
+    /// Flag present but PID missing or not a number.
+    BadUsage,
+}
+
+fn smoke_cmdline_request(args: &[String]) -> Option<SmokeCmdline> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if a == "--smoke-cmdline" {
-            return it.next().and_then(|p| p.parse().ok());
+            return match it.next() {
+                Some(p) => match p.parse::<u32>() {
+                    Ok(pid) => Some(SmokeCmdline::Pid(pid)),
+                    Err(_) => Some(SmokeCmdline::BadUsage),
+                },
+                None => Some(SmokeCmdline::BadUsage),
+            };
         }
         if let Some(rest) = a.strip_prefix("--smoke-cmdline=") {
-            return rest.parse().ok();
+            return if rest.is_empty() {
+                Some(SmokeCmdline::BadUsage)
+            } else {
+                match rest.parse::<u32>() {
+                    Ok(pid) => Some(SmokeCmdline::Pid(pid)),
+                    Err(_) => Some(SmokeCmdline::BadUsage),
+                }
+            };
         }
     }
     None
@@ -294,12 +314,19 @@ pub fn run() -> Result<(), eframe::Error> {
     }
     // Local-only smoke helper: print one process command line to stdout and exit.
     // Never registered as an MCP tool; for owner Windows smoke only.
-    if let Some(pid) = smoke_cmdline_pid(&args) {
-        // Same identity rule as Reveal: creation time must match on the opened handle.
-        let created = crate::procs::creation_time(pid);
-        let line = crate::cmdline::read(pid, "smoke", created);
-        println!("{}", line.label());
-        std::process::exit(0);
+    match smoke_cmdline_request(&args) {
+        Some(SmokeCmdline::Pid(pid)) => {
+            // Same identity rule as Reveal: creation time must match on the opened handle.
+            let created = crate::procs::creation_time(pid);
+            let line = crate::cmdline::read(pid, "smoke", created);
+            println!("{}", line.label());
+            std::process::exit(0);
+        }
+        Some(SmokeCmdline::BadUsage) => {
+            eprintln!("usage: procwell --smoke-cmdline <pid>");
+            std::process::exit(2);
+        }
+        None => {}
     }
     if has_flag(&args, "--diag") {
         start_diag();
@@ -438,9 +465,12 @@ mod tests {
         assert_eq!(renderer_from_args(&args("app")), None);
         assert_eq!(glow_relaunch_args(&args("app --diag --renderer=wgpu")), vec!["--diag".to_owned(), "--renderer=glow".to_owned()]);
         assert_eq!(glow_relaunch_args(&args("app --renderer glow --diag")), vec!["--diag".to_owned(), "--renderer=glow".to_owned()]);
-        assert_eq!(smoke_cmdline_pid(&args("app --smoke-cmdline 4242")), Some(4242));
-        assert_eq!(smoke_cmdline_pid(&args("app --smoke-cmdline=99")), Some(99));
-        assert_eq!(smoke_cmdline_pid(&args("app --diag")), None);
+        assert_eq!(smoke_cmdline_request(&args("app --smoke-cmdline 4242")), Some(SmokeCmdline::Pid(4242)));
+        assert_eq!(smoke_cmdline_request(&args("app --smoke-cmdline=99")), Some(SmokeCmdline::Pid(99)));
+        assert_eq!(smoke_cmdline_request(&args("app --diag")), None);
+        assert_eq!(smoke_cmdline_request(&args("app --smoke-cmdline")), Some(SmokeCmdline::BadUsage));
+        assert_eq!(smoke_cmdline_request(&args("app --smoke-cmdline=")), Some(SmokeCmdline::BadUsage));
+        assert_eq!(smoke_cmdline_request(&args("app --smoke-cmdline nope")), Some(SmokeCmdline::BadUsage));
     }
 
     #[test]

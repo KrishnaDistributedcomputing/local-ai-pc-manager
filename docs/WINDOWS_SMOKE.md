@@ -61,7 +61,17 @@ Recycle is **off by default**. Enable **Settings → Disk actions → Move to Re
 
 ## Owner smoke log (fold into PR notes)
 
-Recorded on Windows 11 Enterprise build 26300 (standard user, self-signed build of `4ce9fe9`): backend harness passed command-line isolation (including protected processes), snapshot/MCP absence of 262 real command lines, recycle of a dummy folder into Recycle Bin namespace, junction/UNC/missing/summary refusals, confirmation path, and basic perf. Failures from that run (stale disk index selection, explorer.exe under System32, MCP path truncate at 64, terminating-process status text) are fixed in a later head — re-run GUI steps B4/B5 and A6 on the new SHA.
+### `2f0f25e` — automated checks passed (owner PC)
+
+Real-Windows smoke on head `2f0f25e70b716f8073a86dae86a17b1f8f68e2c6` passed its automated checks: recycle off by default; recycle confirmed by Windows; TOCTOU swap and junction refusals; snapshot and MCP privacy; startup and task argument scans; Explorer for files; MCP long paths; scan-generation selection and outer rings.
+
+Notes from that run (fixed after `2f0f25e`): refusal text said "Disk actions preview" while Settings uses "Move to Recycle Bin (Preview)"; `--smoke-cmdline` without a PID opened the GUI.
+
+### Earlier
+
+Recorded on Windows 11 Enterprise build 26300 (standard user, self-signed build of `4ce9fe9`): backend harness passed command-line isolation (including protected processes), snapshot/MCP absence of 262 real command lines, recycle of a dummy folder into Recycle Bin namespace, junction/UNC/missing/summary refusals, confirmation path, and basic perf. Failures from that run (stale disk index selection, explorer.exe under System32, MCP path truncate at 64, terminating-process status text) were fixed in later heads.
+
+**Heads after `2f0f25e` still need a re-smoke** on the exact SHA before preview approval.
 
 ## Sign-off
 

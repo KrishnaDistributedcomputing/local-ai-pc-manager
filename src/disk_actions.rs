@@ -3,14 +3,16 @@
 //! Destructive work is refuse-first: aggregates, empty paths, junctions, network/removable
 //! drives and anything that cannot be recycled must not fall back to a permanent delete.
 //! Selection is path-bound: a child index must never be reused after navigation.
-//! Move to Recycle Bin is off by default (Settings → Disk actions preview).
+//! Move to Recycle Bin is off by default (Settings → Move to Recycle Bin (Preview)).
 
 #![forbid(unsafe_code)]
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::diskuse::Node;
+use crate::diskuse::{self, Node};
+
+pub use crate::diskuse::PathIdentity;
 
 #[cfg(not(windows))]
 use crate::disk_actions_demo as imp;
@@ -87,18 +89,11 @@ impl Refuse {
             Self::IdentityUnavailable => {
                 "Could not verify the file identity on disk, so recycling is refused. Scan again or open the folder in Explorer.".into()
             }
-            Self::RecycleDisabled => "Move to Recycle Bin is off. Turn on Disk actions preview in Settings if you want to try it.".into(),
+            Self::RecycleDisabled => {
+                "Move to Recycle Bin is off. Turn on Move to Recycle Bin (Preview) in Settings if you want to try it.".into()
+            }
         }
     }
-}
-
-/// Volume serial + file index captured at selection and checked again at execute time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PathIdentity {
-    pub volume_serial: u32,
-    pub file_index_high: u32,
-    pub file_index_low: u32,
-    pub is_dir: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,7 +103,7 @@ pub struct ActionTarget {
     pub display_name: String,
     /// Disk scan generation when this target was chosen; stale after a new scan result.
     pub scan_gen: u64,
-    /// Filesystem identity at selection time (volume serial + file index).
+    /// Filesystem identity from the scan that produced this node (volume serial + file index).
     pub identity: Option<PathIdentity>,
 }
 
@@ -209,8 +204,8 @@ pub fn target_for_gen(node: &Node, scan_gen: u64) -> Result<ActionTarget, Refuse
     if crate::know_ingest::is_link_path(&path) {
         return Err(Refuse::ReparsePoint);
     }
-    let identity = imp::capture_identity(&path).ok();
-    Ok(ActionTarget { path, kind, display_name: node.name.clone(), scan_gen, identity })
+    // Bind to scan-time identity only — never re-capture here (a replaced folder would look fresh).
+    Ok(ActionTarget { path, kind, display_name: node.name.clone(), scan_gen, identity: node.identity })
 }
 
 /// Resolve a child by index into a path-bound target. Aggregates and empty paths refuse.
@@ -238,10 +233,8 @@ pub fn revalidate(target: &ActionTarget) -> Result<(), Refuse> {
     }
     imp::refuse_if_ancestor_reparse(&target.path)?;
     if let Some(want) = target.identity {
-        let got = match imp::capture_identity(&target.path) {
-            Ok(g) => g,
-            Err(Refuse::ReparsePoint) => return Err(Refuse::ReparsePoint),
-            Err(_) => return Err(Refuse::IdentityUnavailable),
+        let Some(got) = diskuse::capture_identity(&target.path) else {
+            return Err(Refuse::IdentityUnavailable);
         };
         if got != want {
             return Err(Refuse::IdentityChanged);
@@ -261,7 +254,7 @@ pub fn confirmation_lines(target: &ActionTarget, action: &str) -> Vec<String> {
 
 /// Volume / attribute checks that decide whether recycling is allowed. Permanent delete is never
 /// a fallback: if recycling is not possible, the plan fails. Requires Preview enabled in Settings.
-/// File identity must have been captured at selection; missing identity fails closed.
+/// File identity must have been captured at scan time; missing or mismatched identity fails closed.
 pub fn recycle_plan(target: &ActionTarget) -> Result<(), Refuse> {
     if !recycle_preview_enabled() {
         return Err(Refuse::RecycleDisabled);
@@ -272,6 +265,9 @@ pub fn recycle_plan(target: &ActionTarget) -> Result<(), Refuse> {
     revalidate(target)?;
     imp::volume_allows_recycle(&target.path)
 }
+
+/// Settings checkbox label — keep refusal text and UI in sync.
+pub const RECYCLE_PREVIEW_LABEL: &str = "Move to Recycle Bin (Preview)";
 
 /// Open the target in File Explorer (folder opens; files select in their parent).
 pub fn open_in_explorer(target: &ActionTarget) -> Result<String, String> {
@@ -401,6 +397,46 @@ mod tests {
         let msg = Refuse::IdentityUnavailable.message();
         assert!(msg.to_ascii_lowercase().contains("identity"), "{msg}");
         set_recycle_preview_enabled(false);
+    }
+
+    #[test]
+    fn target_keeps_scan_time_identity_not_a_fresh_capture() {
+        let scan_id = PathIdentity { volume_serial: 9, file_index_high: 8, file_index_low: 7, is_dir: true };
+        let mut node = folder("Build", r"C:\Users\demo\Build", 1);
+        node.identity = Some(scan_id);
+        let t = target_for_gen(&node, 3).unwrap();
+        assert_eq!(t.identity, Some(scan_id), "selection must reuse scan-time identity");
+        assert_eq!(t.scan_gen, 3);
+    }
+
+    #[test]
+    fn scan_time_identity_mismatch_refuses_recycle() {
+        let base = std::env::temp_dir().join(format!("procwell-scan-id-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let live = diskuse::capture_identity(&base).expect("live identity");
+        let stale = PathIdentity {
+            volume_serial: live.volume_serial ^ 0xffff,
+            file_index_high: live.file_index_high,
+            file_index_low: live.file_index_low ^ 1,
+            is_dir: live.is_dir,
+        };
+        assert_ne!(live, stale);
+        let mut node = folder("Build", &base.to_string_lossy(), 1);
+        node.identity = Some(stale);
+        let t = target_for_gen(&node, 0).unwrap();
+        assert_eq!(t.identity, Some(stale));
+        set_recycle_preview_enabled(true);
+        assert_eq!(recycle_plan(&t), Err(Refuse::IdentityChanged));
+        set_recycle_preview_enabled(false);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn recycle_disabled_message_names_settings_checkbox() {
+        let msg = Refuse::RecycleDisabled.message();
+        assert!(msg.contains(RECYCLE_PREVIEW_LABEL), "refusal must name the Settings checkbox: {msg}");
+        assert!(!msg.contains("Disk actions preview"), "old label must not appear: {msg}");
     }
 
     #[test]

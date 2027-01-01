@@ -20,6 +20,16 @@ pub const MAX_DEPTH: usize = 6;
 /// Children kept per folder (the rest are summed up as "Other").
 pub const MAX_CHILDREN: usize = 30;
 
+/// Volume serial + file index captured while walking the tree (scan time).
+/// Recycle compares this to a fresh capture at execute time so a replaced folder is refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct PathIdentity {
+    pub volume_serial: u32,
+    pub file_index_high: u32,
+    pub file_index_low: u32,
+    pub is_dir: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Node {
     pub name: String,
@@ -28,7 +38,81 @@ pub struct Node {
     pub files: u64,
     pub folders: u64,
     pub is_dir: bool,
+    /// Filesystem identity at scan time. Aggregates leave this empty.
+    pub identity: Option<PathIdentity>,
     pub children: Vec<Node>,
+}
+
+/// Capture volume serial + file index for a path. Used during scan and again at execute.
+pub fn capture_identity(path: &Path) -> Option<PathIdentity> {
+    #[cfg(windows)]
+    {
+        capture_identity_win(path)
+    }
+    #[cfg(not(windows))]
+    {
+        capture_identity_demo(path)
+    }
+}
+
+#[cfg(not(windows))]
+fn capture_identity_demo(path: &Path) -> Option<PathIdentity> {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    if !path.exists() {
+        return None;
+    }
+    let mut h = DefaultHasher::new();
+    path.to_string_lossy().hash(&mut h);
+    let v = h.finish();
+    Some(PathIdentity {
+        volume_serial: (v >> 32) as u32,
+        file_index_high: (v >> 16) as u32,
+        file_index_low: v as u32,
+        is_dir: path.is_dir() || path.to_string_lossy().ends_with('/') || path.to_string_lossy().ends_with('\\'),
+    })
+}
+
+#[cfg(windows)]
+fn capture_identity_win(path: &Path) -> Option<PathIdentity> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, HANDLE};
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+    let w: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: open for metadata only; share read/write/delete so we do not block the owner.
+    let handle = unsafe {
+        CreateFileW(
+            PCWSTR(w.as_ptr()),
+            GENERIC_READ.0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            None,
+        )
+    }
+    .ok()?;
+    struct HandleGuard(HANDLE);
+    impl Drop for HandleGuard {
+        fn drop(&mut self) {
+            // SAFETY: handle from CreateFileW above.
+            let _ = unsafe { CloseHandle(self.0) };
+        }
+    }
+    let guard = HandleGuard(handle);
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: valid open handle; info is a real out-parameter.
+    unsafe { GetFileInformationByHandle(guard.0, &mut info) }.ok()?;
+    Some(PathIdentity {
+        volume_serial: info.dwVolumeSerialNumber,
+        file_index_high: info.nFileIndexHigh,
+        file_index_low: info.nFileIndexLow,
+        is_dir: info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0,
+    })
 }
 
 #[derive(Clone, Debug, Default)]
@@ -74,7 +158,13 @@ fn name_of(p: &Path) -> String {
 
 impl Walker<'_> {
     fn walk(&mut self, dir: &Path, depth: usize) -> Node {
-        let mut node = Node { name: name_of(dir), path: dir.display().to_string(), is_dir: true, ..Default::default() };
+        let mut node = Node {
+            name: name_of(dir),
+            path: dir.display().to_string(),
+            is_dir: true,
+            identity: capture_identity(dir),
+            ..Default::default()
+        };
         let entries = match std::fs::read_dir(dir) {
             Ok(e) => e,
             Err(_) => {
@@ -306,6 +396,7 @@ pub fn demo(root: &str) -> ScanResult {
             files,
             folders: kids.iter().filter(|k| k.is_dir).count() as u64,
             is_dir: true,
+            identity: None,
             children: kids,
         }
     }
@@ -353,6 +444,9 @@ mod tests {
         assert_eq!(r.root.children[0].name, "big");
         assert_eq!(r.root.children[0].children[0].name, "1 file");
         assert_eq!(r.root.children[0].children[0].bytes, 5000);
+        assert!(r.root.identity.is_some(), "scan must capture root identity");
+        assert!(r.root.children[0].identity.is_some(), "scan must capture child folder identity");
+        assert!(r.root.children[0].children[0].identity.is_none(), "aggregate file rows have no identity");
         let _ = std::fs::remove_dir_all(&base);
     }
 

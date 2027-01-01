@@ -973,7 +973,7 @@ impl App {
                 self.sysx.disk_ops.start(ui.ctx(), move || disk_actions::open_in_explorer(&t));
             }
             if disk_actions::recycle_preview_enabled() {
-                let recycle_label = format!("{}  Move to Recycle Bin (Preview)", icon::TRASH);
+                let recycle_label = format!("{}  {}", icon::TRASH, disk_actions::RECYCLE_PREVIEW_LABEL);
                 let recycle_resp = crate::theme::danger_button(ui, !self.sysx.disk_ops.loading(), &recycle_label);
                 recycle_resp.clone().widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &recycle_label));
                 if recycle_resp.clicked() {
