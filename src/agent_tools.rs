@@ -548,7 +548,16 @@ mod tests {
         assert!(!line.to_ascii_lowercase().contains(r"c:\temp\helper.exe"), "{line}");
 
         let positional = r"C:\Tools\runner CASE42 C:\Temp\helper.exe";
-        assert!(format_flagged_task_line(r"\Test\Pos", "flag", positional, true).is_none());
+        let line = format_flagged_task_line(r"\Test\Pos", "flag", positional, true).expect("filename fallback");
+        assert!(!line.contains("CASE42"), "{line}");
+        assert!(!line.to_ascii_lowercase().contains("helper.exe"), "{line}");
+        assert!(line.contains("runner"), "{line}");
+
+        let relative = r"C:\Tools\runner DOMAIN\CASE42 scripts\helper.exe";
+        let line = format_flagged_task_line(r"\Test\Rel", "flag", relative, true).expect("filename fallback");
+        assert!(!line.contains("CASE42"), "{line}");
+        assert!(!line.contains("DOMAIN"), "{line}");
+        assert!(!line.to_ascii_lowercase().contains("helper.exe"), "{line}");
     }
 
     #[test]

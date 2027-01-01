@@ -1,9 +1,11 @@
 //! Windows implementation of Disk usage Open in Explorer and Recycle Bin moves.
 //!
-//! Recycling uses `IFileOperation` with `FOF_ALLOWUNDO` and `FOFX_RECYCLEONDELETE` so Windows
-//! refuses the operation instead of permanently deleting when a Recycle Bin is not available.
-//! A progress sink records `PostDeleteItem` so success is only claimed when Windows confirms a
-//! Recycle Bin item was created.
+//! Recycling uses `IFileOperation` with flags from [`crate::disk_actions::recycle_operation_flags`]:
+//! `FOF_ALLOWUNDO` + `FOFX_RECYCLEONDELETE` (refuse permanent delete) + `FOF_NO_CONNECTED_ELEMENTS`
+//! (do not also touch HTML companion folders). `FOF_NOCONFIRMATION` / `FOF_NO_UI` are never set.
+//! Before `PerformOperations`, the volume is checked with `GetDriveTypeW` and `SHQueryRecycleBinW`.
+//! `PreDeleteItem` aborts unless `TSF_DELETE_RECYCLE_IF_POSSIBLE` is set. Success requires
+//! `PostDeleteItem` with `COPYENGINE_S_RECYCLED` or `S_OK` plus a recycled item.
 
 // Unsafe is needed here: these Win32 / COM calls have no safe wrappers. Every block has a SAFETY comment.
 #![allow(unsafe_code)]
@@ -16,16 +18,19 @@ use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetFileAttributesW, FIL
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Shell::{
     FileOperation, IFileOperation, IFileOperationProgressSink, IFileOperationProgressSink_Impl, IShellItem, SHCreateItemFromParsingName,
-    FILEOPERATION_FLAGS, FOFX_RECYCLEONDELETE, FOF_ALLOWUNDO, FOF_NO_UI,
+    SHQueryRecycleBinW, FILEOPERATION_FLAGS, SHQUERYRBINFO,
 };
 
-use crate::disk_actions::{interpret_recycle_outcome, PostDeleteEvidence, Refuse};
+use crate::disk_actions::{interpret_recycle_outcome, recycle_operation_flags, PostDeleteEvidence, Refuse};
 
 // Win32 GetDriveTypeW return values (not always re-exported as named constants).
 const DRIVE_REMOVABLE: u32 = 2;
 const DRIVE_FIXED: u32 = 3;
 const DRIVE_REMOTE: u32 = 4;
 const DRIVE_CDROM: u32 = 5;
+
+/// `TRANSFER_SOURCE_FLAGS::TSF_DELETE_RECYCLE_IF_POSSIBLE` — recycle rather than permanent delete.
+const TSF_DELETE_RECYCLE_IF_POSSIBLE: u32 = 0x0000_1000;
 
 fn wide(path: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
@@ -73,6 +78,15 @@ pub fn volume_allows_recycle(path: &Path) -> Result<(), Refuse> {
         DRIVE_CDROM => return Err(Refuse::UnsupportedVolume("optical drives cannot use the Recycle Bin")),
         _ => return Err(Refuse::UnsupportedVolume("only fixed local drives can be recycled from here")),
     }
+
+    // Refuse before PerformOperations when this volume has no Recycle Bin.
+    let mut info = SHQUERYRBINFO { cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
+    // SAFETY: NUL-terminated root; info.cbSize is set; SHQueryRecycleBinW fills i64 fields.
+    let hr = unsafe { SHQueryRecycleBinW(PCWSTR(w.as_ptr()), &mut info as *mut _) };
+    if hr.is_err() {
+        return Err(Refuse::UnsupportedVolume("the Recycle Bin is not available on this drive"));
+    }
+
     let item = wide(path);
     // SAFETY: attributes of an existing path; INVALID returns u32::MAX.
     let attrs = unsafe { GetFileAttributesW(PCWSTR(item.as_ptr())) };
@@ -147,7 +161,11 @@ impl IFileOperationProgressSink_Impl for RecycleSink_Impl {
     ) -> windows::core::Result<()> {
         Ok(())
     }
-    fn PreDeleteItem(&self, _: u32, _: Ref<IShellItem>) -> windows::core::Result<()> {
+    fn PreDeleteItem(&self, dwflags: u32, _: Ref<IShellItem>) -> windows::core::Result<()> {
+        // Abort permanent-delete paths: only continue when Windows will try to recycle.
+        if dwflags & TSF_DELETE_RECYCLE_IF_POSSIBLE == 0 {
+            return Err(windows::core::Error::from(windows::Win32::Foundation::E_ABORT));
+        }
         Ok(())
     }
     fn PostDeleteItem(
@@ -213,18 +231,16 @@ pub fn move_to_recycle_bin(path: &Path) -> Result<String, String> {
     let sink_if: IFileOperationProgressSink = RecycleSink(SharedEvidence(Arc::clone(&evidence))).into();
 
     // SAFETY: CoCreateInstance of the shell FileOperation object; SHCreateItemFromParsingName on a
-    // NUL-terminated path; DeleteItem + FOFX_RECYCLEONDELETE refuses permanent delete when the
-    // Recycle Bin cannot take the item; Advise/PostDeleteItem records per-item evidence.
+    // NUL-terminated path; DeleteItem with recycle-only flags; Advise/PostDeleteItem records evidence.
     let (perform_err, aborted) = unsafe {
         let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
-        let flags = FILEOPERATION_FLAGS(FOF_ALLOWUNDO.0 | FOF_NO_UI.0 | FOFX_RECYCLEONDELETE.0);
+        let flags = FILEOPERATION_FLAGS(recycle_operation_flags());
         op.SetOperationFlags(flags).map_err(|e| e.to_string())?;
         // Advise once; DeleteItem's sink must be NULL when Advise is used (Microsoft docs).
         let _cookie = op.Advise(&sink_if).map_err(|e| e.to_string())?;
         let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(wide_path.as_ptr()), None).map_err(|e| e.to_string())?;
         op.DeleteItem(&item, None).map_err(|e| e.to_string())?;
         let perform_err = op.PerformOperations().err().map(|e| e.message().to_string());
-        // Query abort even when PerformOperations failed.
         let aborted = match op.GetAnyOperationsAborted() {
             Ok(b) => Some(b.as_bool()),
             Err(_) => None,
@@ -232,5 +248,6 @@ pub fn move_to_recycle_bin(path: &Path) -> Result<String, String> {
         (perform_err, aborted)
     };
     let post = evidence.lock().ok().and_then(|g| *g);
+    // Success HRESULTs: COPYENGINE_S_RECYCLED, or S_OK with a recycled item (see interpret_recycle_outcome).
     interpret_recycle_outcome(perform_err, aborted, post).into_result(path)
 }
