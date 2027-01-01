@@ -348,12 +348,14 @@ fn tasks_text() -> Result<String, String> {
     let mut t = String::new();
     let _ = writeln!(t, "{} scheduled tasks, {} flagged (run from Temp, AppData, Downloads or similar)", list.len(), flagged.len());
     for x in flagged.iter().take(20) {
+        // Program path only — never the full action string (arguments can hold secrets).
+        let program = crate::autoruns::program_from_command(&x.action);
         let _ = writeln!(
             t,
-            "  {} — {} — runs: {} — enabled: {}",
+            "  {} — {} — program: {} — enabled: {}",
             clip_text(&x.path, 120),
             x.flag.unwrap_or(""),
-            clip_text(&x.action, 200),
+            clip_text(&program, 200),
             if x.enabled { "yes" } else { "no" }
         );
     }
@@ -522,6 +524,25 @@ mod tests {
         let top = top_text(&s);
         assert!(top.contains("129 p29.exe 29.0%"), "{top}");
         assert_eq!(top.lines().count(), 23);
+    }
+
+    #[test]
+    fn flagged_task_prompt_text_strips_arguments() {
+        let action = r#""C:\Users\dana\AppData\Local\Temp\helper.exe" --secret=UNIQUE_ARG_MARKER_42"#;
+        let program = crate::autoruns::program_from_command(action);
+        assert!(program.to_ascii_lowercase().ends_with("helper.exe"), "{program}");
+        assert!(!program.contains("UNIQUE_ARG_MARKER_42"));
+        // The prompt formatter must use the program path, not the raw action.
+        let line = format!(
+            "  {} — {} — program: {} — enabled: {}",
+            clip_text(r"\Test\Helper", 120),
+            "Runs from a Temp folder",
+            clip_text(&program, 200),
+            "yes"
+        );
+        assert!(line.contains("helper.exe"));
+        assert!(!line.contains("UNIQUE_ARG_MARKER_42"));
+        assert!(!line.contains("--secret"));
     }
 
     #[test]

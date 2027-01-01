@@ -1,7 +1,32 @@
 # Procwell feature map
 
 Authoritative inventory of user-facing features (engineering rules, section 8). Update it whenever a feature is
-added, removed or materially changed. Current version: 0.15.0.
+added, removed or materially changed. Current version: 0.16.0.
+
+## Changes in 0.16.0
+
+### Local-only process command line
+- Feature name: Process command line (local only).
+- Purpose: tell identical process names apart in the Processes details panel without exporting arguments.
+- Entry point: Processes → select a process → details panel → Command line (Reveal).
+- Expected behavior: fetch on a worker thread into a `LocalCommandLine` value that is never stored on `inspect::Detail`. Access denied, gone, empty and truncated states are explicit. Default is hidden until Reveal. Never present in MCP tools, snapshots, agent/cloud prompts, reports or logs.
+- Acceptance criteria: two processes with the same image name and different harmless markers are distinguishable locally; the marker is absent from snapshot JSON/Markdown and MCP tool output; `Detail` has no command-line field.
+- Verification: unit tests in `cmdline.rs`; MCP/snapshot absence tests; Windows smoke checklist `docs/WINDOWS_SMOKE.md`.
+
+### Disk usage actions
+- Feature name: Open in Explorer; Move to Recycle Bin (Preview).
+- Purpose: act on a disk finding without leaving Procwell for the first step.
+- Entry point: Manage → Disk usage → select a concrete folder (or file node) → action buttons.
+- Expected behavior: Open in Explorer opens the folder or selects the file. Move to Recycle Bin shows the exact path, re-validates, and uses `IFileOperation` with `FOFX_RECYCLEONDELETE` so Windows refuses when recycling is impossible (no permanent-delete fallback). Summary rows ("N files", "Other"), empty paths, junctions, network and removable volumes are refused. Sunburst clicks use each child's own index (not always the first child).
+- Acceptance criteria: second sunburst segment opens the second child; aggregates cannot dispatch actions; confirmation contains the exact path.
+- Verification: `disk_actions` tests; Windows smoke checklist.
+
+### Documentation drift checks
+- Feature name: `tools/check_docs.py`.
+- Purpose: fail CI when README/HELP advertise removed features or FEATURE_MAP disk caps disagree with `diskuse.rs`.
+- Verification: `python3 tools/check_docs.py` and `python3 tools/test_check_docs.py`.
+
+Deferred in 0.16.0: per-user Startup enable/disable (separate PR); system tray; vendor-agnostic GPU; trusted code signing / winget; PDF text extraction; open-handle enumeration.
 
 ## Changes in 0.15.0
 
@@ -73,7 +98,7 @@ All new pages are read-only and work as a standard user (no admin, no driver).
 ### Disk usage
 - Entry point: Sidebar > Manage > Disk usage. Type a path, Browse, or pick a drive, then Scan.
 - Expected behavior: treemap and list of children by size; click a folder to drill in; Back/Top; progress with Stop scan.
-- Rules: only plain local folders; links and junctions are never entered; at most 3,000,000 entries; at most 60 children per folder (rest as "Other"); 12 levels kept.
+- Rules: only plain local folders; links and junctions are never entered; at most 3,000,000 entries; at most 30 children per folder (rest as "Other"); 6 levels kept.
 - Errors: missing or non-folder path, link as root.
 - Verification: diskuse.rs tests.
 
@@ -123,7 +148,7 @@ Removed:
 | Feature | Entry point | Purpose |
 | --- | --- | --- |
 | Dashboard | Sidebar > Monitor > Dashboard | Live CPU, memory, disk, network and GPU overview, security score, usage note. |
-| Processes | Sidebar > Monitor > Processes | Running programs; priority, end, explain, snapshot export. |
+| Processes | Sidebar > Monitor > Processes | Running programs; priority, end, explain, local command line, snapshot export. |
 | System Monitor | Sidebar > Monitor > System Monitor | 60-second charts and alerts. |
 | Battery | Sidebar > Monitor > Battery | Charge, health, wear, cycles, history. |
 | Inventory, Software, Duplicate apps, Patches, Services, Event Logs, Scheduled Tasks | Sidebar > Manage | Inspect and manage the PC; changes ask first. |

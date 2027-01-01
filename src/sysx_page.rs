@@ -1,7 +1,7 @@
 //! Pages for the v0.14.0 features: Visualize (process bubble map and CPU core heatmap),
 //! Memory (breakdown and treemap), Disk usage (folder sizes and treemap), Find file / window,
 //! and Trust check (unsigned or invalid signatures, optional VirusTotal hash lookup).
-//! Everything is read-only except the VirusTotal settings.
+//! VirusTotal settings and (from v0.16.0) confirmed Disk usage actions can change the PC.
 
 #![forbid(unsafe_code)]
 
@@ -12,6 +12,7 @@ use std::sync::Arc;
 use eframe::egui::{self, Align, Layout, RichText, Ui};
 use egui_extras::{Column, TableBuilder};
 
+use crate::disk_actions::{self, ActionTarget};
 use crate::diskuse::{self, Node, Progress, ScanResult};
 use crate::filelock::{self, User};
 use crate::icons as icon;
@@ -21,7 +22,7 @@ use crate::meminfo::{self, Breakdown};
 use crate::procs::fmt_bytes;
 use crate::theme::{caption, card, kv_grid, muted, num, page_title, pill, semi, ACCENT, AMBER, GREEN, MUTED, RED, TEAL, VIOLET};
 use crate::trust::{self, Report as TrustReport, Source};
-use crate::views::{self, SunNode, View};
+use crate::views::{self, SunNode, View}; // SunNode used by memory_sun
 use crate::viz_ui::{self, Bubble, Tile, TileClick};
 use crate::vt::{self, Report as VtReport};
 use crate::winfind::{self, Picker, Step};
@@ -40,6 +41,12 @@ pub struct SysxUi {
     pub disk: Job<ScanResult>,
     pub disk_progress: Arc<Progress>,
     pub disk_nav: Vec<usize>,
+    /// Selected child index in the current folder (for Open / Recycle actions).
+    pub disk_selected: Option<usize>,
+    /// Confirmed Recycle Bin move waiting for Yes.
+    pub disk_recycle: Option<ActionTarget>,
+    pub disk_action_status: String,
+    pub disk_ops: Job<String>,
     /// Folder chosen with the picker, delivered from the worker thread.
     pub pick_rx: Option<std::sync::mpsc::Receiver<Result<Option<String>, String>>>,
     pub pick_for_file: bool,
@@ -76,6 +83,10 @@ impl Default for SysxUi {
             disk: Job::new(),
             disk_progress: Arc::new(Progress::default()),
             disk_nav: Vec::new(),
+            disk_selected: None,
+            disk_recycle: None,
+            disk_action_status: String::new(),
+            disk_ops: Job::new(),
             pick_rx: None,
             pick_for_file: false,
             file_text: String::new(),
@@ -611,9 +622,28 @@ impl App {
 
     pub(crate) fn disk_ui(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 14.0;
-        page_title(ui, icon::HARD_DRIVES, "Disk usage", "Which folders use the space, as a list and a treemap (read-only)");
+        page_title(
+            ui,
+            icon::HARD_DRIVES,
+            "Disk usage",
+            "Which folders use the space; open a folder in Explorer or move one to the Recycle Bin (preview)",
+        );
         self.poll_pick(ui.ctx());
         self.sysx.disk.poll();
+        let before_gen = self.sysx.disk_ops.loaded_at.clone();
+        self.sysx.disk_ops.poll();
+        if self.sysx.disk_ops.loaded_at != before_gen {
+            match self.sysx.disk_ops.data.as_ref() {
+                Some(Ok(msg)) => {
+                    self.sysx.disk_action_status = msg.clone();
+                    if msg.contains("Moved ") && msg.contains("Recycle Bin") {
+                        self.start_disk_scan(ui.ctx());
+                    }
+                }
+                Some(Err(e)) => self.sysx.disk_action_status = e.clone(),
+                None => {}
+            }
+        }
         if self.sysx.disk_path_text.is_empty() {
             if let Some(d) = diskuse::drives().into_iter().next() {
                 self.sysx.disk_path_text = d;
@@ -738,15 +768,21 @@ impl App {
                 })
                 .collect();
             let click = match view {
-                View::Sunburst => views::sunburst(ui, "disk_sun", &disk_sun(cur), views::fit_height(ui, 30.0, 440.0)),
+                View::Sunburst => views::sunburst(ui, "disk_sun", &disk_actions::disk_sun_nodes(cur), views::fit_height(ui, 30.0, 440.0)),
                 View::Bars => views::bar_list(ui, "disk_bars", &tiles),
                 View::Table => views::table(ui, "disk_table", &tiles, "Size"),
                 _ => viz_ui::treemap(ui, "disk_treemap", &tiles, 400.0),
             };
-            if let TileClick::Open(i) = click {
-                self.sysx.disk_nav.push(i);
+            match click {
+                TileClick::Open(i) => {
+                    self.sysx.disk_selected = Some(i);
+                    self.sysx.disk_nav.push(i);
+                }
+                TileClick::Select(i) => self.sysx.disk_selected = Some(i),
+                TileClick::None => {}
             }
-            ui.label(caption("Click a folder to open it; Back goes up one level. Grey items are files."));
+            ui.label(caption("Click a folder to open it; Back goes up one level. Grey items are files. Summary rows cannot be recycled."));
+            self.disk_action_bar(ui, cur);
         });
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -821,8 +857,11 @@ impl App {
                             f.set_width((r.width() * share).max(2.0));
                             ui.painter().rect_filled(f, egui::CornerRadius::same(4), ACCENT());
                         });
-                        if row.response().clicked() && c.is_dir && !c.children.is_empty() {
-                            open = Some(i);
+                        if row.response().clicked() {
+                            self.sysx.disk_selected = Some(i);
+                            if c.is_dir && !c.children.is_empty() {
+                                open = Some(i);
+                            }
                         }
                     });
                 });
@@ -831,6 +870,81 @@ impl App {
                 viz_ui::restart_zoom(ui, "disk_treemap");
             }
         });
+        self.disk_recycle_modal(ui);
+    }
+
+    fn disk_action_bar(&mut self, ui: &mut Ui, cur: &Node) {
+        let Some(i) = self.sysx.disk_selected else {
+            ui.label(caption("Select a folder in the chart or list to open it or move it to the Recycle Bin."));
+            return;
+        };
+        let Some(node) = cur.children.get(i) else {
+            self.sysx.disk_selected = None;
+            return;
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.label(semi(format!("Selected: {}", node.name)));
+            match disk_actions::target_for(node) {
+                Ok(target) => {
+                    if ui.button(format!("{}  Open in Explorer", icon::FOLDER_OPEN)).clicked() {
+                        let t = target.clone();
+                        self.sysx.disk_ops.data = None;
+                        self.sysx.disk_ops.start(ui.ctx(), move || disk_actions::open_in_explorer(&t));
+                    }
+                    let recycle_label = if disk_actions::RECYCLE_PREVIEW {
+                        format!("{}  Move to Recycle Bin (Preview)", icon::TRASH)
+                    } else {
+                        format!("{}  Move to Recycle Bin", icon::TRASH)
+                    };
+                    if crate::theme::danger_button(ui, !self.sysx.disk_ops.loading(), &recycle_label).clicked() {
+                        match disk_actions::recycle_plan(&target) {
+                            Ok(()) => self.sysx.disk_recycle = Some(target),
+                            Err(r) => self.sysx.disk_action_status = r.message(),
+                        }
+                    }
+                }
+                Err(r) => {
+                    ui.label(caption(r.message()));
+                }
+            }
+        });
+        if !self.sysx.disk_action_status.is_empty() {
+            ui.label(caption(&self.sysx.disk_action_status));
+        }
+    }
+
+    fn disk_recycle_modal(&mut self, ui: &mut Ui) {
+        let Some(target) = self.sysx.disk_recycle.clone() else { return };
+        let mut close = false;
+        let mut go = false;
+        egui::Window::new("Move to Recycle Bin?").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(
+            ui.ctx(),
+            |ui| {
+                ui.set_width(420.0);
+                for line in disk_actions::confirmation_lines(&target, "Move to Recycle Bin") {
+                    ui.label(caption(line));
+                }
+                if disk_actions::RECYCLE_PREVIEW {
+                    ui.label(muted("Preview: recycling refuses when Windows cannot use the Recycle Bin. Nothing is permanently deleted."));
+                }
+                ui.horizontal(|ui| {
+                    if crate::theme::danger_button(ui, true, "Move to Recycle Bin").clicked() {
+                        go = true;
+                        close = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        close = true;
+                    }
+                });
+            },
+        );
+        if go {
+            let t = target;
+            self.sysx.disk_ops.start(ui.ctx(), move || disk_actions::move_to_recycle_bin(&t));
+        }
+        if close {
+            self.sysx.disk_recycle = None;
+        }
     }
 }
 
@@ -1323,34 +1437,6 @@ impl App {
             },
         );
     }
-}
-
-/// Sunburst hierarchy for Disk usage: the current folder, its children and grandchildren.
-fn disk_sun(cur: &Node) -> SunNode {
-    fn conv(n: &Node, top: usize, depth: usize, i: usize) -> SunNode {
-        SunNode {
-            label: n.name.clone(),
-            value: n.bytes as f64,
-            value_text: fmt_bytes(n.bytes),
-            top,
-            // Only the inner ring (direct children) drills in; outer rings belong to those children.
-            can_open: depth == 1 && n.is_dir && !n.children.is_empty(),
-            color: if n.is_dir { viz_ui::tile_palette(i) } else { MUTED() },
-            children: if depth < 2 {
-                n.children
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, c)| c.bytes > 0)
-                    .map(|(j, c)| conv(c, top, depth + 1, if depth == 0 { j } else { i }))
-                    .collect()
-            } else {
-                Vec::new()
-            },
-        }
-    }
-    let mut root = conv(cur, 0, 0, 0);
-    root.can_open = false;
-    root
 }
 
 /// Sunburst hierarchy for Memory at the current level.

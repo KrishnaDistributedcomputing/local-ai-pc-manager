@@ -3,6 +3,16 @@
 All notable changes, newest first. The project is called **Procwell** since v0.11.0 (formerly **Process Manager**, then **Local AI PC Manager** and, before that, **Windows Toolbox**). Entries below keep the names that were current at the time. Until v0.11.0 the program file was `windows-toolbox.exe`; the data folders are still named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
 GitHub releases page.
 
+## [Unreleased] — v0.16.0 preview
+
+- **Process command line (local only):** the Processes details panel can show a process command line after Reveal. It is fetched separately from process details and is never exported to MCP, snapshots, agent or cloud prompts, reports or logs.
+- **Disk usage actions:** Open in Explorer for a selected folder or file. Move to Recycle Bin (Preview) asks for confirmation with the exact path, refuses summary rows and junctions, and uses Windows recycle-only flags so a missing Recycle Bin does not become a permanent delete.
+- **Sunburst fix:** clicking a Disk usage sunburst segment opens the folder that was hit, not always the first child.
+- **AI prompts:** flagged scheduled-task tool text now includes the program path only, not arguments.
+- **Docs:** removed GPU Trainer advertising from the README; aligned help-guide credential names; feature-map disk caps match the code (30 children, 6 levels); `tools/check_docs.py` runs in CI.
+- **Lessons register:** `docs/LESSONS.md`. Windows owner smoke checklist: `docs/WINDOWS_SMOKE.md`.
+- Deferred: per-user Startup toggles, tray mode, universal GPU counters, trusted signing / winget, PDF parsing.
+
 ## v0.15.0 — Illustrations on every page and a new app icon
 
 - **Page banners**: each page shows a wide illustration at the top, with the page title, subtitle and the page buttons (How it works, Refresh and so on) on the empty left side. The illustrations were generated with ChatGPT (GPT-6.3 Astra).

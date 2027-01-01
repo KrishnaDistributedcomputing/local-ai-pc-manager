@@ -102,6 +102,11 @@ jobs:
         run: |
           python3 tools/lint_text.py
           python3 tools/test_lint_text.py
+      - name: Documentation drift (tools/check_docs.py)
+        run: |
+          python3 tools/check_docs.py
+          python3 tools/test_check_docs.py
+          python3 tools/check_registry_files.py
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

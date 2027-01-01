@@ -10,6 +10,7 @@ use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
 use egui_extras::{Column, TableBuilder};
 
 use crate::autoruns::{self, Entry, Kind};
+use crate::cmdline::{self, LocalCommandLine};
 use crate::icons as icon;
 use crate::inspect::{self, Detail, Sig, SigInfo};
 use crate::manage::{Job, Reload};
@@ -33,6 +34,10 @@ pub struct InspectUi {
     pub filter: String,
     pub detail: Job<Detail>,
     pub detail_pid: Option<u32>,
+    /// Local-only command line (never shared with MCP / Detail / snapshots).
+    pub cmdline: Job<LocalCommandLine>,
+    pub cmdline_pid: Option<u32>,
+    pub cmdline_reveal: bool,
     pub sigs: Job<HashMap<u32, SigInfo>>,
     pub sig_cache: HashMap<u32, SigInfo>,
     pub find_query: String,
@@ -54,6 +59,9 @@ impl Default for InspectUi {
             filter: String::new(),
             detail: Job::new(),
             detail_pid: None,
+            cmdline: Job::new(),
+            cmdline_pid: None,
+            cmdline_reveal: false,
             sigs: Job::new(),
             sig_cache: HashMap::new(),
             find_query: String::new(),
@@ -322,11 +330,20 @@ impl App {
     /// Details of the selected process.
     pub(crate) fn detail_panel(&mut self, ui: &mut Ui, pid: u32, name: &str) {
         self.insp.detail.poll();
+        self.insp.cmdline.poll();
         if self.insp.detail_pid != Some(pid) && !self.insp.detail.loading() {
             self.insp.detail_pid = Some(pid);
             self.insp.detail.data = None;
             let n = name.to_owned();
             self.insp.detail.start(ui.ctx(), move || Ok(inspect::detail(pid, &n)));
+        }
+        if self.insp.cmdline_pid != Some(pid) && !self.insp.cmdline.loading() {
+            self.insp.cmdline_pid = Some(pid);
+            self.insp.cmdline.data = None;
+            self.insp.cmdline_reveal = false;
+            let n = name.to_owned();
+            // Separate job: LocalCommandLine never enters Detail or MCP Host::proc_detail.
+            self.insp.cmdline.start(ui.ctx(), move || Ok(cmdline::read(pid, &n)));
         }
         card(ui, |ui| {
             ui.label(semi(format!("Details: {name} (PID {pid})")));
@@ -362,6 +379,43 @@ impl App {
                 ui.label(RichText::new(sig_text(&d.signature)).color(sig_color(d.signature.status)));
                 ui.end_row();
             });
+            ui.add_space(6.0);
+            ui.label(caption("Command line (local only — never exported, never logged, never sent to AI or MCP). May contain secrets."));
+            match self.insp.cmdline.data.as_ref() {
+                None if self.insp.cmdline.loading() => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(muted("Reading command line…"));
+                    });
+                }
+                None => {
+                    ui.label(muted("—"));
+                }
+                Some(Err(e)) => {
+                    ui.label(RichText::new(e).color(RED()));
+                }
+                Some(Ok(LocalCommandLine::Available { text, truncated })) => {
+                    let shown = if self.insp.cmdline_reveal {
+                        text.as_str()
+                    } else if text.chars().count() > 48 {
+                        "••••••••  (hidden)"
+                    } else {
+                        "••••  (hidden)"
+                    };
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(caption(shown));
+                        if ui.small_button(if self.insp.cmdline_reveal { "Hide" } else { "Reveal" }).clicked() {
+                            self.insp.cmdline_reveal = !self.insp.cmdline_reveal;
+                        }
+                    });
+                    if *truncated {
+                        ui.label(muted("The command line was truncated for display."));
+                    }
+                }
+                Some(Ok(other)) => {
+                    ui.label(caption(other.label()));
+                }
+            }
             let title = format!("Loaded modules ({})", d.modules.len());
             egui::CollapsingHeader::new(title).id_salt("mods").show(ui, |ui| {
                 if let Some(n) = &d.modules_note {

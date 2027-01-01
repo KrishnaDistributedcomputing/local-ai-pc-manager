@@ -2,7 +2,7 @@
 
 Procwell is a free Windows program that shows what your PC is doing, explains it in plain words, and helps you fix things safely. It runs only on your own PC, it is one file with no installer, and it never changes anything unless you click a button and confirm.
 
-*Formerly Process Manager, Local AI PC Manager and Windows Toolbox.* This guide is for Procwell 0.11.0.
+*Formerly Process Manager, Local AI PC Manager and Windows Toolbox.* This guide matches the development app described in `FEATURE_MAP.md` (currently 0.16.0). Published downloads on GitHub may still be an older release such as 0.14.0.
 
 **On this page**
 
@@ -29,7 +29,7 @@ Procwell is a free Windows program that shows what your PC is doing, explains it
 
 Windows may show a blue box, **"Windows protected your PC"**. That happens because the file is signed with a self-signed certificate, not one from a paid authority, and the file is new to Windows. It does not mean the file is bad, but check before you continue:
 
-1. In PowerShell, in the folder with the file, run `Get-FileHash .\procwell-0.11.0-win32-x64.exe -Algorithm SHA256`.
+1. In PowerShell, in the folder with the file, run `Get-FileHash .\procwell-0.14.0-win32-x64.exe -Algorithm SHA256` (or the matching name from the release you downloaded).
 2. Compare the result with the SHA-256 written on the release page. If it is different, **do not run the file**.
 3. If it matches, click **More info**, then **Run anyway**.
 
@@ -58,7 +58,7 @@ If a browser or antivirus held the file back, right-click the file, choose **Pro
 | Page | What it is for |
 | --- | --- |
 | **Dashboard** | ![How Dashboard works](images/howto-dashboard.webp) A live overview: CPU, memory, disk and network, the programs using the most, your security score, and a plain-language note on what has been using your PC over the last 7 days, with a **Review** button for the biggest users. |
-| **Processes** | ![How Processes works](images/howto-processes.webp) Every running program, sorted by CPU, memory or disk activity, with a **Signature** column (signed, signed by a Windows catalog, unsigned, invalid). Switch to **Tree** to see which program started which. Select a program to see its details: image path, start time, threads, handles, integrity level and loaded DLLs. **Find DLL** lists the programs that have a given DLL or file loaded. **Suspend**, **Resume** and **End process tree** each ask you to confirm first. Fields that Windows only shows to administrators say *access denied (needs admin)*. Select one to lower its priority (so it slows down less important work), end it, or press **Explain this** to ask the AI chat what it is. **Export snapshot** saves the whole list as files (see [section 5](#5-headless-snapshots-for-scripts-and-ai-agents)). |
+| **Processes** | ![How Processes works](images/howto-processes.webp) Every running program, sorted by CPU, memory or disk activity, with a **Signature** column (signed, signed by a Windows catalog, unsigned, invalid). Switch to **Tree** to see which program started which. Select a program to see its details: image path, start time, threads, handles, integrity level, loaded DLLs and a **Command line** that stays on this PC only (press **Reveal**; it is never put in snapshots, MCP or AI prompts). **Find DLL** lists the programs that have a given DLL or file loaded. **Suspend**, **Resume** and **End process tree** each ask you to confirm first. Fields that Windows only shows to administrators say *access denied (needs admin)*. Select one to lower its priority (so it slows down less important work), end it, or press **Explain this** to ask the AI chat what it is. **Export snapshot** saves the whole list as files (see [section 5](#5-headless-snapshots-for-scripts-and-ai-agents)). |
 | **Network** | ![How Network works](images/howto-network.webp) TCP and UDP connections and listening ports, with the local and remote address and port, the state and the program that owns each one. Filter by TCP, UDP or listening, or search by program, address or port. |
 | **System Monitor** | The last 60 seconds of CPU (also per core), memory, disks and network as charts, with alerts for heavy use. |
 | **Visualize** | A live bubble map of running programs: bigger bubbles use more memory, and the colour goes from blue (idle) to red (busy). Hover a bubble for details and click it to open the program. Below it, a heatmap with one tile per CPU core. |
@@ -79,7 +79,7 @@ If a browser or antivirus held the file back, right-click the file, choose **Pro
 | **Event Logs** | ![How Event Logs works](images/howto-event-logs.webp) Recent critical, error and warning events from the System and Application logs, and failed sign-ins from the Security log (last 24 hours or 7 days). |
 | **Scheduled Tasks** | ![How Scheduled Tasks works](images/howto-scheduled-tasks.webp) Every Task Scheduler job with status, next run and what it runs. Jobs that start from Temp, AppData or Downloads are flagged. You can enable or disable one after you confirm. |
 | **Startup entries** | ![How Startup entries works](images/howto-startup.webp) Read-only list of what starts automatically: Run and RunOnce entries, Startup folders, scheduled tasks that run at logon or boot, and services that start automatically, each with its program and signature status. Unsigned entries are highlighted. Scheduled tasks are read from the task files when Windows allows it, otherwise with schtasks.exe, which works without administrator rights. |
-| **Disk usage** | ![How Disk usage works](images/howto-disk-usage.webp) Choose a folder or drive and press **Scan** to see which sub-folders and files use the space, as a treemap and a list. Click a folder to open it; **Back** goes up. Nothing is deleted or moved. |
+| **Disk usage** | ![How Disk usage works](images/howto-disk-usage.webp) Choose a folder or drive and press **Scan** to see which sub-folders and files use the space, as a treemap and a list. Click a folder to open it; **Back** goes up. Select an item to **Open in Explorer**, or **Move to Recycle Bin (Preview)** after you confirm the exact path. Summary rows and links cannot be recycled; if Windows has no Recycle Bin for that drive, the move is refused instead of permanently deleting. |
 | **Find file or window** | If Windows says a file is in use, choose the file and press **Find** to see which programs have it open. Or press **Find window's process** and click any window to see which program owns it (Esc cancels). |
 
 ### Security
@@ -229,7 +229,7 @@ The format is documented in [snapshot.schema.json](snapshot.schema.json). More o
 
 Procwell can act as an **MCP server**, which is how AI assistants ask it about your PC. It is read-only by default. Step-by-step setup for each assistant is in the README: [Use with AI assistants](../README.md#use-with-ai-assistants). In short:
 
-- **Claude Desktop:** double-click `procwell-0.11.0.mcpb` from the Releases page, or add Procwell to `claude_desktop_config.json`.
+- **Claude Desktop:** double-click the `procwell-<version>.mcpb` from the latest Releases page (for example `procwell-0.14.0.mcpb`), or add Procwell to `claude_desktop_config.json`.
 - **Claude Code:** `claude mcp add procwell -- C:\Tools\procwell.exe --mcp`.
 - **GitHub Copilot in VS Code:** install the **Procwell** extension (it registers the server for you), or add `.vscode/mcp.json`.
 - **The VS Code extension** also adds views for processes, system, battery and health, a status bar, and the command **Procwell: Export Snapshot**.
@@ -270,7 +270,7 @@ The folders are still called **Windows Toolbox** (the app's first name), so sett
 | Duplicate-apps audit log | `%LocalAppData%\Windows Toolbox\duplicate-apps-audit.log` |
 | Feedback reports you saved | `%LocalAppData%\Windows Toolbox\feedback\` |
 | Reports (HTML and CSV) | `Documents\Windows Toolbox Reports\` |
-| API keys and tokens | Windows Credential Manager (names begin with `WindowsToolbox/`) |
+| API keys and tokens | Windows Credential Manager: LLM keys use names that begin with `WindowsToolbox/`; the optional VirusTotal key is `Procwell/virustotal-api-key` |
 | Scheduled agent tasks | Task Scheduler, folder `\Windows Toolbox\` |
 
 ---
@@ -311,7 +311,7 @@ There is no installer, so there is nothing to uninstall in *Settings → Apps*.
 
 1. Close Procwell and delete `procwell.exe` (and any shortcut you made).
 2. **Scheduled agents and snapshots:** open Task Scheduler and delete the `Windows Toolbox` folder's tasks and any task you made for `--snapshot`. Or in PowerShell: `Get-ScheduledTask -TaskPath '\Windows Toolbox\*' | Unregister-ScheduledTask -Confirm:$false`.
-3. **Saved keys:** in PowerShell run `cmdkey /list` and delete entries that begin with `WindowsToolbox/` with `cmdkey /delete:<name>`.
+3. **Saved keys:** in PowerShell run `cmdkey /list` and delete entries that begin with `WindowsToolbox/` or the VirusTotal entry `Procwell/virustotal-api-key` with `cmdkey /delete:<name>`. You can also use **Turn off and delete key** on the Trust check page for VirusTotal.
 4. **Data (optional):** delete `%AppData%\Windows Toolbox`, `%LocalAppData%\Windows Toolbox` (this includes the snapshots) and, if you want, `Documents\Windows Toolbox Reports`.
 5. **Claude Desktop:** *Settings → Extensions*, remove Procwell; or delete its entry from `claude_desktop_config.json`. **Claude Code:** `claude mcp remove procwell`.
 6. **VS Code:** uninstall the *Procwell* extension, and delete `.vscode/mcp.json` entries you added.

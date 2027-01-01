@@ -24,6 +24,9 @@ Text style: follow [docs/TEXT_STYLE.md](docs/TEXT_STYLE.md) (Krishna's text styl
 
     python3 tools/lint_text.py
     python3 tools/test_lint_text.py
+    python3 tools/check_docs.py
+    python3 tools/test_check_docs.py
+    python3 tools/check_registry_files.py
     cargo fmt --all -- --check
     cargo clippy --locked --all-targets -- -D warnings
     cargo test --locked
@@ -39,6 +42,8 @@ Text style: follow [docs/TEXT_STYLE.md](docs/TEXT_STYLE.md) (Krishna's text styl
   to the exe. When Windows refuses access to a protected or elevated process, show
   "access denied (needs admin)" and keep working.
 - MCP: read tools never change anything; action tools exist only with --allow-actions and need the person's
-  confirmation. Command lines are never collected. Output is redacted.
+  confirmation. Process command lines may be shown in the local Processes details panel only; they are never
+  exported to MCP, snapshots, agent or cloud prompts, reports, logs or crash data. Scheduled-task arguments
+  are likewise stripped before any AI prompt. Output is redacted.
 - Process inspection features are inspired by well-known Windows tools and implemented independently with
   Windows APIs. Do not copy third-party code or bundle third-party binaries.

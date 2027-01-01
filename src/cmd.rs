@@ -268,6 +268,33 @@ pub fn open_uri(uri: &str) -> Result<(), String> {
     shell_execute(uri, None, None)
 }
 
+/// Opens a plain local folder in File Explorer (Disk usage "Open in Explorer").
+pub fn open_folder_path(p: &std::path::Path) -> Result<(), String> {
+    let s = p.display().to_string();
+    #[cfg(windows)]
+    if !crate::safety::is_plain_local_path(&s) {
+        return Err("refused to open a path that is not a plain local path".to_owned());
+    }
+    if !p.is_dir() {
+        return Err("that folder no longer exists".to_owned());
+    }
+    shell_execute(&s, None, None)
+}
+
+/// Selects a plain local file in File Explorer (`explorer.exe /select,path`).
+pub fn reveal_in_explorer(p: &std::path::Path) -> Result<(), String> {
+    let s = p.display().to_string();
+    #[cfg(windows)]
+    if !crate::safety::is_plain_local_path(&s) {
+        return Err("refused to open a path that is not a plain local path".to_owned());
+    }
+    if !p.is_file() {
+        return Err("that file no longer exists".to_owned());
+    }
+    // explorer.exe is under System32; the select argument is a single absolute path we validated.
+    shell_execute(&system_exe("explorer.exe"), Some(&format!("/select,{s}")), None)
+}
+
 /// Opens a report file or the reports folder that this app wrote: a plain local path that is a
 /// folder, or a `.html` / `.csv` file.
 pub fn open_report_path(p: &std::path::Path) -> Result<(), String> {

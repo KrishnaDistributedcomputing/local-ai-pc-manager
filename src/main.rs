@@ -100,6 +100,16 @@ mod security;
 mod security_page;
 mod settings_page;
 // Screenshot review mode (TOOLBOX_SHOT_DIR). Also built on Windows so PC review shots work.
+mod cmdline;
+#[cfg(not(windows))]
+mod cmdline_demo;
+#[cfg(windows)]
+mod cmdline_win;
+mod disk_actions;
+#[cfg(not(windows))]
+mod disk_actions_demo;
+#[cfg(windows)]
+mod disk_actions_win;
 mod shot;
 mod silent;
 #[cfg(windows)]

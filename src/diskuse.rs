@@ -1,5 +1,6 @@
 //! Disk usage (v0.14.0), inspired by Sysinternals DU: how much space a folder and its
-//! sub-folders use, as a list and as a treemap. Read-only.
+//! sub-folders use, as a list and as a treemap. Actions (Open in Explorer / Recycle Bin)
+//! live in `disk_actions` and only accept concrete paths, never summary rows.
 //!
 //! Links, junctions and other reparse points are listed but never entered, so a scan stays
 //! inside the chosen folder and never pulls down cloud-only files. Folders Windows will not let
@@ -15,9 +16,9 @@ use std::time::Instant;
 /// Stop after this many entries so a scan of a whole drive cannot run for ever.
 pub const MAX_ENTRIES: u64 = 3_000_000;
 /// Levels of sub-folders kept for drilling into the treemap.
-const MAX_DEPTH: usize = 6;
+pub const MAX_DEPTH: usize = 6;
 /// Children kept per folder (the rest are summed up as "Other").
-const MAX_CHILDREN: usize = 30;
+pub const MAX_CHILDREN: usize = 30;
 
 #[derive(Clone, Debug, Default)]
 pub struct Node {
