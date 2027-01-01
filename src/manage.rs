@@ -659,7 +659,8 @@ pub struct Task {
     pub last_run: String,
     pub last_result: String,
     pub author: String,
-    pub action: String,
+    /// Program path only (resolve-or-redact); never raw Task To Run with arguments.
+    pub action: crate::autoruns::SanitizedProgram,
     pub run_as: String,
     pub enabled: bool,
     /// Why this task deserves a look (runs from Temp, AppData or Downloads).
@@ -747,7 +748,7 @@ pub fn parse_schtasks_csv(text: &str) -> Vec<Task> {
         let status = col(3);
         // Flag from the raw action (Temp/AppData may appear only in arguments); store program only.
         let flag = task_flag(&raw_action);
-        let action = crate::autoruns::program_from_command(&raw_action);
+        let action = crate::autoruns::SanitizedProgram::from_command(&raw_action);
         out.push(Task {
             flag,
             path: name,

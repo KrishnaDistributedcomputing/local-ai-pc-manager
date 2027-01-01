@@ -185,8 +185,8 @@ fn expand_env(s: &str) -> String {
 }
 
 /// Extracts the executable path from a Run-key command line (program only, never arguments).
-fn command_exe(cmd: &str) -> String {
-    crate::autoruns::program_from_command(&expand_env(cmd.trim()))
+fn command_exe(cmd: &str) -> crate::autoruns::SanitizedProgram {
+    crate::autoruns::SanitizedProgram::from_command(&expand_env(cmd.trim()))
 }
 
 fn risky_location(pl: &str) -> Option<&'static str> {
@@ -649,14 +649,14 @@ fn check_startup(ctx: &Ctx) -> Check {
         if !exe.contains('\\') && !exe.contains(':') {
             let cand = format!("{}system32\\{exe}", ctx.win_dir);
             if safety::is_plain_local_path(&cand) && std::path::Path::new(&cand).is_file() {
-                exe = cand;
+                exe = crate::autoruns::SanitizedProgram::from_existing_file(cand);
             }
         }
         let pl = exe.to_ascii_lowercase();
         let is_lnk = pl.ends_with(".lnk");
         // Only plain local paths are ever touched; a UNC path would contact a remote server.
-        let plain = safety::is_plain_local_path(&exe);
-        let exists = plain && std::path::Path::new(&exe).exists();
+        let plain = safety::is_plain_local_path(exe.as_str());
+        let exists = plain && std::path::Path::new(exe.as_str()).exists();
         let (sev, note) = if exe.is_empty() {
             (Sev::Warn, "could not parse command".to_owned())
         } else if !plain {
@@ -668,7 +668,7 @@ fn check_startup(ctx: &Ctx) -> Check {
         } else if ctx.in_windows(&pl) {
             (Sev::Info, "Windows component".to_owned())
         } else {
-            let s = ctx.sig(&exe);
+            let s = ctx.sig(exe.as_str());
             let loc = risky_location(&pl);
             match (loc, s) {
                 (Some(l), Sig::Unsigned | Sig::Invalid) => (Sev::Bad, format!("{}, runs from {l}", sig_word(s))),

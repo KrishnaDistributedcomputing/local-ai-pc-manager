@@ -19,7 +19,7 @@ pub fn startup_items() -> Vec<crate::security::StartupItem> {
     let item = |source: &str, name: &str, program: &str| crate::security::StartupItem {
         source: source.to_owned(),
         name: name.to_owned(),
-        program: program.to_owned(),
+        program: crate::autoruns::SanitizedProgram::from_existing_file(program),
     };
     vec![
         item("HKCU Run", "Updater", r"C:\Users\dana\AppData\Local\Temp\upd.exe"),

@@ -57,7 +57,7 @@ fn startup_folders() -> Vec<Entry> {
                 kind: Kind::StartupFolder,
                 location: label.to_owned(),
                 name,
-                program: e.path().display().to_string(),
+                program: crate::autoruns::SanitizedProgram::from_existing_file(e.path().display().to_string()),
                 enabled: true,
                 signature: Default::default(),
             });
@@ -133,11 +133,11 @@ fn tasks_from_schtasks() -> Vec<Entry> {
         if out.iter().any(|e| e.location.eq_ignore_ascii_case(&t.path)) {
             continue;
         }
-        let action = t.action.trim();
-        let program = if action.is_empty() || action.eq_ignore_ascii_case("COM handler") || action.eq_ignore_ascii_case("N/A") {
-            String::new()
+        // Task.action is already resolve-or-redact (COM handlers stay "COM", never re-resolved).
+        let program = if t.action.is_empty() || t.action.eq_ignore_ascii_case("N/A") {
+            crate::autoruns::SanitizedProgram::default()
         } else {
-            program_from_command(action)
+            t.action.clone()
         };
         out.push(Entry {
             kind,
@@ -211,7 +211,7 @@ pub fn collect() -> Vec<Entry> {
     all.extend(tasks());
     all.extend(services());
     for e in &mut all {
-        e.signature = if e.program.is_empty() { Default::default() } else { signature_of(&e.program) };
+        e.signature = if e.program.is_empty() { Default::default() } else { signature_of(e.program.as_str()) };
     }
     all.sort_by(|a, b| a.kind.cmp(&b.kind).then(a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase())));
     all

@@ -1580,17 +1580,16 @@ pub struct SysDoc {
     pub text: String,
 }
 
-/// One scheduled-task line for the Know my PC system index: program path only, never raw arguments.
-/// Returns empty when the action is ambiguous so callers omit the line.
-pub fn format_task_index_line(path: &str, action: &str, enabled: bool, flag: Option<&str>) -> String {
-    let program = crate::autoruns::program_from_command(action);
+/// One scheduled-task line for the Know my PC system index: already-sanitized program only.
+/// Returns empty when the program is empty so callers omit the line.
+pub fn format_task_index_line(path: &str, program: &crate::autoruns::SanitizedProgram, enabled: bool, flag: Option<&str>) -> String {
     if program.is_empty() {
         return String::new();
     }
     format!(
         "{} | {} | {}{}",
         crate::safety::clip_text(path, 100),
-        crate::safety::clip_text(&program, 160),
+        crate::safety::clip_text(program.as_str(), 160),
         if enabled { "enabled" } else { "disabled" },
         flag.map(|f| format!(" | flagged: {f}")).unwrap_or_default()
     )
@@ -2790,15 +2789,16 @@ mod tests {
 
     #[test]
     fn know_pc_task_index_line_strips_unquoted_arguments_and_markers() {
-        let action = r"cmd /c echo ARG_MARKER C:\Temp\helper.exe";
-        let line = format_task_index_line(r"\Test\Helper", action, true, Some("Runs from a Temp folder"));
+        use crate::autoruns::SanitizedProgram;
+        let action = SanitizedProgram::from_command(r"cmd /c echo ARG_MARKER C:\Temp\helper.exe");
+        let line = format_task_index_line(r"\Test\Helper", &action, true, Some("Runs from a Temp folder"));
         // Linux preview cannot resolve bare `cmd` / Windows paths → unresolved placeholder.
         assert!(line.contains(crate::autoruns::UNRESOLVED_PROGRAM) || line.to_ascii_lowercase().contains("cmd"), "{line}");
         assert!(!line.contains("ARG_MARKER"), "{line}");
         assert!(!line.to_ascii_lowercase().contains("helper.exe"), "{line}");
 
-        let quoted = r#""C:\Program Files\App\app.exe" --secret=UNIQUE_ARG_MARKER_42"#;
-        let line = format_task_index_line(r"\Test\App", quoted, false, None);
+        let quoted = SanitizedProgram::from_command(r#""C:\Program Files\App\app.exe" --secret=UNIQUE_ARG_MARKER_42"#);
+        let line = format_task_index_line(r"\Test\App", &quoted, false, None);
         assert!(line.contains(crate::autoruns::UNRESOLVED_PROGRAM) || line.contains(r"C:\Program Files\App\app.exe"), "{line}");
         assert!(!line.contains("UNIQUE_ARG_MARKER_42"), "{line}");
         assert!(!line.contains("--secret"), "{line}");

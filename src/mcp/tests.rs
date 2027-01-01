@@ -144,7 +144,11 @@ impl Host for Fake {
         )
     }
     fn startup_items(&self) -> Vec<StartupItem> {
-        vec![StartupItem { source: "HKCU Run".into(), name: "Tool".into(), program: r"C:\Users\Dana\tool.exe".into() }]
+        vec![StartupItem {
+            source: "HKCU Run".into(),
+            name: "Tool".into(),
+            program: crate::autoruns::SanitizedProgram::from_existing_file(r"C:\Users\Dana\tool.exe"),
+        }]
     }
     fn creation_time(&self, pid: u32) -> Option<u64> {
         Some(u64::from(pid) * 10)

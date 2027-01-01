@@ -22,6 +22,109 @@ pub use imp::collect;
 
 /// Shown when a command cannot be reduced to a resolved executable path.
 pub const UNRESOLVED_PROGRAM: &str = "<unresolved program>";
+/// Shown when a candidate program path was identified but the file is not present.
+pub const MISSING_PROGRAM: &str = "<missing program>";
+/// Label for scheduled-task COM handlers (not a command line).
+pub const COM_PROGRAM: &str = "COM";
+
+/// A program path that has already been through resolve-or-redact.
+///
+/// The `value` field is private so other modules cannot wrap a raw ImagePath / command string.
+/// Construct only via [`SanitizedProgram::from_command`], [`SanitizedProgram::from_service_image_path`],
+/// or [`SanitizedProgram::from_existing_file`] (collector-confirmed paths).
+#[derive(Clone, Debug, PartialEq, Eq, Default, Hash)]
+pub struct SanitizedProgram {
+    value: String,
+}
+
+impl SanitizedProgram {
+    /// Run-key / task / startup command → resolve-or-redact.
+    pub fn from_command(cmd: &str) -> Self {
+        program_from_command(cmd)
+    }
+
+    /// Same as [`Self::from_command`] with an injectable resolver (tests / fuzz).
+    pub fn from_command_with(cmd: &str, resolver: &dyn ProgramResolver) -> Self {
+        program_from_command_with(cmd, resolver)
+    }
+
+    /// Service ImagePath / WMI PathName → resolve-or-redact (same sanitizer).
+    pub fn from_service_image_path(image_path: &str) -> Self {
+        service_program(image_path)
+    }
+
+    /// Same as [`Self::from_service_image_path`] with an injectable resolver.
+    pub fn from_service_image_path_with(image_path: &str, resolver: &dyn ProgramResolver) -> Self {
+        service_program_with(image_path, resolver)
+    }
+
+    /// Path the collector already confirmed exists as a local file (e.g. Startup-folder `.lnk`).
+    pub fn from_existing_file(path: impl Into<String>) -> Self {
+        Self { value: path.into() }
+    }
+
+    /// Scheduled-task COM handler — not a command; never run through the resolver.
+    pub fn com_handler() -> Self {
+        Self { value: COM_PROGRAM.to_owned() }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.value
+    }
+
+    pub fn into_string(self) -> String {
+        self.value
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.value.is_empty()
+    }
+
+    pub fn to_ascii_lowercase(&self) -> String {
+        self.value.to_ascii_lowercase()
+    }
+
+    fn from_value(value: String) -> Self {
+        Self { value }
+    }
+}
+
+impl std::fmt::Display for SanitizedProgram {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.value)
+    }
+}
+
+impl std::ops::Deref for SanitizedProgram {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.value
+    }
+}
+
+impl AsRef<str> for SanitizedProgram {
+    fn as_ref(&self) -> &str {
+        &self.value
+    }
+}
+
+impl PartialEq<str> for SanitizedProgram {
+    fn eq(&self, other: &str) -> bool {
+        self.value == other
+    }
+}
+
+impl PartialEq<&str> for SanitizedProgram {
+    fn eq(&self, other: &&str) -> bool {
+        self.value == *other
+    }
+}
+
+impl From<SanitizedProgram> for String {
+    fn from(p: SanitizedProgram) -> String {
+        p.value
+    }
+}
 
 /// Exists-on-disk / bare-name lookup used when exporting a program path.
 ///
@@ -40,10 +143,7 @@ pub struct FsProgramResolver;
 
 impl ProgramResolver for FsProgramResolver {
     fn file_exists(&self, path: &str) -> bool {
-        if path.is_empty() || looks_unc(path) {
-            return false;
-        }
-        Path::new(path).is_file()
+        fs_path_exists(path)
     }
 
     fn resolve_bare_name(&self, name: &str) -> Option<String> {
@@ -56,6 +156,8 @@ impl ProgramResolver for FsProgramResolver {
 #[derive(Debug, Default, Clone)]
 pub struct MockProgramResolver {
     files: std::collections::HashSet<String>,
+    /// Present on disk but metadata/open is access-denied (still counts as resolved).
+    access_denied: std::collections::HashSet<String>,
     bare: std::collections::HashMap<String, String>,
 }
 
@@ -72,6 +174,13 @@ impl MockProgramResolver {
         self
     }
 
+    pub fn with_access_denied(mut self, paths: &[&str]) -> Self {
+        for p in paths {
+            self.access_denied.insert(normalize_path_key(p));
+        }
+        self
+    }
+
     pub fn with_bare(mut self, names: &[(&str, &str)]) -> Self {
         for (name, resolved) in names {
             self.bare.insert(name.to_ascii_lowercase(), (*resolved).to_owned());
@@ -83,7 +192,8 @@ impl MockProgramResolver {
 #[cfg(test)]
 impl ProgramResolver for MockProgramResolver {
     fn file_exists(&self, path: &str) -> bool {
-        self.files.contains(&normalize_path_key(path))
+        let key = normalize_path_key(path);
+        self.files.contains(&key) || self.access_denied.contains(&key)
     }
 
     fn resolve_bare_name(&self, name: &str) -> Option<String> {
@@ -124,7 +234,7 @@ pub struct Entry {
     pub location: String,
     pub name: String,
     /// Program path only (no arguments). Empty when it could not be worked out.
-    pub program: String,
+    pub program: SanitizedProgram,
     pub enabled: bool,
     pub signature: SigInfo,
 }
@@ -135,35 +245,49 @@ const PROGRAM_EXTS: &[&str] = &[".exe", ".com", ".bat", ".cmd", ".lnk", ".sys"];
 /// Program path from a Run-key command or a task action, without arguments.
 ///
 /// Fail-closed and structural — not shape heuristics:
-/// 1. Pull candidate prefixes (quoted interior / shortest extension-ending prefixes / first token).
-/// 2. Export a candidate **in full** only when [`ProgramResolver`] says it exists as a local file
-///    (or, for a bare name with no `\`, when PATH / App Paths resolves it).
-/// 3. Otherwise export [`UNRESOLVED_PROGRAM`], optionally plus a safe final file name
-///    (no whitespace, no `=`, at most one `.ext`). Never export raw unresolved text.
+/// 1. COM handlers / `N/A` are not commands ([`SanitizedProgram::com_handler`] / empty).
+/// 2. Pull candidate prefixes (quoted interior / shortest extension-ending and spaced prefixes /
+///    first token), with `%…%` env vars expanded first.
+/// 3. Export a candidate **in full** only when [`ProgramResolver`] says it exists as a local file
+///    (access-denied still counts; PATH / App Paths only for bare names; WOW64 path pairs tried).
+/// 4. Otherwise export [`MISSING_PROGRAM`] + safe basename when the candidate was a single path,
+///    else [`UNRESOLVED_PROGRAM`]. Never export raw unresolved text.
 ///
 /// Separators are every Unicode whitespace / control / bidi / zero-width space
 /// ([`is_command_separator`]). Normalisation never deletes them (see `clip_text` /
 /// `clean_registry_text`); it maps them to ASCII spaces so boundaries survive.
-pub fn program_from_command(cmd: &str) -> String {
+pub fn program_from_command(cmd: &str) -> SanitizedProgram {
     program_from_command_with(cmd, &FsProgramResolver)
 }
 
 /// Same as [`program_from_command`], with an injectable resolver (tests / fuzz).
-pub fn program_from_command_with(cmd: &str, resolver: &dyn ProgramResolver) -> String {
+pub fn program_from_command_with(cmd: &str, resolver: &dyn ProgramResolver) -> SanitizedProgram {
     let cmd = trim_separators(cmd);
     if cmd.is_empty() {
-        return String::new();
+        return SanitizedProgram::from_value(String::new());
+    }
+    if is_com_handler_action(cmd) {
+        return SanitizedProgram::com_handler();
+    }
+    if cmd.eq_ignore_ascii_case("N/A") {
+        return SanitizedProgram::from_value(String::new());
     }
 
     let candidates = program_candidates(cmd);
     for cand in &candidates {
         if let Some(resolved) = try_resolve(cand, resolver) {
-            return resolved;
+            return SanitizedProgram::from_value(resolved);
         }
     }
 
     let hint = candidates.first().map(String::as_str).unwrap_or(cmd);
-    redact_unresolved(hint)
+    SanitizedProgram::from_value(redact_unresolved(hint))
+}
+
+/// True when schtasks reports a COM handler rather than an executable command.
+pub fn is_com_handler_action(raw: &str) -> bool {
+    let t = trim_separators(raw);
+    t.eq_ignore_ascii_case("COM handler") || t.eq_ignore_ascii_case("COM")
 }
 
 fn program_candidates(cmd: &str) -> Vec<String> {
@@ -200,12 +324,37 @@ fn program_candidates(cmd: &str) -> Vec<String> {
         return out;
     }
 
+    // Unquoted: shortest extension-ending prefixes, then whitespace-accumulated path prefixes
+    // (Program Files (x86)\…\app.exe without quotes).
     for prefix in extension_prefixes(cmd) {
+        push(normalize_nt_path(&expand_windows_vars(&prefix)));
+    }
+    for prefix in spaced_path_prefixes(cmd) {
         push(normalize_nt_path(&expand_windows_vars(&prefix)));
     }
     if let Some(first) = first_separator_token(cmd) {
         let token = clip_glued_args(first);
         push(normalize_nt_path(&expand_windows_vars(token)));
+    }
+    out
+}
+
+/// Accumulate whitespace-separated tokens; emit each accumulation that ends at a program extension.
+/// Shortest first — for unquoted `C:\Program Files (x86)\App\app.exe /args`.
+fn spaced_path_prefixes(cmd: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut acc = String::new();
+    for token in cmd.split(is_command_separator).filter(|t| !t.is_empty()) {
+        if acc.is_empty() {
+            acc.push_str(token);
+        } else {
+            acc.push(' ');
+            acc.push_str(token);
+        }
+        let lower = acc.to_ascii_lowercase();
+        if PROGRAM_EXTS.iter().any(|ext| lower.ends_with(ext)) {
+            out.push(acc.clone());
+        }
     }
     out
 }
@@ -293,27 +442,51 @@ fn try_resolve(candidate: &str, resolver: &dyn ProgramResolver) -> Option<String
         }
         return None;
     }
-    if resolver.file_exists(&path) {
-        Some(path)
-    } else {
-        None
+    wow64_path_alternates(&path).into_iter().find(|alt| resolver.file_exists(alt))
+}
+
+/// System32↔SysWOW64 and Program Files↔Program Files (x86) pairs for 32/64-bit layout.
+fn wow64_path_alternates(path: &str) -> Vec<String> {
+    let mut out = vec![path.to_owned()];
+    let lower = path.replace('/', "\\").to_ascii_lowercase();
+    let push_alt = |out: &mut Vec<String>, alt: String| {
+        if !out.iter().any(|x| x.eq_ignore_ascii_case(&alt)) {
+            out.push(alt);
+        }
+    };
+    if let Some(idx) = lower.find(r"\system32\") {
+        let alt = format!(r"{}\SysWOW64\{}", &path[..idx], &path[idx + r"\system32\".len()..]);
+        push_alt(&mut out, alt);
     }
+    if let Some(idx) = lower.find(r"\syswow64\") {
+        let alt = format!(r"{}\System32\{}", &path[..idx], &path[idx + r"\syswow64\".len()..]);
+        push_alt(&mut out, alt);
+    }
+    if let Some(idx) = lower.find(r"\program files (x86)\") {
+        let alt = format!(r"{}\Program Files\{}", &path[..idx], &path[idx + r"\program files (x86)\".len()..]);
+        push_alt(&mut out, alt);
+    } else if let Some(idx) = lower.find(r"\program files\") {
+        // Only the non-(x86) form — avoid turning "(x86)" paths into "Program Files (x86) (x86)".
+        let alt = format!(r"{}\Program Files (x86)\{}", &path[..idx], &path[idx + r"\program files\".len()..]);
+        push_alt(&mut out, alt);
+    }
+    out
 }
 
 fn redact_unresolved(hint: &str) -> String {
-    // Never take a basename from a multi-token hint (that would export a later path-shaped arg).
-    let leaf = if hint.chars().any(is_command_separator) {
-        first_separator_token(hint).map(clip_glued_args).and_then(safe_final_file_name)
-    } else {
-        safe_final_file_name(hint)
-    };
-    match leaf {
-        Some(name) => format!("{UNRESOLVED_PROGRAM} {name}"),
-        None => UNRESOLVED_PROGRAM.to_owned(),
+    // Single-path candidate that did not resolve → missing program (distinguish from unknown shape).
+    if !hint.chars().any(is_command_separator) {
+        if let Some(name) = safe_final_file_name(hint) {
+            return format!("{MISSING_PROGRAM} {name}");
+        }
+        return UNRESOLVED_PROGRAM.to_owned();
     }
+    // Multi-token hints: never take a basename from a later path-shaped arg.
+    UNRESOLVED_PROGRAM.to_owned()
 }
 
-/// Final path component only when it is a simple name: no whitespace/`=`, at most one `.ext`.
+/// Final path component only when it matches the strict unresolved-basename pattern:
+/// ASCII letters/digits/`.`/`-`/`_`, ≤64 chars, exactly one extension from [`PROGRAM_EXTS`].
 fn safe_final_file_name(hint: &str) -> Option<String> {
     if hint.chars().any(is_command_separator) {
         return None;
@@ -321,17 +494,16 @@ fn safe_final_file_name(hint: &str) -> Option<String> {
     let normalized = hint.replace('/', "\\");
     let name = normalized.rsplit('\\').next()?.trim();
     let name = clip_glued_args(name);
-    if name.is_empty() {
+    if name.is_empty() || name.len() > 64 {
         return None;
     }
-    if name.chars().any(|c| is_command_separator(c) || c == '=') {
+    if !name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) {
         return None;
     }
-    if name.chars().filter(|&c| c == '.').count() > 1 {
-        return None;
-    }
-    // Prefer names that look like a program (have an extension); bare `runner` stays hidden.
-    if !PROGRAM_EXTS.iter().any(|ext| name.to_ascii_lowercase().ends_with(ext)) {
+    let lower = name.to_ascii_lowercase();
+    let ext = PROGRAM_EXTS.iter().copied().find(|e| lower.ends_with(e))?;
+    let stem = &name[..name.len() - ext.len()];
+    if stem.is_empty() || stem.contains('.') {
         return None;
     }
     Some(name.to_owned())
@@ -355,13 +527,50 @@ fn looks_unc(path: &str) -> bool {
 
 fn expand_windows_vars(p: &str) -> String {
     let lower = p.to_ascii_lowercase();
-    for v in ["%windir%", "%systemroot%"] {
-        if lower.starts_with(v) {
-            let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
-            return format!("{root}{}", &p[v.len()..]);
-        }
+    if !lower.starts_with('%') {
+        return p.to_owned();
+    }
+    let Some(close) = lower[1..].find('%') else {
+        return p.to_owned();
+    };
+    let name = &lower[1..1 + close];
+    let rest = &p[2 + close..];
+    if let Some(val) = expand_env_var_name(name) {
+        return format!("{val}{rest}");
     }
     p.to_owned()
+}
+
+fn expand_env_var_name(name: &str) -> Option<String> {
+    if let Some(v) = crate::cmd::trusted_var(name) {
+        return Some(v);
+    }
+    // Fallbacks so Linux tests and incomplete environments still expand the common forms.
+    match name {
+        "windir" | "systemroot" => Some(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned())),
+        "programfiles" | "programw6432" => Some(r"C:\Program Files".to_owned()),
+        "programfiles(x86)" => Some(r"C:\Program Files (x86)".to_owned()),
+        "commonprogramfiles" | "commonprogramw6432" => Some(r"C:\Program Files\Common Files".to_owned()),
+        "commonprogramfiles(x86)" => Some(r"C:\Program Files (x86)\Common Files".to_owned()),
+        "localappdata" => Some(r"C:\Users\demo\AppData\Local".to_owned()),
+        "appdata" => Some(r"C:\Users\demo\AppData\Roaming".to_owned()),
+        "programdata" | "allusersprofile" => Some(r"C:\ProgramData".to_owned()),
+        _ => None,
+    }
+}
+
+/// True when `path` names an existing local file. Access denied still counts as existing
+/// (standard users often cannot open protected service binaries). Preferring `metadata` keeps
+/// this `forbid(unsafe_code)` module free of Win32 calls; PermissionDenied is the ACL miss.
+fn fs_path_exists(path: &str) -> bool {
+    if path.is_empty() || looks_unc(path) {
+        return false;
+    }
+    match std::fs::metadata(path) {
+        Ok(m) => m.is_file(),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => true,
+        Err(_) => false,
+    }
 }
 
 /// Expand `\SystemRoot\` / `\??\` so the resolver can see a real path.
@@ -388,14 +597,16 @@ fn resolve_bare_name_on_path(name: &str) -> Option<String> {
     let has_ext = PROGRAM_EXTS.iter().any(|ext| lower.ends_with(ext));
     for dir in std::env::split_paths(&path_var) {
         let candidate = dir.join(name);
-        if candidate.is_file() {
-            return Some(path_buf_display(&candidate));
+        let displayed = path_buf_display(&candidate);
+        if fs_path_exists(&displayed) {
+            return Some(displayed);
         }
         if !has_ext {
             for ext in PROGRAM_EXTS {
                 let candidate = dir.join(format!("{name}{ext}"));
-                if candidate.is_file() {
-                    return Some(path_buf_display(&candidate));
+                let displayed = path_buf_display(&candidate);
+                if fs_path_exists(&displayed) {
+                    return Some(displayed);
                 }
             }
         }
@@ -426,18 +637,18 @@ fn resolve_bare_name_app_paths(name: &str) -> Option<String> {
     let value = crate::winreg::read_string(crate::winreg::Root::Hklm, &key_path, "")?;
     let value = trim_separators(value.trim_matches('"'));
     let expanded = normalize_nt_path(&expand_windows_vars(value));
-    Path::new(&expanded).is_file().then_some(expanded)
+    fs_path_exists(&expanded).then_some(expanded)
 }
 
 /// The executable a service runs, from its ImagePath (which may be quoted and have arguments).
-pub fn service_program(image_path: &str) -> String {
+pub fn service_program(image_path: &str) -> SanitizedProgram {
     service_program_with(image_path, &FsProgramResolver)
 }
 
 /// Same as [`service_program`] with an injectable resolver.
-pub fn service_program_with(image_path: &str, resolver: &dyn ProgramResolver) -> String {
+pub fn service_program_with(image_path: &str, resolver: &dyn ProgramResolver) -> SanitizedProgram {
     let p = program_from_command_with(image_path, resolver);
-    if p.starts_with(UNRESOLVED_PROGRAM) {
+    if p.as_str().starts_with(UNRESOLVED_PROGRAM) || p.as_str().starts_with(MISSING_PROGRAM) || p.as_str() == COM_PROGRAM {
         return p;
     }
     // Bare names that resolved via PATH stay as returned; unresolved bare ImagePath names that
@@ -447,7 +658,7 @@ pub fn service_program_with(image_path: &str, resolver: &dyn ProgramResolver) ->
         let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
         let under = format!(r"{root}\System32\{p}");
         if resolver.file_exists(&under) {
-            return under;
+            return SanitizedProgram::from_value(under);
         }
     }
     p
@@ -470,12 +681,12 @@ pub fn task_trigger_kind(xml: &str) -> Option<Kind> {
 }
 
 /// First `<Exec><Command>` of a task, as a program path.
-pub fn task_command(xml: &str) -> Option<String> {
+pub fn task_command(xml: &str) -> Option<SanitizedProgram> {
     task_command_with(xml, &FsProgramResolver)
 }
 
 /// Same as [`task_command`] with an injectable resolver.
-pub fn task_command_with(xml: &str, resolver: &dyn ProgramResolver) -> Option<String> {
+pub fn task_command_with(xml: &str, resolver: &dyn ProgramResolver) -> Option<SanitizedProgram> {
     let doc = roxmltree::Document::parse(xml).ok()?;
     let cmd = doc.descendants().find(|n| n.is_element() && n.tag_name().name() == "Command")?.text()?.trim().to_owned();
     Some(program_from_command_with(&cmd, resolver))
@@ -547,8 +758,17 @@ mod tests {
         assert!(!program.contains("--token"), "token leaked from {cmd:?} → {program:?}");
     }
 
-    fn is_unresolved(program: &str) -> bool {
-        program == UNRESOLVED_PROGRAM || program.starts_with(&format!("{UNRESOLVED_PROGRAM} "))
+    fn is_unresolved(program: &SanitizedProgram) -> bool {
+        let s = program.as_str();
+        s == UNRESOLVED_PROGRAM
+            || s.starts_with(&format!("{UNRESOLVED_PROGRAM} "))
+            || s == MISSING_PROGRAM
+            || s.starts_with(&format!("{MISSING_PROGRAM} "))
+    }
+
+    fn is_missing(program: &SanitizedProgram) -> bool {
+        let s = program.as_str();
+        s == MISSING_PROGRAM || s.starts_with(&format!("{MISSING_PROGRAM} "))
     }
 
     #[test]
@@ -558,7 +778,7 @@ mod tests {
         assert_eq!(program_from_command_with(r#""C:\a b\c.exe""#, &r), r"C:\a b\c.exe");
         assert_eq!(program_from_command_with("", &r), "");
         // Unresolved path → placeholder + safe final name (never the raw path).
-        assert_eq!(program_from_command_with(r"C:\Tools\a.exe", &empty_resolver()), format!("{UNRESOLVED_PROGRAM} a.exe"));
+        assert_eq!(program_from_command_with(r"C:\Tools\a.exe", &empty_resolver()).as_str(), format!("{MISSING_PROGRAM} a.exe"));
     }
 
     #[test]
@@ -612,7 +832,7 @@ mod tests {
         let program = program_from_command_with(r"C:\Tools\prog.exe /config:C:\x\y.json", &r);
         assert_eq!(program, r"C:\Tools\prog.exe");
         let program = program_from_command_with(r"C:\Tools\runner.exe C:\Temp\CASE42.cmd", &empty_resolver());
-        assert_eq!(program, format!("{UNRESOLVED_PROGRAM} runner.exe"));
+        assert_eq!(program.as_str(), format!("{MISSING_PROGRAM} runner.exe"));
         assert!(!program.contains("CASE42"));
     }
 
@@ -779,7 +999,7 @@ mod tests {
         std::fs::write(&exe, b"demo").unwrap();
         let cmd = format!("{} --secret=EXPORT_RAW_ARG_MARKER_ZZ9", exe.display());
         let program = program_from_command(&cmd);
-        assert_eq!(Path::new(&program), exe.as_path());
+        assert_eq!(Path::new(program.as_str()), exe.as_path());
         assert!(!program.contains("EXPORT_RAW_ARG_MARKER_ZZ9"));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -801,7 +1021,7 @@ mod tests {
 
         let allowed = MockProgramResolver::new().with_files(&[&path]);
         let exported = program_from_command_with(&cmd, &allowed);
-        assert_eq!(exported, path);
+        assert_eq!(exported.as_str(), path.as_str());
         assert!(exported.contains(MARKER));
     }
 
@@ -854,11 +1074,13 @@ mod tests {
             assert!(!program.contains("-Token"), "launcher args leaked from {cmd:?} → {program:?}");
             assert!(!program.contains("--token"), "token arg leaked from {cmd:?} → {program:?}");
 
-            let line = crate::know_ingest::format_task_index_line(r"\Test\Export", cmd, true, Some("Runs from a Temp folder"));
+            let line = crate::know_ingest::format_task_index_line(r"\Test\Export", &program, true, Some("Runs from a Temp folder"));
             assert!(!line.contains(MARKER), "Know my PC task line leaked marker: {line}");
             assert!(!line.contains("PRIVATE_MARKER"), "Know my PC PRIVATE leaked: {line}");
 
-            if let Some(agent_line) = crate::agent_tools::format_flagged_task_line(r"\Test\Export", "Runs from a Temp folder", cmd, true) {
+            if let Some(agent_line) =
+                crate::agent_tools::format_flagged_task_line(r"\Test\Export", "Runs from a Temp folder", &program, true)
+            {
                 assert!(!agent_line.contains(MARKER), "agent prompt line leaked marker: {agent_line}");
                 assert!(!agent_line.contains("PRIVATE_MARKER"), "agent PRIVATE leaked: {agent_line}");
             }
@@ -906,5 +1128,60 @@ mod tests {
         let time = TASK.replace("LogonTrigger", "TimeTrigger");
         assert_eq!(task_trigger_kind(&time), None);
         assert_eq!(task_trigger_kind("not xml"), None);
+    }
+
+    #[test]
+    fn env_vars_expand_before_resolve() {
+        let path = r"C:\Program Files\Common Files\Microsoft Shared\ClickToRun\OfficeC2RClient.exe";
+        let r = MockProgramResolver::new().with_files(&[path]);
+        let program = program_from_command_with(r#"%CommonProgramFiles%\Microsoft Shared\ClickToRun\OfficeC2RClient.exe /args"#, &r);
+        assert_eq!(program.as_str(), path);
+        let local = r"C:\Users\demo\AppData\Local\Programs\app.exe";
+        let r = MockProgramResolver::new().with_files(&[local]);
+        assert_eq!(program_from_command_with(r"%LOCALAPPDATA%\Programs\app.exe --token=PRIVATE_MARKER", &r).as_str(), local);
+    }
+
+    #[test]
+    fn access_denied_file_still_resolves() {
+        let path = r"C:\Program Files\Windows Defender Advanced Threat Protection\MsSense.exe";
+        let r = MockProgramResolver::new().with_access_denied(&[path]);
+        let program = program_from_command_with(&format!(r#""{path}" -k netsvcs"#), &r);
+        assert_eq!(program.as_str(), path);
+        assert!(!program.contains(UNRESOLVED_PROGRAM));
+        assert!(!program.contains(MISSING_PROGRAM));
+    }
+
+    #[test]
+    fn unquoted_program_files_x86_prefix_resolves_shortest_exe() {
+        let path = r"C:\Program Files (x86)\Teams\current\Teams.exe";
+        let r = MockProgramResolver::new().with_files(&[path]);
+        let cmd = r"C:\Program Files (x86)\Teams\current\Teams.exe --token=PRIVATE_MARKER";
+        assert_eq!(program_from_command_with(cmd, &r).as_str(), path);
+    }
+
+    #[test]
+    fn wow64_syswow64_alternate_resolves() {
+        let wow = r"C:\Windows\SysWOW64\helper.exe";
+        let r = MockProgramResolver::new().with_files(&[wow]);
+        // Candidate under System32 is tried; alternate SysWOW64 hits.
+        assert_eq!(program_from_command_with(r"C:\Windows\System32\helper.exe --x", &r).as_str(), wow);
+    }
+
+    #[test]
+    fn com_handler_keeps_com_label_without_resolver() {
+        assert_eq!(program_from_command("COM handler").as_str(), COM_PROGRAM);
+        assert_eq!(program_from_command_with("COM handler", &empty_resolver()).as_str(), COM_PROGRAM);
+        assert_eq!(program_from_command("COM").as_str(), COM_PROGRAM);
+        assert!(program_from_command("N/A").is_empty());
+        // Never becomes <unresolved program>.
+        assert!(!program_from_command("COM handler").contains(UNRESOLVED_PROGRAM));
+    }
+
+    #[test]
+    fn missing_program_label_for_absent_single_path() {
+        let program = program_from_command_with(r"C:\Users\demo\AppData\Local\Granola\Granola.exe", &empty_resolver());
+        assert!(is_missing(&program), "{program}");
+        assert_eq!(program.as_str(), format!("{MISSING_PROGRAM} Granola.exe"));
+        assert!(!program.contains(UNRESOLVED_PROGRAM));
     }
 }

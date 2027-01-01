@@ -971,7 +971,7 @@ pub fn startup_apps(h: &dyn Host) -> Value {
     let items = h.startup_items();
     json!({
         "count": items.len(),
-        "items": items.iter().take(100).map(|i| json!({ "where": i.source, "name": clip_text(&i.name, 80), "program": clip_text(&i.program, 260) })).collect::<Vec<_>>()
+        "items": items.iter().take(100).map(|i| json!({ "where": i.source, "name": clip_text(&i.name, 80), "program": clip_text(i.program.as_str(), 260) })).collect::<Vec<_>>()
     })
 }
 

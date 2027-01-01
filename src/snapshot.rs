@@ -296,7 +296,7 @@ pub fn build(h: &dyn Host, red: &Redactor, top_n: usize) -> Snapshot {
             kind: e.kind.label().to_owned(),
             location: clean(&e.location),
             name: clean(&e.name),
-            program: clean(&e.program),
+            program: clean(e.program.as_str()),
             enabled: e.enabled,
             signature: Signature { signer: e.signature.signer.as_deref().map(clean), ..Signature::from(&e.signature) },
         })

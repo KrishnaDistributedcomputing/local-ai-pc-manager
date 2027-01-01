@@ -710,7 +710,7 @@ impl App {
                         ui.label(t);
                     });
                     row.col(|ui| {
-                        ui.label(caption(&e.program)).on_hover_text(&e.program);
+                        ui.label(caption(e.program.as_str())).on_hover_text(e.program.as_str());
                     });
                     row.col(|ui| {
                         let s = &e.signature;

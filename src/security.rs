@@ -21,7 +21,7 @@ pub struct StartupItem {
     pub source: String,
     pub name: String,
     /// The program's path only (arguments are left out: they can hold tokens).
-    pub program: String,
+    pub program: crate::autoruns::SanitizedProgram,
 }
 
 /// The startup programs, read only.

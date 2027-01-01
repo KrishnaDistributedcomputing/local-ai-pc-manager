@@ -348,8 +348,9 @@ proptest! {
             prop_assert!(valid_task_path(&t.path));
             prop_assert!(want.contains(&t.path), "unexpected task {:?}", t.path);
             prop_assert!(seen.insert(t.path.clone()), "duplicate task {:?}", t.path);
-            for f in [&t.status, &t.next_run, &t.last_run, &t.last_result, &t.author, &t.action, &t.run_as] {
-                prop_assert!(displayable(f), "field not clean: {:?}", f);
+            for f in [t.status.as_str(), t.next_run.as_str(), t.last_run.as_str(), t.last_result.as_str(), t.author.as_str(), t.action.as_str(), t.run_as.as_str()]
+            {
+                prop_assert!(displayable(f), "field not clean: {f:?}");
                 prop_assert!(f.chars().count() <= 2000);
             }
         }
@@ -562,7 +563,7 @@ proptest! {
         let mock = crate::autoruns::MockProgramResolver::new().with_files(&[&confirmed]);
         let allowed_cmd = format!(r#""{confirmed}" --other=1"#);
         let allowed = crate::autoruns::program_from_command_with(&allowed_cmd, &mock);
-        prop_assert_eq!(&allowed, &confirmed);
+        prop_assert_eq!(allowed.as_str(), confirmed.as_str());
         prop_assert!(allowed.contains(PRIVATE));
     }
 
@@ -598,18 +599,33 @@ proptest! {
             prop_assert!(!program_out.contains(PRIVATE), "PRIVATE_MARKER leaked from {cmd:?} → {program_out:?}");
             prop_assert!(!program_out.contains("--token"), "token leaked from {cmd:?} → {program_out:?}");
 
-            let line = crate::know_ingest::format_task_index_line(r"\Test\Fuzz", cmd, true, Some("Runs from a Temp folder"));
+            let line = crate::know_ingest::format_task_index_line(r"\Test\Fuzz", &program_out, true, Some("Runs from a Temp folder"));
             prop_assert!(!line.contains(MARKER), "Know my PC leaked: {line}");
             prop_assert!(!line.contains(PRIVATE), "Know my PC PRIVATE leaked: {line}");
 
-            if let Some(agent) = crate::agent_tools::format_flagged_task_line(r"\Test\Fuzz", "flag", cmd, true) {
+            if let Some(agent) = crate::agent_tools::format_flagged_task_line(r"\Test\Fuzz", "flag", &program_out, true) {
                 prop_assert!(!agent.contains(MARKER), "agent prompt leaked: {agent}");
                 prop_assert!(!agent.contains(PRIVATE), "agent PRIVATE leaked: {agent}");
             }
 
             let svc = crate::autoruns::service_program_with(cmd, &empty);
-            prop_assert!(!svc.contains(MARKER), "service_program leaked from {cmd:?} → {svc:?}");
-            prop_assert!(!svc.contains(PRIVATE), "service_program PRIVATE leaked from {cmd:?} → {svc:?}");
+            prop_assert!(!svc.as_str().contains(MARKER), "service_program leaked from {cmd:?} → {svc:?}");
+            prop_assert!(!svc.as_str().contains(PRIVATE), "service_program PRIVATE leaked from {cmd:?} → {svc:?}");
+
+            // Explain this (services) must use the same sanitizer — never raw ImagePath args.
+            let explained = crate::explain::service_with_program(
+                &crate::manage::Service {
+                    name: "DemoSvc".into(),
+                    display: "Demo".into(),
+                    state: "Running".into(),
+                    start: "Auto".into(),
+                    path: cmd.clone(),
+                    ..crate::manage::Service::default()
+                },
+                &svc,
+            );
+            prop_assert!(!explained.text.contains(MARKER), "Explain this service leaked from {cmd:?}");
+            prop_assert!(!explained.text.contains(PRIVATE), "Explain this service PRIVATE leaked from {cmd:?}");
         }
 
         let action_cell = clip_text(&raw, 2000).replace('"', "\"\"");
