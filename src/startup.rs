@@ -295,7 +295,9 @@ pub fn run() -> Result<(), eframe::Error> {
     // Local-only smoke helper: print one process command line to stdout and exit.
     // Never registered as an MCP tool; for owner Windows smoke only.
     if let Some(pid) = smoke_cmdline_pid(&args) {
-        let line = crate::cmdline::read(pid, "smoke");
+        // Same identity rule as Reveal: creation time must match on the opened handle.
+        let created = crate::procs::creation_time(pid);
+        let line = crate::cmdline::read(pid, "smoke", created);
         println!("{}", line.label());
         std::process::exit(0);
     }

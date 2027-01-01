@@ -728,11 +728,14 @@ pub fn parse_schtasks_csv(text: &str) -> Vec<Task> {
         if out.len() >= MAX_TASKS {
             break;
         }
-        let action = col(8);
+        let raw_action = col(8);
         let state = col(11).to_ascii_lowercase();
         let status = col(3);
+        // Flag from the raw action (Temp/AppData may appear only in arguments); store program only.
+        let flag = task_flag(&raw_action);
+        let action = crate::autoruns::program_from_command(&raw_action);
         out.push(Task {
-            flag: task_flag(&action),
+            flag,
             path: name,
             enabled: !(state.contains("disabled") || status.eq_ignore_ascii_case("disabled")),
             status,
@@ -803,8 +806,11 @@ mod tests {
         assert_eq!(t.len(), 2);
         assert_eq!(t[0].name(), "Updater");
         assert_eq!(t[0].flag, Some("Runs from a Temp folder"));
+        assert!(t[0].action.to_ascii_lowercase().ends_with("x.exe"), "{}", t[0].action);
+        assert!(!t[0].action.contains(' '), "action must be program path only: {}", t[0].action);
         assert!(!t[1].enabled);
         assert_eq!(t[1].folder(), "\\Microsoft\\Windows\\Defrag");
+        assert!(!t[1].action.contains("-c"), "task args must not remain: {}", t[1].action);
     }
 
     #[test]

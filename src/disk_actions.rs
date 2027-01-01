@@ -66,6 +66,8 @@ pub enum Refuse {
     UnsupportedVolume(&'static str),
     /// The path still exists but no longer refers to the same filesystem object.
     IdentityChanged,
+    /// File identity (volume serial + file index) could not be captured or re-checked.
+    IdentityUnavailable,
     /// Recycle Preview is off in Settings.
     RecycleDisabled,
 }
@@ -81,6 +83,9 @@ impl Refuse {
             Self::UnsupportedVolume(why) => format!("Cannot move to the Recycle Bin here: {why}"),
             Self::IdentityChanged => {
                 "That path no longer refers to the same item (it may have been replaced or a parent link changed). Scan again.".into()
+            }
+            Self::IdentityUnavailable => {
+                "Could not verify the file identity on disk, so recycling is refused. Scan again or open the folder in Explorer.".into()
             }
             Self::RecycleDisabled => "Move to Recycle Bin is off. Turn on Disk actions preview in Settings if you want to try it.".into(),
         }
@@ -233,7 +238,11 @@ pub fn revalidate(target: &ActionTarget) -> Result<(), Refuse> {
     }
     imp::refuse_if_ancestor_reparse(&target.path)?;
     if let Some(want) = target.identity {
-        let got = imp::capture_identity(&target.path)?;
+        let got = match imp::capture_identity(&target.path) {
+            Ok(g) => g,
+            Err(Refuse::ReparsePoint) => return Err(Refuse::ReparsePoint),
+            Err(_) => return Err(Refuse::IdentityUnavailable),
+        };
         if got != want {
             return Err(Refuse::IdentityChanged);
         }
@@ -252,9 +261,13 @@ pub fn confirmation_lines(target: &ActionTarget, action: &str) -> Vec<String> {
 
 /// Volume / attribute checks that decide whether recycling is allowed. Permanent delete is never
 /// a fallback: if recycling is not possible, the plan fails. Requires Preview enabled in Settings.
+/// File identity must have been captured at selection; missing identity fails closed.
 pub fn recycle_plan(target: &ActionTarget) -> Result<(), Refuse> {
     if !recycle_preview_enabled() {
         return Err(Refuse::RecycleDisabled);
+    }
+    if target.identity.is_none() {
+        return Err(Refuse::IdentityUnavailable);
     }
     revalidate(target)?;
     imp::volume_allows_recycle(&target.path)
@@ -377,6 +390,17 @@ mod tests {
         t.identity = Some(a);
         // Simulate revalidate comparing against a different live identity.
         assert!(t.identity.is_some_and(|id| id != b));
+    }
+
+    #[test]
+    fn recycle_without_captured_identity_fails_closed() {
+        set_recycle_preview_enabled(true);
+        let t = target(r"C:\Users\demo\NoId", "NoId");
+        assert!(t.identity.is_none());
+        assert_eq!(recycle_plan(&t), Err(Refuse::IdentityUnavailable));
+        let msg = Refuse::IdentityUnavailable.message();
+        assert!(msg.to_ascii_lowercase().contains("identity"), "{msg}");
+        set_recycle_preview_enabled(false);
     }
 
     #[test]

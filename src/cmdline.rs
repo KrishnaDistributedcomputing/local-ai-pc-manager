@@ -86,16 +86,27 @@ pub fn classify_ntstatus(status: i32) -> Option<LocalCommandLine> {
 }
 
 /// Read the command line of a live process for the local UI only.
-pub fn read(pid: u32, name: &str) -> LocalCommandLine {
-    imp::read(pid, name)
+/// `expected_created` is the FILETIME from selection; Windows verifies it on the same open handle.
+pub fn read(pid: u32, name: &str, expected_created: Option<u64>) -> LocalCommandLine {
+    imp::read(pid, name, expected_created)
 }
 
 /// Selection key for a Reveal fetch: process id and the creation FILETIME taken at selection.
 pub type CmdlineKey = (u32, Option<u64>);
 
 /// True when a finished Reveal result still belongs to the process the user has selected.
+/// Missing creation times never match (fail closed on PID reuse).
 pub fn cmdline_result_matches(selected: CmdlineKey, result: CmdlineKey) -> bool {
-    selected.0 == result.0 && selected.1 == result.1
+    selected.0 == result.0 && creation_matches_expected(selected.1, result.1)
+}
+
+/// Compare selection-time creation FILETIME with the time read from the open process handle.
+/// Either side missing → not a match (Gone / refuse).
+pub fn creation_matches_expected(expected: Option<u64>, actual_from_handle: Option<u64>) -> bool {
+    match (expected, actual_from_handle) {
+        (Some(want), Some(got)) => want == got,
+        _ => false,
+    }
 }
 
 /// True when a blob of text looks like it contains a raw command-line field we must never export.
@@ -118,8 +129,18 @@ mod tests {
         // Same PID reused by a later process (different creation time).
         assert!(!cmdline_result_matches((100, Some(22)), (100, Some(11))));
         assert!(cmdline_result_matches((100, Some(11)), (100, Some(11))));
-        assert!(cmdline_result_matches((100, None), (100, None)));
+        // Missing creation times never match (PID reuse with unknown start time).
+        assert!(!cmdline_result_matches((100, None), (100, None)));
         assert!(!cmdline_result_matches((100, None), (100, Some(1))));
+    }
+
+    #[test]
+    fn handle_creation_time_mismatch_is_gone() {
+        assert!(!creation_matches_expected(Some(1), Some(2)), "PID reuse on same handle path");
+        assert!(!creation_matches_expected(Some(1), None), "GetProcessTimes failed");
+        assert!(!creation_matches_expected(None, Some(1)), "selection had no creation time");
+        assert!(!creation_matches_expected(None, None));
+        assert!(creation_matches_expected(Some(42), Some(42)));
     }
 
     #[test]

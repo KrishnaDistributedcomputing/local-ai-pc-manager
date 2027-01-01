@@ -667,8 +667,9 @@ mod native {
 mod native {
     use super::Priority;
 
-    pub fn creation_time(_pid: u32) -> Option<u64> {
-        None
+    pub fn creation_time(pid: u32) -> Option<u64> {
+        // Preview build: stable stand-in matching cmdline_demo::demo_created (pid * 1000).
+        Some(u64::from(pid).saturating_mul(1000))
     }
 
     pub fn set_priority(_pid: u32, _expected: &str, _expected_created: Option<u64>, _prio: Priority) -> Result<(), String> {

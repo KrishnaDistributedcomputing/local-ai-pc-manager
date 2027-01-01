@@ -342,25 +342,30 @@ fn services_text() -> Result<String, String> {
     Ok(t)
 }
 
+/// One flagged-task line for agent prompts: program path only (shared sanitizer).
+pub fn format_flagged_task_line(path: &str, flag: &str, action: &str, enabled: bool) -> Option<String> {
+    let program = crate::autoruns::program_from_command(action);
+    if program.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "  {} — {} — program: {} — enabled: {}",
+        clip_text(path, 120),
+        flag,
+        clip_text(&program, 200),
+        if enabled { "yes" } else { "no" }
+    ))
+}
+
 fn tasks_text() -> Result<String, String> {
     let list = imp::load_tasks()?;
     let flagged: Vec<_> = list.iter().filter(|t| t.flag.is_some()).collect();
     let mut t = String::new();
     let _ = writeln!(t, "{} scheduled tasks, {} flagged (run from Temp, AppData, Downloads or similar)", list.len(), flagged.len());
     for x in flagged.iter().take(20) {
-        // Program path only — never the full action string (arguments can hold secrets).
-        let program = crate::autoruns::program_from_command(&x.action);
-        if program.is_empty() {
-            continue;
+        if let Some(line) = format_flagged_task_line(&x.path, x.flag.unwrap_or(""), &x.action, x.enabled) {
+            let _ = writeln!(t, "{line}");
         }
-        let _ = writeln!(
-            t,
-            "  {} — {} — program: {} — enabled: {}",
-            clip_text(&x.path, 120),
-            x.flag.unwrap_or(""),
-            clip_text(&program, 200),
-            if x.enabled { "yes" } else { "no" }
-        );
     }
     Ok(t)
 }
@@ -532,32 +537,18 @@ mod tests {
     #[test]
     fn flagged_task_prompt_text_strips_arguments() {
         let action = r#""C:\Users\dana\AppData\Local\Temp\helper.exe" --secret=UNIQUE_ARG_MARKER_42"#;
-        let program = crate::autoruns::program_from_command(action);
-        assert!(program.to_ascii_lowercase().ends_with("helper.exe"), "{program}");
-        assert!(!program.contains("UNIQUE_ARG_MARKER_42"));
-        // The prompt formatter must use the program path, not the raw action.
-        let line = format!(
-            "  {} — {} — program: {} — enabled: {}",
-            clip_text(r"\Test\Helper", 120),
-            "Runs from a Temp folder",
-            clip_text(&program, 200),
-            "yes"
-        );
-        assert!(line.contains("helper.exe"));
+        let line = format_flagged_task_line(r"\Test\Helper", "Runs from a Temp folder", action, true).expect("quoted helper");
+        assert!(line.to_ascii_lowercase().contains("helper.exe"), "{line}");
         assert!(!line.contains("UNIQUE_ARG_MARKER_42"));
         assert!(!line.contains("--secret"));
 
         let unquoted = r"cmd /c echo ARG_MARKER C:\Temp\helper.exe";
-        let program = crate::autoruns::program_from_command(unquoted);
-        let line = format!(
-            "  {} — {} — program: {} — enabled: {}",
-            clip_text(r"\Test\Cmd", 120),
-            "Runs from a Temp folder",
-            clip_text(&program, 200),
-            "yes"
-        );
+        let line = format_flagged_task_line(r"\Test\Cmd", "Runs from a Temp folder", unquoted, true).expect("cmd launcher");
         assert!(!line.contains("ARG_MARKER"), "{line}");
         assert!(!line.to_ascii_lowercase().contains(r"c:\temp\helper.exe"), "{line}");
+
+        let positional = r"C:\Tools\runner CASE42 C:\Temp\helper.exe";
+        assert!(format_flagged_task_line(r"\Test\Pos", "flag", positional, true).is_none());
     }
 
     #[test]

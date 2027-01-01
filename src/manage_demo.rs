@@ -449,7 +449,8 @@ pub fn load_tasks() -> Result<Vec<Task>, String> {
             last_run: "12/1/2026 9:00:00 AM".into(),
             last_result: "0".into(),
             author: author.into(),
-            action: action.into(),
+            // Same sanitizer as Windows CSV parsing: program path only.
+            action: crate::autoruns::program_from_command(action),
             run_as: if path.starts_with("\\Microsoft") { "SYSTEM".into() } else { "dana".into() },
             enabled,
             flag: task_flag(action),

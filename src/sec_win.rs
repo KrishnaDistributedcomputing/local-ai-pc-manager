@@ -644,8 +644,8 @@ fn check_startup(ctx: &Ctx) -> Check {
     let mut c = Check::new(Status::Pass, "");
     let (mut warn, mut bad) = (0, 0);
     for it in &items {
-        let is_lnk = it.command.to_ascii_lowercase().ends_with(".lnk");
-        let mut exe = if is_lnk { it.command.clone() } else { command_exe(&it.command) };
+        // Always the shared sanitizer — never copy the raw Run command (arguments / .lnk extras).
+        let mut exe = command_exe(&it.command);
         if !exe.contains('\\') && !exe.contains(':') {
             let cand = format!("{}system32\\{exe}", ctx.win_dir);
             if safety::is_plain_local_path(&cand) && std::path::Path::new(&cand).is_file() {
@@ -653,6 +653,7 @@ fn check_startup(ctx: &Ctx) -> Check {
             }
         }
         let pl = exe.to_ascii_lowercase();
+        let is_lnk = pl.ends_with(".lnk");
         // Only plain local paths are ever touched; a UNC path would contact a remote server.
         let plain = safety::is_plain_local_path(&exe);
         let exists = plain && std::path::Path::new(&exe).exists();

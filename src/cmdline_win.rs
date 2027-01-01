@@ -3,14 +3,17 @@
 //! Uses `NtQueryInformationProcess` with `ProcessCommandLineInformation` (class 60), available
 //! to standard users with `PROCESS_QUERY_LIMITED_INFORMATION` on modern Windows. Protected and
 //! PPL processes return access denied. The result is never logged.
+//!
+//! After `OpenProcess`, creation time is read with `GetProcessTimes` on that same handle and
+//! must match the selection-time FILETIME before the command line is returned (PID reuse).
 
 // Unsafe is needed here: these Win32 / ntdll calls have no safe wrappers. Every block has a SAFETY comment.
 #![allow(unsafe_code)]
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
-use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
-use crate::cmdline::{classify_ntstatus, prepare_display, LocalCommandLine, MAX_READ_BYTES};
+use crate::cmdline::{classify_ntstatus, creation_matches_expected, prepare_display, LocalCommandLine, MAX_READ_BYTES};
 
 const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
 
@@ -49,7 +52,17 @@ fn denied(e: &windows::core::Error) -> bool {
     c == 5 || c == 0x80070005
 }
 
-pub fn read(pid: u32, _name: &str) -> LocalCommandLine {
+fn creation_filetime(h: HANDLE) -> Option<u64> {
+    let mut created = windows::Win32::Foundation::FILETIME::default();
+    let mut exit = windows::Win32::Foundation::FILETIME::default();
+    let mut kernel = windows::Win32::Foundation::FILETIME::default();
+    let mut user = windows::Win32::Foundation::FILETIME::default();
+    // SAFETY: h is an open process handle; FILETIME outs are real stack slots.
+    unsafe { GetProcessTimes(h, &mut created, &mut exit, &mut kernel, &mut user) }.ok()?;
+    Some(((created.dwHighDateTime as u64) << 32) | created.dwLowDateTime as u64)
+}
+
+pub fn read(pid: u32, _name: &str, expected_created: Option<u64>) -> LocalCommandLine {
     let Some(nt) = nt_query() else {
         return LocalCommandLine::Unavailable("command line is not available on this Windows build".into());
     };
@@ -61,6 +74,12 @@ pub fn read(pid: u32, _name: &str) -> LocalCommandLine {
             return if denied(&e) { LocalCommandLine::AccessDenied } else { LocalCommandLine::Gone };
         }
     };
+
+    // Identity on the same handle used for the command-line query (PID reuse).
+    let actual = creation_filetime(h.0);
+    if !creation_matches_expected(expected_created, actual) {
+        return LocalCommandLine::Gone;
+    }
 
     let mut buf = vec![0u8; MAX_READ_BYTES];
     let mut ret = 0u32;

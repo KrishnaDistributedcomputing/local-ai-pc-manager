@@ -78,7 +78,7 @@ pub fn program_from_command(cmd: &str) -> String {
     expand_windows_vars(exe.trim())
 }
 
-/// Leftmost known program extension at a token boundary, with no flag-like token before it.
+/// Leftmost known program extension at a token boundary, with no ambiguous token before it.
 fn end_of_whitelisted_program_path(cmd: &str) -> Option<usize> {
     let lower = cmd.to_ascii_lowercase();
     let mut best: Option<(usize, usize)> = None; // (ext_start, end)
@@ -99,16 +99,22 @@ fn end_of_whitelisted_program_path(cmd: &str) -> Option<usize> {
         }
     }
     let (ext_start, end) = best?;
-    if has_flag_token_before(cmd, ext_start) {
+    if has_ambiguous_token_before(cmd, ext_start) {
         return None;
     }
     Some(end)
 }
 
-fn has_flag_token_before(cmd: &str, before: usize) -> bool {
+/// Flag switches (`-x`, `/x`) or bare positional words (no `\`) before the program extension
+/// make the command ambiguous — omit rather than guess.
+fn has_ambiguous_token_before(cmd: &str, before: usize) -> bool {
     for tok in cmd[..before].split_whitespace() {
         let t = tok.as_bytes();
         if t.first().is_some_and(|b| *b == b'-' || *b == b'/') {
+            return true;
+        }
+        // Positional argument such as CASE42 — not a path segment.
+        if !tok.contains('\\') {
             return true;
         }
     }
@@ -225,6 +231,65 @@ mod tests {
         assert!(program.is_empty(), "ambiguous path-prefixed command must be omitted, got {program:?}");
         assert!(!program.contains("ARG_MARKER"));
         assert!(!program.to_ascii_lowercase().contains("helper.exe"));
+    }
+
+    #[test]
+    fn positional_bare_token_before_extension_is_omitted() {
+        let cmd = r"C:\Tools\runner CASE42 C:\Temp\helper.exe";
+        let program = program_from_command(cmd);
+        assert!(program.is_empty(), "positional CASE42 must omit the whole command, got {program:?}");
+        assert!(!program.contains("CASE42"));
+        assert!(!program.to_ascii_lowercase().contains("helper.exe"));
+    }
+
+    #[test]
+    fn shortcut_command_with_arguments_keeps_only_lnk_path() {
+        let cmd = r#""C:\Users\demo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Helper.lnk" /arg:LNK_ARG_MARKER"#;
+        let program = program_from_command(cmd);
+        assert!(program.to_ascii_lowercase().ends_with("helper.lnk"), "{program}");
+        assert!(!program.contains("LNK_ARG_MARKER"));
+        assert!(!program.contains("/arg"));
+    }
+
+    /// Property-style: every export/AI builder that touches startup or task commands must run the
+    /// raw string through [`program_from_command`] so argument markers never appear in output.
+    #[test]
+    fn export_and_ai_builders_never_emit_raw_command_markers() {
+        const MARKER: &str = "EXPORT_RAW_ARG_MARKER_ZZ9";
+        let dirty = [
+            format!(r#"C:\Tools\app.exe --secret={MARKER}"#),
+            format!(r#"C:\Tools\runner {MARKER} C:\Temp\helper.exe"#),
+            format!(r#""C:\Startup\app.lnk" /arg:{MARKER}"#),
+            format!(r#"cmd /c echo {MARKER}"#),
+            format!(r#""C:\Program Files\Vendor\app.exe" /silent {MARKER}"#),
+        ];
+        for cmd in &dirty {
+            let program = program_from_command(cmd);
+            assert!(!program.contains(MARKER), "program_from_command leaked marker from {cmd:?} → {program:?}");
+
+            let line = crate::know_ingest::format_task_index_line(r"\Test\Export", cmd, true, Some("Runs from a Temp folder"));
+            assert!(!line.contains(MARKER), "Know my PC task line leaked marker: {line}");
+
+            if let Some(agent_line) = crate::agent_tools::format_flagged_task_line(r"\Test\Export", "Runs from a Temp folder", cmd, true) {
+                assert!(!agent_line.contains(MARKER), "agent prompt line leaked marker: {agent_line}");
+            }
+
+            // Snapshot / MCP startup row shape: program field only.
+            let startup_program = program_from_command(cmd);
+            assert!(!startup_program.contains(MARKER));
+        }
+
+        // Scheduled-task CSV parser must store only the sanitized program path.
+        let csv = format!(
+            "\"HostName\",\"TaskName\",\"Next Run Time\",\"Status\",\"Logon Mode\",\"Last Run Time\",\"Last Result\",\"Author\",\"Task To Run\",\"Start In\",\"Comment\",\"Scheduled Task State\",\"Idle Time\",\"Power Management\",\"Run As User\"\n\
+\"PC\",\"\\Test\\Marker\",\"N/A\",\"Ready\",\"Interactive only\",\"N/A\",\"0\",\"Demo\",\"C:\\Tools\\app.exe --secret={MARKER}\",\"N/A\",\"N/A\",\"Enabled\",\"\",\"\",\"SYSTEM\"\n"
+        );
+        let tasks = crate::manage::parse_schtasks_csv(&csv);
+        assert!(!tasks.is_empty(), "expected a parsed task");
+        for t in &tasks {
+            assert!(!t.action.contains(MARKER), "Task.action still holds raw args: {}", t.action);
+            assert!(!t.action.contains("--secret"));
+        }
     }
 
     #[test]

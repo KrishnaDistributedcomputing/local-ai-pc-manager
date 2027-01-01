@@ -405,7 +405,7 @@ impl App {
                             let n = name.to_owned();
                             let key = (pid, created);
                             // Fetch only on Reveal: LocalCommandLine never enters Detail or MCP.
-                            self.insp.cmdline.start(ui.ctx(), move || Ok((key, cmdline::read(pid, &n))));
+                            self.insp.cmdline.start(ui.ctx(), move || Ok((key, cmdline::read(pid, &n, created))));
                         }
                     });
                 }
