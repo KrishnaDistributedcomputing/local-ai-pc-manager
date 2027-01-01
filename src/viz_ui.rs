@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Pos2, Rect as ERect, Sense, Stroke, StrokeKind, Ui, Vec2};
 
-use crate::theme::{self, caption, lerp_color, ACCENT, AMBER, ART_TEXT, BG, BORDER, CARD, GREEN, MUTED, RED, TEXT, TRACK};
+use crate::theme::{self, caption, lerp_color, ACCENT, ART_TEXT, BG, BORDER, CARD, MUTED, TEXT, TRACK};
 use crate::viz::{self, Rect};
 
 fn er(r: Rect) -> ERect {
@@ -465,5 +465,4 @@ pub fn history_chart(ui: &mut Ui, id: &str, values: &[f32], min_max: f32, color:
     if let Some(last) = values.last() {
         p.text(rect.right_top() + Vec2::new(-8.0, 5.0), Align2::RIGHT_TOP, fmt(*last), FontId::new(11.5, theme::semibold_family()), color);
     }
-    let _ = (AMBER, GREEN, RED);
 }

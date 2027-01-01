@@ -24,6 +24,8 @@ Text style: follow [docs/TEXT_STYLE.md](docs/TEXT_STYLE.md) (Krishna's text styl
 
     python3 tools/lint_text.py
     python3 tools/test_lint_text.py
+    python3 tools/lint_colors.py
+    python3 tools/test_lint_colors.py
     python3 tools/check_docs.py
     python3 tools/test_check_docs.py
     python3 tools/check_registry_files.py

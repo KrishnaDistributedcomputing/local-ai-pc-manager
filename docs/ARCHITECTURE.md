@@ -19,7 +19,7 @@ So the window never waits on anything slow; it only reads finished results.
 | File | What it does |
 |---|---|
 | `main.rs` | `App` state, sidebar, page routing, window setup (1280x820, icon) |
-| `theme.rs` | Fonts (Inter, JetBrains Mono, Phosphor icons), colours, cards, gauges, charts, bars, pills, tiles |
+| `theme.rs` | Fonts (Inter, JetBrains Mono, Phosphor icons), Fluent light/dark palette, cards, gauges, charts, bars, pills, tiles. UI colours live only here; `tools/lint_colors.py` fails on hard-coded `Color32` elsewhere. |
 | `procs.rs` | Sampler thread (`Sampler`, `Stats`), alerts, protected-process list, end process / set priority |
 | `pages.rs` | Dashboard, Browsers, Processes, System Monitor pages |
 | `security.rs` | Scan runner (worker pool), score and grade |

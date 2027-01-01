@@ -102,6 +102,10 @@ jobs:
         run: |
           python3 tools/lint_text.py
           python3 tools/test_lint_text.py
+      - name: Colour palette lint (src/theme.rs)
+        run: |
+          python3 tools/lint_colors.py
+          python3 tools/test_lint_colors.py
       - name: Documentation drift (tools/check_docs.py)
         run: |
           python3 tools/check_docs.py
