@@ -504,12 +504,69 @@ fn arg_seed(marker: &'static str) -> impl Strategy<Value = String> {
     ]
 }
 
+/// Live / review seeds that previously leaked through shape heuristics.
+fn private_marker_seed_commands() -> Vec<String> {
+    const P: &str = "PRIVATE_MARKER";
+    vec![
+        // Round 10 ChatGPT BLOCK: quoted positional args ending in .exe.
+        format!(r#""C:\Tools\runner token={P} C:\Temp\helper.exe""#),
+        format!(r#""C:\Tools\agent.exe --token={P}""#),
+        format!(r#"C:\Windows\System32\cmd.exe /c C:\Temp\{P}\backup.cmd"#),
+        format!(r#"C:\WINDOWS\system32\cmd.exe /c C:\WINDOWS\system32\{P}_logon.cmd"#),
+        format!(r#""C:\Windows\System32\cmd.exe /c C:\Windows\System32\{P}_logon.cmd""#),
+        format!(r#"C:\Tools\runner DOMAIN\{P} scripts\helper.exe"#),
+        format!(r#"C:\Tools\runner {P} C:\Temp\helper.exe"#),
+        format!(r#"C:\Tools\agent.exe--token={P}"#),
+        format!("C:\\Tools\\agent.exe\t--token={P}"),
+        format!("C:\\Tools\\agent.exe\u{00A0}--token={P}"),
+        format!(r#"powershell.exe -File C:\Temp\{P}.ps1 -Token {P}"#),
+        format!(r#"rundll32.exe x.dll,Entry {P}"#),
+        format!(r#""C:\Tools\runner /c C:\Temp\{P}\backup.cmd""#),
+        format!(r#""C:\Tools\runner DOMAIN\{P} scripts\helper.exe""#),
+    ]
+}
+
+fn command_with_private_marker() -> impl Strategy<Value = String> {
+    let generated = (program_seed(), command_separator(), arg_seed("PRIVATE_MARKER"), any::<bool>(), any::<bool>()).prop_map(
+        |(program, sep, args, quote_program, quote_whole)| {
+            let prog = if quote_program { format!("\"{program}\"") } else { program.clone() };
+            if quote_whole {
+                format!("\"{program}{sep}{args}\"")
+            } else {
+                format!("{prog}{sep}{args}")
+            }
+        },
+    );
+    prop_oneof![generated, proptest::sample::select(private_marker_seed_commands()),]
+}
+
 proptest! {
     // Default persistence writes shrinking seeds under proptest-regressions/fuzz_tests.txt so every
     // new leak found by review becomes a generator case on the next run.
     #![proptest_config(ProptestConfig::default())]
 
-    /// Allow-list sanitiser: program + arbitrary separator + marker args must never leak the marker
+    /// Fail-closed: with an empty mock resolver, PRIVATE_MARKER never appears in the exported
+    /// program. Marker text may appear only when it is part of a path the resolver confirms.
+    #[test]
+    fn fuzz_private_marker_never_exported_unless_resolver_confirms_path(cmd in command_with_private_marker()) {
+        const PRIVATE: &str = "PRIVATE_MARKER";
+        prop_assume!(cmd.contains(PRIVATE));
+        std::env::set_var("SystemRoot", r"C:\Windows");
+        let empty = crate::autoruns::MockProgramResolver::new();
+        let out = crate::autoruns::program_from_command_with(&cmd, &empty);
+        prop_assert!(!out.contains(PRIVATE), "empty resolver leaked from {cmd:?} → {out:?}");
+        prop_assert!(!out.contains("--token"), "token leaked from {cmd:?} → {out:?}");
+
+        // Confirming a path that itself contains the marker is the only allowed export of it.
+        let confirmed = format!(r"C:\Tools\{PRIVATE}_ok.exe");
+        let mock = crate::autoruns::MockProgramResolver::new().with_files(&[&confirmed]);
+        let allowed_cmd = format!(r#""{confirmed}" --other=1"#);
+        let allowed = crate::autoruns::program_from_command_with(&allowed_cmd, &mock);
+        prop_assert_eq!(&allowed, &confirmed);
+        prop_assert!(allowed.contains(PRIVATE));
+    }
+
+    /// Resolve-or-redact sanitiser: program + separator + marker args must never leak the marker
     /// through clip / registry clean / program_from_command / Know my PC / agent / schtasks paths.
     #[test]
     fn fuzz_command_sanitizer_never_leaks_marker_through_exports(
@@ -522,28 +579,21 @@ proptest! {
         const MARKER: &str = "EXPORT_RAW_ARG_MARKER_ZZ9";
         const PRIVATE: &str = "PRIVATE_MARKER";
         std::env::set_var("SystemRoot", r"C:\Windows");
+        let empty = crate::autoruns::MockProgramResolver::new();
         let prog = if quote_program { format!("\"{program}\"") } else { program.clone() };
         let raw = if quote_whole {
-            // Whole command inside one pair of quotes (Run-key / task shape).
             format!("\"{program}{sep}{args}\"")
         } else {
             format!("{prog}{sep}{args}")
         };
-        let private_shapes = [
-            format!(r#""C:\Tools\agent.exe --token={PRIVATE}""#),
-            format!(r#""{program}{sep}/c C:\Temp\{PRIVATE}\backup.cmd""#),
-            r#""C:\Program Files\Vendor\app.exe""#.to_owned(),
-        ];
-        let variants = [
+        let mut variants = vec![
             raw.clone(),
             clip_text(&raw, 4000),
             crate::safety::clean_registry_text(&raw),
-            private_shapes[0].clone(),
-            private_shapes[1].clone(),
-            private_shapes[2].clone(),
         ];
+        variants.extend(private_marker_seed_commands());
         for cmd in &variants {
-            let program_out = crate::autoruns::program_from_command(cmd);
+            let program_out = crate::autoruns::program_from_command_with(cmd, &empty);
             prop_assert!(!program_out.contains(MARKER), "program_from_command leaked from {cmd:?} → {program_out:?}");
             prop_assert!(!program_out.contains(PRIVATE), "PRIVATE_MARKER leaked from {cmd:?} → {program_out:?}");
             prop_assert!(!program_out.contains("--token"), "token leaked from {cmd:?} → {program_out:?}");
@@ -557,12 +607,11 @@ proptest! {
                 prop_assert!(!agent.contains(PRIVATE), "agent PRIVATE leaked: {agent}");
             }
 
-            let svc = crate::autoruns::service_program(cmd);
+            let svc = crate::autoruns::service_program_with(cmd, &empty);
             prop_assert!(!svc.contains(MARKER), "service_program leaked from {cmd:?} → {svc:?}");
             prop_assert!(!svc.contains(PRIVATE), "service_program PRIVATE leaked from {cmd:?} → {svc:?}");
         }
 
-        // schtasks CSV ingestion (clip_text on the Task To Run column, then program_from_command).
         let action_cell = clip_text(&raw, 2000).replace('"', "\"\"");
         let csv = format!(
             "\"HostName\",\"TaskName\",\"Next Run Time\",\"Status\",\"Logon Mode\",\"Last Run Time\",\"Last Result\",\"Author\",\"Task To Run\",\"Start In\",\"Comment\",\"Scheduled Task State\",\"Idle Time\",\"Power Management\",\"Run As User\"\n\

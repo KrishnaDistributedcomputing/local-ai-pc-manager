@@ -820,8 +820,13 @@ mod tests {
         assert_eq!(t.len(), 2);
         assert_eq!(t[0].name(), "Updater");
         assert_eq!(t[0].flag, Some("Runs from a Temp folder"));
-        assert!(t[0].action.to_ascii_lowercase().ends_with("x.exe"), "{}", t[0].action);
-        assert!(!t[0].action.contains(' '), "action must be program path only: {}", t[0].action);
+        // Resolve-or-redact: full path only when the file exists; else placeholder (+ safe basename).
+        assert!(
+            t[0].action.contains(crate::autoruns::UNRESOLVED_PROGRAM) || t[0].action.to_ascii_lowercase().ends_with("x.exe"),
+            "{}",
+            t[0].action
+        );
+        assert!(!t[0].action.contains("--"), "action must not keep args: {}", t[0].action);
         assert!(!t[1].enabled);
         assert_eq!(t[1].folder(), "\\Microsoft\\Windows\\Defrag");
         assert!(!t[1].action.contains("-c"), "task args must not remain: {}", t[1].action);

@@ -538,7 +538,8 @@ mod tests {
     fn flagged_task_prompt_text_strips_arguments() {
         let action = r#""C:\Users\dana\AppData\Local\Temp\helper.exe" --secret=UNIQUE_ARG_MARKER_42"#;
         let line = format_flagged_task_line(r"\Test\Helper", "Runs from a Temp folder", action, true).expect("quoted helper");
-        assert!(line.to_ascii_lowercase().contains("helper.exe"), "{line}");
+        // Linux preview: Windows paths do not resolve → placeholder (+ safe basename).
+        assert!(line.contains(crate::autoruns::UNRESOLVED_PROGRAM) || line.to_ascii_lowercase().contains("helper.exe"), "{line}");
         assert!(!line.contains("UNIQUE_ARG_MARKER_42"));
         assert!(!line.contains("--secret"));
 
@@ -548,16 +549,17 @@ mod tests {
         assert!(!line.to_ascii_lowercase().contains(r"c:\temp\helper.exe"), "{line}");
 
         let positional = r"C:\Tools\runner CASE42 C:\Temp\helper.exe";
-        let line = format_flagged_task_line(r"\Test\Pos", "flag", positional, true).expect("filename fallback");
+        let line = format_flagged_task_line(r"\Test\Pos", "flag", positional, true).expect("unresolved");
         assert!(!line.contains("CASE42"), "{line}");
         assert!(!line.to_ascii_lowercase().contains("helper.exe"), "{line}");
-        assert!(line.contains("runner"), "{line}");
+        assert!(line.contains(crate::autoruns::UNRESOLVED_PROGRAM), "{line}");
 
         let relative = r"C:\Tools\runner DOMAIN\CASE42 scripts\helper.exe";
-        let line = format_flagged_task_line(r"\Test\Rel", "flag", relative, true).expect("filename fallback");
+        let line = format_flagged_task_line(r"\Test\Rel", "flag", relative, true).expect("unresolved");
         assert!(!line.contains("CASE42"), "{line}");
         assert!(!line.contains("DOMAIN"), "{line}");
         assert!(!line.to_ascii_lowercase().contains("helper.exe"), "{line}");
+        assert!(line.contains(crate::autoruns::UNRESOLVED_PROGRAM), "{line}");
     }
 
     #[test]
