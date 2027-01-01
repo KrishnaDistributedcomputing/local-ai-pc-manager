@@ -325,7 +325,7 @@ pub(crate) fn code_box(ui: &mut Ui, id: &str, text: &str, max_h: f32) {
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             egui::ScrollArea::vertical().id_salt(id).max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
-                ui.add(egui::Label::new(RichText::new(text).monospace().size(12.0).color(TEXT())).wrap());
+                ui.add(egui::Label::new(RichText::new(text).monospace().size(theme::CAPTION).color(TEXT())).wrap());
             });
         });
 }
@@ -823,7 +823,7 @@ impl App {
             if let Some(r) = &rec.result {
                 ui.add_space(2.0);
                 ui.label(theme::h2("Summary"));
-                ui.add(egui::Label::new(RichText::new(&r.summary).color(TEXT()).size(14.0)).wrap());
+                ui.add(egui::Label::new(RichText::new(&r.summary).color(TEXT()).size(theme::BODY)).wrap());
                 if r.unstructured {
                     ui.label(caption("The model did not answer in the requested format; its text is shown as the summary."));
                 }

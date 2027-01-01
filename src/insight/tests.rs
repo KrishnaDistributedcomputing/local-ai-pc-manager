@@ -37,6 +37,7 @@ fn programs_are_added_together_by_name() {
     let g = groups(&rows, 6);
     let edge = g.iter().find(|x| x.name.eq_ignore_ascii_case("msedge.exe")).unwrap();
     assert_eq!(edge.count, 3);
+    assert_eq!(edge.friendly_name, "Microsoft Edge");
     assert!((edge.cpu - 6.0).abs() < 1e-4);
     assert_eq!(edge.top_cpu_pid, 2);
     assert_eq!(edge.top_mem_pid, 2);
@@ -80,7 +81,16 @@ fn reading(h: &History, now: i64, m: Metric, level: f32) -> Reading {
 fn the_sentences_say_how_often_when_and_who() {
     let h = hist(13, 5, |hour| if hour >= 16 { 100.0 } else { 40.0 });
     let now = DAY + 18 * 3600 - 1;
-    let edge = Group { name: "msedge.exe".into(), cpu: 6.0, mem_bytes: 5 * GB, count: 39, top_cpu_pid: 2, top_mem_pid: 2, is_self: false };
+    let edge = Group {
+        name: "msedge.exe".into(),
+        friendly_name: "Microsoft Edge".into(),
+        cpu: 6.0,
+        mem_bytes: 5 * GB,
+        count: 39,
+        top_cpu_pid: 2,
+        top_mem_pid: 2,
+        is_self: false,
+    };
     let s = sentences(
         reading(&h, now, Metric::Cpu, CPU_BUSY_PCT),
         reading(&h, now, Metric::Ram, RAM_TIGHT_PCT),
@@ -89,11 +99,11 @@ fn the_sentences_say_how_often_when_and_who() {
         32 * GB,
     );
     let t = s.join("\n");
-    assert!(t.contains("CPU was at 90% or more for 40% of the 5 h 00 min on record"), "{t}");
-    assert!(t.contains("busiest hour is around 4 PM (100% on average)") || t.contains("busiest hour is around 5 PM"), "{t}");
-    assert!(t.contains("Memory averaged 80% (peak 80%)"), "{t}");
-    assert!(t.contains("Right now the biggest CPU user is msedge.exe: 6% of the CPU, 39 processes together"), "{t}");
-    assert!(t.contains("biggest memory user is msedge.exe: 5.0 GB (16% of the memory) in 39 processes"), "{t}");
+    assert!(t.contains("CPU: often busy. Above 90% 40% of the time over the last"), "{t}");
+    assert!(t.contains("Busiest around 4 PM") || t.contains("Busiest around 5 PM"), "{t}");
+    assert!(t.contains("Memory: usually high. Averages 80%"), "{t}");
+    assert!(t.contains("Top CPU now: Microsoft Edge (39 processes, 6%)"), "{t}");
+    assert!(t.contains("Top memory now: Microsoft Edge, 5.0 GB across 39 processes"), "{t}");
     assert!(!t.contains("this app"));
 }
 
@@ -101,18 +111,27 @@ fn the_sentences_say_how_often_when_and_who() {
 fn a_calm_pc_gets_no_scary_sentences_and_a_short_history_gets_none() {
     let calm = hist(9, 3, |_| 20.0);
     let now = DAY + 12 * 3600 - 1;
-    let g = Group { name: "x.exe".into(), cpu: 3.0, mem_bytes: GB, count: 1, top_cpu_pid: 1, top_mem_pid: 1, is_self: true };
+    let g = Group {
+        name: "x.exe".into(),
+        friendly_name: "x".into(),
+        cpu: 3.0,
+        mem_bytes: GB,
+        count: 1,
+        top_cpu_pid: 1,
+        top_mem_pid: 1,
+        is_self: true,
+    };
     let ram = Reading { busy: Busy { covered: 180, over: 0 }, stat: None, hour: None };
     let t = sentences(reading(&calm, now, Metric::Cpu, CPU_BUSY_PCT), ram, Some(&g), Some(&g), 16 * GB).join("\n");
-    assert!(t.contains("CPU never reached 90% for a whole minute in the 3 h 00 min on record"), "{t}");
-    assert!(!t.contains("Right now the biggest CPU user"), "no cause for a problem that is not there: {t}");
+    assert!(t.contains("CPU: rarely busy. Above 90% never over the last"), "{t}");
+    assert!(!t.contains("Top CPU now"), "no cause for a problem that is not there: {t}");
     let tiny = hist(9, 0, |_| 100.0);
     let none = Reading { busy: Busy::default(), stat: None, hour: None };
     assert!(sentences(reading(&tiny, now, Metric::Cpu, 90.0), none, None, None, 0).is_empty());
     // our own program is named as such
     let busy = Reading { busy: Busy { covered: 100, over: 50 }, stat: None, hour: None };
     let t = sentences(busy, none, Some(&g), None, 0).join("\n");
-    assert!(t.contains("x.exe (this app)"), "{t}");
+    assert!(t.contains("x (this app)"), "{t}");
 }
 
 #[test]
@@ -126,10 +145,14 @@ fn small_helpers_read_naturally() {
     assert_eq!(span_text(320), "5 h 20 min");
     assert_eq!(span_text(1440 + 6 * 60), "1 day 6 h");
     assert_eq!(span_text(3 * 1440 + 60), "3 days 1 h");
+    assert_eq!(friendly_process_name("msedge.exe"), "Microsoft Edge");
+    assert_eq!(friendly_process_name("C:\\Path\\chrome.exe"), "Google Chrome");
+    assert_eq!(friendly_process_name("Snipwell.exe"), "Snipwell");
+    assert_eq!(span_days_decimal(320), "5 h 20 min");
+    assert_eq!(span_days_decimal(300), "5 h 00 min");
+    assert_eq!(span_days_decimal(6912), "4.8 days");
 }
 
-/// The real minutes.csv from the author's PC (Dec 2, 16:00-17:30) said CPU was at 100% for 93 minutes:
-/// the history format round-trips and the busy count sees it.
 #[test]
 fn the_real_file_format_gives_the_same_answer() {
     let mut lines = String::new();

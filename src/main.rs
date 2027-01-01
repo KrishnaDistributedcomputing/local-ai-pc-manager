@@ -470,11 +470,7 @@ impl App {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.add(egui::Label::new(theme::semi("Procwell").size(13.5)).extend());
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            theme::pill(ui, None, "Beta", AMBER());
-                            ui.label(theme::caption("Explained by AI"));
-                        });
+                        theme::pill(ui, None, "Preview", AMBER());
                     });
                 });
                 ui.add_space(16.0);
@@ -644,10 +640,10 @@ fn nav_item(ui: &mut egui::Ui, ic: &str, label: &str, selected: bool, badge: Opt
     };
     let icon_color = if selected { ACCENT() } else { text_color };
     p.text(rect.left_center() + Vec2::new(14.0, 0.0), Align2::LEFT_CENTER, ic, FontId::proportional(20.0), icon_color);
-    let font = if selected { FontId::new(14.0, theme::semibold_family()) } else { FontId::proportional(14.0) };
+    let font = if selected { FontId::new(theme::BODY, theme::semibold_family()) } else { FontId::proportional(theme::BODY) };
     p.text(rect.left_center() + Vec2::new(46.0, 0.0), Align2::LEFT_CENTER, label, font, text_color);
     if let Some((text, c)) = badge {
-        let galley = p.layout_no_wrap(text, FontId::new(12.0, theme::semibold_family()), c);
+        let galley = p.layout_no_wrap(text, FontId::new(theme::CAPTION, theme::semibold_family()), c);
         let pill =
             egui::Rect::from_center_size(rect.right_center() - Vec2::new(24.0, 0.0), Vec2::new((galley.size().x + 14.0).max(26.0), 20.0));
         p.rect_filled(pill, CornerRadius::same(8), theme::status_chip_bg(c));

@@ -198,7 +198,7 @@ impl App {
                 ui.horizontal_wrapped(|ui| {
                     for k in Kind::ALL {
                         let on = fb.draft.kind == k;
-                        let label = RichText::new(format!("{}  {}", kind_icon(k), k.label())).size(14.0);
+                        let label = RichText::new(format!("{}  {}", kind_icon(k), k.label())).size(theme::BODY);
                         if ui.selectable_label(on, label).clicked() && !on {
                             fb.draft.kind = k;
                             kind_changed = true;

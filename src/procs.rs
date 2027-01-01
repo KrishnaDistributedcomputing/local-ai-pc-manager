@@ -855,6 +855,33 @@ mod fmt_tests {
     use super::*;
 
     #[test]
+    fn cpu_brand_clock_and_subtitle_read_cleanly() {
+        let raw = "Intel(R) Core(TM) i7-11370H CPU @ 3.30GHz";
+        assert_eq!(clean_cpu_brand(raw), "Intel Core i7-11370H");
+        assert_eq!(clean_cpu_clock(raw).as_deref(), Some("3.3 GHz"));
+        assert_eq!(clean_cpu_clock("Intel Core i7 @ 3.30 GHz").as_deref(), Some("3.3 GHz"));
+        assert_eq!(clean_cpu_brand("11th Gen Intel(R) Core(TM) i7-11370H CPU @ 3.30GHz"), "Intel Core i7-11370H");
+        let amd = "AMD Ryzen 7 5800X 8-Core Processor";
+        assert_eq!(clean_cpu_brand(amd), "AMD Ryzen 7 5800X");
+        assert_eq!(clean_cpu_brand("AMD Ryzen(TM) 5 5600G with Radeon Graphics"), "AMD Ryzen 5 5600G");
+        assert_eq!(clean_cpu_brand("Unknown CPU"), "Unknown CPU");
+        assert_eq!(clean_cpu_brand(""), "Unknown CPU");
+        let sub = format_dashboard_subtitle(raw, 2_016_000);
+        assert!(sub.contains("Intel Core i7-11370H"), "{sub}");
+        assert!(sub.contains("3.3 GHz"), "{sub}");
+        assert!(sub.contains("Up 23 days, 8 hours"), "{sub}");
+    }
+
+    #[test]
+    fn friendly_uptime_uses_singular_and_plural() {
+        assert_eq!(fmt_uptime_friendly(86_400 + 8 * 3_600), "Up 1 day, 8 hours");
+        assert_eq!(fmt_uptime_friendly(23 * 86_400 + 8 * 3_600), "Up 23 days, 8 hours");
+        assert_eq!(fmt_uptime_friendly(5 * 3_600 + 12 * 60), "Up 5 hours, 12 minutes");
+        assert_eq!(fmt_uptime_friendly(35 * 60), "Up 35 minutes");
+        assert_eq!(fmt_uptime_friendly(60), "Up 1 minute");
+    }
+
+    #[test]
     fn sizes_and_rates_scale_sensibly() {
         assert_eq!(fmt_bytes(30_386_257_920), "28.3 GB");
         assert_eq!(fmt_bytes(445 * 1024), "445 KB");
@@ -878,6 +905,105 @@ pub fn fmt_uptime(secs: u64) -> String {
         format!("{h}h {m}m")
     } else {
         format!("{m}m")
+    }
+}
+
+/// User-facing uptime for the Dashboard subtitle: `Up 23 days, 8 hours`.
+pub fn fmt_uptime_friendly(secs: u64) -> String {
+    let d = secs / 86_400;
+    let h = (secs % 86_400) / 3_600;
+    let m = (secs % 3_600) / 60;
+    let plural = |n: u64, one: &str, many: &str| if n == 1 { one.to_owned() } else { format!("{n} {many}") };
+    if d > 0 {
+        format!("Up {}, {}", plural(d, "1 day", "days"), plural(h, "1 hour", "hours"))
+    } else if h > 0 {
+        format!("Up {}, {}", plural(h, "1 hour", "hours"), plural(m, "1 minute", "minutes"))
+    } else {
+        format!("Up {}", plural(m.max(1), "1 minute", "minutes"))
+    }
+}
+
+fn strip_gen_prefix(s: &str) -> String {
+    if let Some(i) = s.find("Gen ") {
+        let prefix = &s[..i];
+        if prefix.ends_with("th ") || prefix.ends_with("nd ") || prefix.ends_with("rd ") || prefix.ends_with("st ") {
+            return s[i + 4..].trim().to_owned();
+        }
+    }
+    s.trim().to_owned()
+}
+
+/// CPU marketing string without frequency: keeps Intel/AMD, drops (R)/(TM), Gen prefixes, and suffix noise.
+pub fn clean_cpu_brand(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("unknown cpu") {
+        return "Unknown CPU".to_owned();
+    }
+    let mut s = trimmed.to_owned();
+    if let Some(i) = s.find('@') {
+        s.truncate(i);
+    }
+    for junk in ["(R)", "(TM)", "(tm)"] {
+        s = s.replace(junk, "");
+    }
+    let mut s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    for suffix in [" CPU", " Processor", " with Radeon Graphics", " w/ Radeon Graphics"] {
+        while let Some(stripped) = s.strip_suffix(suffix) {
+            s = stripped.to_owned();
+        }
+    }
+    if let Some(i) = s.rfind(' ') {
+        let tail = &s[i + 1..];
+        if tail.ends_with("-Core") && tail.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+            s.truncate(i);
+        }
+    }
+    strip_gen_prefix(&s)
+}
+
+fn format_ghz(ghz: f64) -> String {
+    let mut s = format!("{ghz:.2}");
+    while s.contains('.') && (s.ends_with('0') || s.ends_with('.')) {
+        if s.ends_with('.') {
+            s.pop();
+            break;
+        }
+        s.pop();
+    }
+    format!("{s} GHz")
+}
+
+/// Parsed base clock from a WMI CPU string, e.g. `3.3 GHz`.
+pub fn clean_cpu_clock(raw: &str) -> Option<String> {
+    let lower = raw.to_ascii_lowercase();
+    let at = lower.find('@')?;
+    let rest = raw[at + 1..].trim();
+    let mut end = 0usize;
+    for (i, c) in rest.char_indices() {
+        if c.is_ascii_digit() || c == '.' {
+            end = i + c.len_utf8();
+        } else {
+            break;
+        }
+    }
+    let digits = rest.get(..end)?.trim();
+    if digits.is_empty() {
+        return None;
+    }
+    let ghz: f64 = digits.parse().ok()?;
+    if ghz <= 0.0 || !ghz.is_finite() {
+        return None;
+    }
+    Some(format_ghz(ghz))
+}
+
+/// Dashboard page subtitle: brand, optional clock, friendly uptime.
+pub fn format_dashboard_subtitle(brand_raw: &str, uptime_secs: u64) -> String {
+    let brand = clean_cpu_brand(brand_raw);
+    let up = fmt_uptime_friendly(uptime_secs);
+    match clean_cpu_clock(brand_raw) {
+        Some(ghz) => format!("{brand} · {ghz} · {up}"),
+        None => format!("{brand} · {up}"),
     }
 }
 

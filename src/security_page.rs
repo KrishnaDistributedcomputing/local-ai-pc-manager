@@ -79,7 +79,7 @@ impl App {
             notice(ui, AMBER(), |ui| {
                 ui.horizontal_wrapped(|ui| {
                     crate::graphics::spot_inline(ui, "permission", 40.0);
-                    ui.label(RichText::new(icon::WARNING).size(16.0).color(AMBER()));
+                    ui.label(RichText::new(icon::WARNING).size(theme::SECTION).color(AMBER()));
                     ui.label(
                         RichText::new(
                             "Not running as administrator. BitLocker, process paths and port owners may be incomplete. \

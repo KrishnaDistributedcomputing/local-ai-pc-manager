@@ -158,7 +158,13 @@ fn step_card(ui: &mut Ui, n: u32, title: &str, state: StepState, body: impl FnOn
                 StepState::Todo => (MUTED(), n.to_string()),
             };
             ui.painter().circle_filled(rect.center(), 14.0, color.gamma_multiply(0.22));
-            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::new(14.0, theme::semibold_family()), color);
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                glyph,
+                egui::FontId::new(theme::BODY, theme::semibold_family()),
+                color,
+            );
             ui.label(theme::h2(title).color(TEXT()));
             if state == StepState::Done {
                 pill(ui, None, "Done", GREEN());

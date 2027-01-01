@@ -132,7 +132,7 @@ fn error_card(ui: &mut Ui, what: &str, e: &str) {
         let spot = if lower.contains("denied") || lower.contains("admin") || lower.contains("privilege") { "permission" } else { "error" };
         crate::graphics::spot(ui, spot, 104.0);
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(icon::WARNING).size(16.0).color(AMBER()));
+            ui.label(RichText::new(icon::WARNING).size(theme::SECTION).color(AMBER()));
             ui.label(RichText::new(format!("{what}: {e}")).color(AMBER()));
         });
         crate::feedback::report_button(ui, what, &format!("{what}: {e}"));
@@ -706,7 +706,7 @@ impl App {
             notice(ui, AMBER(), |ui| {
                 ui.horizontal_wrapped(|ui| {
                     crate::graphics::spot_inline(ui, "permission", 40.0);
-                    ui.label(RichText::new(icon::SHIELD_WARNING).size(16.0).color(AMBER()));
+                    ui.label(RichText::new(icon::SHIELD_WARNING).size(theme::SECTION).color(AMBER()));
                     ui.label(
                         RichText::new(
                             "Starting, stopping and reconfiguring services needs administrator rights. Viewing works without them.",
@@ -1276,7 +1276,7 @@ impl App {
                     row.col(|ui| {
                         cell_text(
                             ui,
-                            num(t.action.as_str()).color(if t.flag.is_some() { AMBER() } else { MUTED() }).size(12.0),
+                            num(t.action.as_str()).color(if t.flag.is_some() { AMBER() } else { MUTED() }).size(theme::CAPTION),
                             t.action.as_str(),
                         )
                     });

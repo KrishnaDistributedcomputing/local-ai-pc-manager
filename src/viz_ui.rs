@@ -147,7 +147,7 @@ pub fn bubble_map(ui: &mut Ui, id: &str, bubbles: &[Bubble], height: f32, select
     p.rect_filled(rect, CornerRadius::same(12), theme::surface([18, 21, 27], [248, 249, 252]));
     p.rect_stroke(rect, CornerRadius::same(12), Stroke::new(1.0_f32, BORDER()), StrokeKind::Inside);
     if bubbles.is_empty() {
-        p.text(rect.center(), Align2::CENTER_CENTER, "Waiting for process data…", FontId::proportional(14.0), MUTED());
+        p.text(rect.center(), Align2::CENTER_CENTER, "Waiting for process data…", FontId::proportional(theme::BODY), MUTED());
         return None;
     }
     let max_mem = bubbles.iter().map(|b| b.mem).max().unwrap_or(1).max(1) as f64;
@@ -327,7 +327,7 @@ pub fn treemap(ui: &mut Ui, id: &str, tiles: &[Tile], height: f32) -> TileClick 
     let p = ui.painter().clone();
     p.rect_filled(rect, CornerRadius::same(12), theme::surface([18, 21, 27], [248, 249, 252]));
     if tiles.is_empty() {
-        p.text(rect.center(), Align2::CENTER_CENTER, "Nothing to show here.", FontId::proportional(14.0), MUTED());
+        p.text(rect.center(), Align2::CENTER_CENTER, "Nothing to show here.", FontId::proportional(theme::BODY), MUTED());
         return TileClick::None;
     }
     let mut order: Vec<usize> = (0..tiles.len()).collect();

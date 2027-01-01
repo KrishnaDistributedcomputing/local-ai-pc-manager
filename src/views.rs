@@ -256,7 +256,7 @@ pub fn sunburst(ui: &mut Ui, id: &str, root: &SunNode, height: f32) -> TileClick
     let p = ui.painter().clone();
     p.rect_filled(rect, CornerRadius::same(12), theme::surface([18, 21, 27], [248, 249, 252]));
     if root.children.is_empty() {
-        p.text(rect.center(), Align2::CENTER_CENTER, "Nothing to show here.", FontId::proportional(14.0), MUTED());
+        p.text(rect.center(), Align2::CENTER_CENTER, "Nothing to show here.", FontId::proportional(theme::BODY), MUTED());
         return TileClick::None;
     }
     let rings = 3usize;
@@ -327,12 +327,12 @@ pub fn sunburst(ui: &mut Ui, id: &str, root: &SunNode, height: f32) -> TileClick
     p.circle_stroke(center, hole - 2.0, Stroke::new(1.0_f32, theme::BORDER()));
     let total: f64 = root.children.iter().map(|c| c.value.max(0.0)).sum();
     let _ = total;
-    let cf = FontId::new(12.0, theme::semibold_family());
+    let cf = FontId::new(theme::CAPTION, theme::semibold_family());
     if let Some(l) = fit_text(&p, &root.label, &cf, (hole - 8.0) * 1.6, TEXT()) {
         p.text(center - Vec2::new(0.0, 8.0), Align2::CENTER_CENTER, l, cf, TEXT());
     }
     if !root.value_text.is_empty() {
-        let vf = FontId::new(12.0, theme::tabular_semibold_family());
+        let vf = FontId::new(theme::CAPTION, theme::tabular_semibold_family());
         if let Some(v) = fit_text(&p, &root.value_text, &vf, (hole - 8.0) * 1.6, MUTED()) {
             p.text(center + Vec2::new(0.0, 9.0), Align2::CENTER_CENTER, v, vf, MUTED());
         }
@@ -406,7 +406,7 @@ pub fn bar_list(ui: &mut Ui, id: &str, tiles: &[Tile]) -> TileClick {
         // Right-aligned value with a smaller muted unit, then the share.
         let share = if total > 0.0 { t.value * 100.0 / total } else { 0.0 };
         let share_txt = crate::procs::fmt_percent(share as f32);
-        let sf = FontId::new(12.0, theme::tabular_family());
+        let sf = FontId::new(theme::CAPTION, theme::tabular_family());
         let sw = 44.0;
         p.text(Pos2::new(rect.right() - 4.0, rect.center().y), Align2::RIGHT_CENTER, share_txt, sf, MUTED());
         let vf = FontId::new(12.5, theme::tabular_semibold_family());

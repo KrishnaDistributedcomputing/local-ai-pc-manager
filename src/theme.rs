@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 use std::collections::VecDeque;
 use std::f32::consts::{PI, TAU};
+use std::path::Path;
 use std::sync::Arc;
 
 use eframe::egui::{
@@ -179,7 +180,7 @@ impl TextSize {
         }
     }
 
-    /// egui zoom factor for this size. Default keeps the designed sizes (body text 14.5 px).
+    /// egui zoom factor for this size. Default keeps the designed sizes (body text 14 px).
     pub fn zoom(self) -> f32 {
         match self {
             TextSize::Small => 0.9,
@@ -377,6 +378,11 @@ pub fn level_color(frac: f32) -> Color32 {
 // ---------------------------------------------------------------------------------------------
 
 const INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+pub const PAGE_TITLE: f32 = 28.0;
+pub const SECTION: f32 = 16.0;
+pub const BODY: f32 = 14.0;
+pub const CAPTION: f32 = 12.0;
+
 const INTER_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
 const INTER_REGULAR_TABULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular-Tabular.ttf");
 const INTER_SEMIBOLD_TABULAR: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold-Tabular.ttf");
@@ -397,6 +403,30 @@ pub fn tabular_semibold_family() -> FontFamily {
     FontFamily::Name("tabular-semibold".into())
 }
 
+/// Bundled UI font bytes when Segoe is unavailable (non-Windows or missing files).
+pub struct UiFonts {
+    pub regular: Option<FontData>,
+    pub semibold: Option<FontData>,
+    pub source: &'static str,
+}
+
+/// Tries Segoe UI (variable, then classic). Never panics; returns empty fonts on failure.
+pub fn load_windows_ui_fonts(read: impl Fn(&Path) -> Option<Vec<u8>>) -> UiFonts {
+    let win = Path::new(r"C:\Windows\Fonts");
+    let var = win.join("SegUIVar.ttf");
+    if let Some(bytes) = read(&var) {
+        return UiFonts { regular: Some(FontData::from_owned(bytes)), semibold: None, source: "segoe-variable" };
+    }
+    let ui = win.join("segoeui.ttf");
+    let sb = win.join("seguisb.ttf");
+    let regular = read(&ui).map(FontData::from_owned);
+    let semibold = read(&sb).map(FontData::from_owned);
+    if regular.is_some() || semibold.is_some() {
+        return UiFonts { regular, semibold, source: "segoe" };
+    }
+    UiFonts { regular: None, semibold: None, source: "inter" }
+}
+
 fn load_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     let insert = |fonts: &mut FontDefinitions, name: &str, data: FontData| {
@@ -409,12 +439,40 @@ fn load_fonts(ctx: &egui::Context) {
     insert(&mut fonts, "jetbrains-mono", FontData::from_static(MONO_MEDIUM));
     fonts.font_data.insert("phosphor".to_owned(), Arc::new(FontData::from_static(PHOSPHOR)));
 
+    let ui_fonts = load_windows_ui_fonts(|p| std::fs::read(p).ok());
+    let mut prop_first: Vec<&str> = Vec::new();
+    let mut semi_first: Vec<&str> = Vec::new();
+    match ui_fonts.source {
+        "segoe-variable" => {
+            if let Some(reg) = ui_fonts.regular {
+                insert(&mut fonts, "segoe-var", reg);
+                prop_first.push("segoe-var");
+                semi_first.push("segoe-var");
+            }
+        }
+        "segoe" => {
+            if let Some(reg) = ui_fonts.regular {
+                insert(&mut fonts, "segoe-ui", reg);
+                prop_first.push("segoe-ui");
+            }
+            if let Some(sb) = ui_fonts.semibold {
+                insert(&mut fonts, "segoe-ui-semibold", sb);
+                semi_first.push("segoe-ui-semibold");
+            }
+        }
+        _ => {}
+    }
+    prop_first.push("inter");
+    semi_first.push("inter-semibold");
+    prop_first.push("phosphor");
+    semi_first.push("phosphor");
+
     let default_prop = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     let default_mono = fonts.families.get(&FontFamily::Monospace).cloned().unwrap_or_default();
     let with =
         |first: &[&str], rest: &[String]| -> Vec<String> { first.iter().map(|s| (*s).to_owned()).chain(rest.iter().cloned()).collect() };
-    fonts.families.insert(FontFamily::Proportional, with(&["inter", "phosphor"], &default_prop));
-    fonts.families.insert(semibold_family(), with(&["inter-semibold", "phosphor"], &default_prop));
+    fonts.families.insert(FontFamily::Proportional, with(&prop_first, &default_prop));
+    fonts.families.insert(semibold_family(), with(&semi_first, &default_prop));
     fonts.families.insert(tabular_family(), with(&["inter-tabular", "phosphor"], &default_prop));
     fonts.families.insert(tabular_semibold_family(), with(&["inter-semibold-tabular", "phosphor"], &default_prop));
     fonts.families.insert(FontFamily::Monospace, with(&["jetbrains-mono", "phosphor"], &default_mono));
@@ -496,11 +554,12 @@ fn apply_shared_style(s: &mut egui::Style) {
     s.spacing.scroll.fade = egui::style::ScrollFadeStyle { strength: 0.0, size: 0.0 };
     s.interaction.selectable_labels = false;
     let f = |size: f32| FontId::new(size, FontFamily::Proportional);
-    s.text_styles.insert(TextStyle::Heading, FontId::new(26.0, semibold_family()));
-    s.text_styles.insert(TextStyle::Body, f(14.5));
-    s.text_styles.insert(TextStyle::Button, f(14.0));
-    s.text_styles.insert(TextStyle::Small, f(12.0));
+    s.text_styles.insert(TextStyle::Heading, FontId::new(PAGE_TITLE, semibold_family()));
+    s.text_styles.insert(TextStyle::Body, f(BODY));
+    s.text_styles.insert(TextStyle::Button, f(BODY));
+    s.text_styles.insert(TextStyle::Small, f(CAPTION));
     s.text_styles.insert(TextStyle::Monospace, FontId::new(13.0, FontFamily::Monospace));
+    // lint-fonts: allow plot and code pitch
 }
 
 /// egui keeps separate light and dark styles. Writing only the active one left the other on
@@ -525,12 +584,12 @@ pub fn apply_theme(ctx: &egui::Context) {
 
 /// Semibold body text.
 pub fn semi(text: impl Into<String>) -> RichText {
-    RichText::new(text.into()).family(semibold_family())
+    RichText::new(text.into()).family(semibold_family()).size(BODY)
 }
 
-/// Section header: 16 px semibold.
+/// Section header.
 pub fn h2(text: impl Into<String>) -> RichText {
-    RichText::new(text.into()).family(semibold_family()).size(16.0)
+    RichText::new(text.into()).family(semibold_family()).size(SECTION)
 }
 
 /// Body text in the muted colour.
@@ -538,9 +597,9 @@ pub fn muted(text: impl Into<String>) -> RichText {
     RichText::new(text.into()).color(MUTED())
 }
 
-/// Caption: 12 px muted.
+/// Caption: muted secondary line.
 pub fn caption(text: impl Into<String>) -> RichText {
-    RichText::new(text.into()).size(12.0).color(MUTED())
+    RichText::new(text.into()).size(CAPTION).color(MUTED())
 }
 
 /// Normal body text in the full text colour (for labels that must always be easy to read).
@@ -1302,6 +1361,52 @@ mod widget_visuals_tests {
         assert_ne!(light.widgets.inactive.bg_fill, Color32::from_gray(230), "light inactive must not stay egui default grey");
         assert_ne!(light.selection.bg_fill, Color32::from_rgb(144, 209, 255), "light selection must not stay egui default #90d1ff");
         assert_fluent_widgets(egui::Theme::Light, true, light);
+    }
+}
+
+#[cfg(test)]
+mod font_loader_tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn segoe_variable_preferred_when_present() {
+        let fonts = load_windows_ui_fonts(|p| {
+            let name = p.file_name()?.to_str()?;
+            match name {
+                "SegUIVar.ttf" => Some(vec![9, 9, 9]),
+                "segoeui.ttf" => Some(vec![1, 2, 3]),
+                "seguisb.ttf" => Some(vec![4, 5, 6]),
+                _ => None,
+            }
+        });
+        assert_eq!(fonts.source, "segoe-variable");
+        assert!(fonts.regular.is_some());
+        assert!(fonts.semibold.is_none());
+    }
+
+    #[test]
+    fn segoe_classic_when_variable_missing() {
+        let fonts = load_windows_ui_fonts(|p| {
+            let name = p.file_name()?.to_str()?;
+            match name {
+                "SegUIVar.ttf" => None,
+                "segoeui.ttf" => Some(vec![1, 2, 3]),
+                "seguisb.ttf" => Some(vec![4, 5, 6]),
+                _ => None,
+            }
+        });
+        assert_eq!(fonts.source, "segoe");
+        assert!(fonts.regular.is_some());
+        assert!(fonts.semibold.is_some());
+    }
+
+    #[test]
+    fn inter_path_when_all_windows_fonts_missing() {
+        let fonts = load_windows_ui_fonts(|_p: &Path| None);
+        assert_eq!(fonts.source, "inter");
+        assert!(fonts.regular.is_none());
+        assert!(fonts.semibold.is_none());
     }
 }
 

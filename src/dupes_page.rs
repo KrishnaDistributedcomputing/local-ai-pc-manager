@@ -484,7 +484,7 @@ impl App {
                             ui.separator();
                             ui.label(semi(format!("{} {}  ·  {}  ·  {}", it.entry.name, it.entry.version, it.entry.scope.label(), size_text(it.entry.size_kb))));
                             ui.label(caption(format!("Keeps: {}", it.kept)));
-                            ui.add(egui::Label::new(RichText::new(&it.command).monospace().size(12.0).color(TEXT())).wrap());
+                            ui.add(egui::Label::new(RichText::new(&it.command).monospace().size(theme::CAPTION).color(TEXT())).wrap());
                             ui.label(caption(format!("Signature: {}{}", it.signature, if it.needs_admin { "  ·  needs administrator" } else { "" })));
                             for w in &it.warnings {
                                 ui.add(egui::Label::new(RichText::new(format!("{} {w}", icon::WARNING)).color(AMBER()).size(12.5)).wrap());
@@ -664,7 +664,7 @@ fn group_card(
                         .truncate(),
                     )
                     .on_hover_text(&m.entry.install_location);
-                    ui.add(egui::Label::new(RichText::new(&m.why).size(12.0).color(FAINT())).wrap());
+                    ui.add(egui::Label::new(RichText::new(&m.why).size(theme::CAPTION).color(FAINT())).wrap());
                 });
             });
         }

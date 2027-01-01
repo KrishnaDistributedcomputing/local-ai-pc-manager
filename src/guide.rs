@@ -458,7 +458,12 @@ impl App {
                     ui.add_space(8.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.label(RichText::new(format!("How {} works", g.title)).family(theme::semibold_family()).size(16.0).color(TEXT()));
+                        ui.label(
+                            RichText::new(format!("How {} works", g.title))
+                                .family(theme::semibold_family())
+                                .size(theme::SECTION)
+                                .color(TEXT()),
+                        );
                         ui.label(caption("Plain English, from this PC's code"));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -466,7 +471,7 @@ impl App {
                         if ui
                             .add_sized(
                                 Vec2::splat(28.0),
-                                egui::Button::new(RichText::new(icon::X).size(16.0).color(MUTED())).fill(Color32::TRANSPARENT),
+                                egui::Button::new(RichText::new(icon::X).size(theme::SECTION).color(MUTED())).fill(Color32::TRANSPARENT),
                             )
                             .on_hover_text("Close (Esc)")
                             .clicked()
@@ -759,7 +764,7 @@ fn section(ui: &mut Ui, heading: &str, body: &str) {
 
 fn kv(ui: &mut Ui, key: &str, value: &str) {
     ui.add_space(2.0);
-    ui.label(RichText::new(key).size(12.0).family(theme::semibold_family()).color(ACCENT()));
+    ui.label(RichText::new(key).size(theme::CAPTION).family(theme::semibold_family()).color(ACCENT()));
     ui.label(RichText::new(value).size(13.5).color(TEXT()));
     ui.add_space(8.0);
 }

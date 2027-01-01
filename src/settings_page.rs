@@ -29,7 +29,7 @@ impl App {
                 ui.vertical(|ui| {
                     let cur = theme::preference();
                     egui::ComboBox::from_id_salt("settings_appearance")
-                        .selected_text(RichText::new(cur.label()).size(14.0))
+                        .selected_text(RichText::new(cur.label()).size(theme::BODY))
                         .width(180.0)
                         .show_ui(ui, |ui| {
                             for p in theme::ThemePref::ALL {
@@ -58,7 +58,7 @@ impl App {
                 ui.vertical(|ui| {
                     let cur = theme::text_size();
                     egui::ComboBox::from_id_salt("settings_text_size")
-                        .selected_text(RichText::new(cur.label()).size(14.0))
+                        .selected_text(RichText::new(cur.label()).size(theme::BODY))
                         .width(160.0)
                         .show_ui(ui, |ui| {
                             for t in theme::TextSize::ALL {

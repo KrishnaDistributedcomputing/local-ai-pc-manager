@@ -255,7 +255,8 @@ pub fn banner(ui: &mut Ui, title: &str, subtitle: &str, right: &mut dyn FnMut(&m
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let radius = CornerRadius::same(12);
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    painter.rect_filled(rect, radius, theme::ART_BG());
+    let banner_fill = if theme::is_light() { theme::ART_BG() } else { theme::CARD() };
+    painter.rect_filled(rect, radius, banner_fill);
 
     let mut art_left = rect.left() + rect.width() * EMPTY_LEFT;
     if let Some(tex) = &tex {
@@ -286,21 +287,19 @@ pub fn banner(ui: &mut Ui, title: &str, subtitle: &str, right: &mut dyn FnMut(&m
     }
     painter.rect_stroke(rect, radius, Stroke::new(1.0_f32, theme::BORDER()), egui::StrokeKind::Inside);
 
-    // Text on the empty left part. The art background is light in both themes, so the text is dark.
-    let text_color = theme::ART_TEXT();
-    let muted = theme::ART_MUTE();
+    let text_color = if theme::is_light() { theme::ART_TEXT() } else { theme::TEXT() };
+    let muted = if theme::is_light() { theme::ART_MUTE() } else { theme::MUTED() };
     let pad = 20.0;
     let text_w = (art_left - rect.left() - pad * 1.5).max(120.0);
     let compact = height < 100.0;
-    let title_size = if compact { 21.0 } else { 26.0 };
     let left = rect.left() + pad;
 
     // Lay out title, subtitle and buttons, and centre the block vertically.
-    let title_galley = painter.layout(title.to_owned(), FontId::new(title_size, semibold_family()), text_color, text_w);
+    let title_galley = painter.layout(title.to_owned(), FontId::new(theme::PAGE_TITLE, semibold_family()), text_color, text_w);
     let sub_galley = if subtitle.is_empty() {
         None
     } else {
-        Some(painter.layout(subtitle.to_owned(), FontId::proportional(if compact { 12.5 } else { 13.5 }), muted, text_w))
+        Some(painter.layout(subtitle.to_owned(), FontId::proportional(theme::CAPTION), muted, text_w))
     };
     let mut block_h = title_galley.size().y + sub_galley.as_ref().map_or(0.0, |g| g.size().y + 3.0);
     let buttons_h = 28.0;
@@ -444,7 +443,8 @@ pub fn welcome_window(ctx: &egui::Context) {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let hero_h = (w * 9.0 / 16.0).min(screen.height() * 0.45);
                 let (hero, _) = ui.allocate_exact_size(vec2(w, hero_h), Sense::hover());
-                ui.painter().rect_filled(hero, CornerRadius { nw: 16, ne: 16, sw: 0, se: 0 }, theme::ART_BG());
+                let hero_bg = if theme::is_light() { theme::ART_BG() } else { theme::SOFT() };
+                ui.painter().rect_filled(hero, CornerRadius { nw: 16, ne: 16, sw: 0, se: 0 }, hero_bg);
                 if !paint_extra(ui, "welcome-hero", hero) {
                     // No hero imported yet: show the app logo instead.
                     let logo = Rect::from_center_size(hero.center(), Vec2::splat((hero_h * 0.55).min(180.0)));
@@ -459,13 +459,15 @@ pub fn welcome_window(ctx: &egui::Context) {
                 }
                 egui::Frame::new().inner_margin(egui::Margin::symmetric(28, 22)).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.0;
-                    ui.label(egui::RichText::new("Welcome to Procwell").size(26.0).family(semibold_family()).color(theme::TEXT()));
+                    ui.label(
+                        egui::RichText::new("Welcome to Procwell").size(theme::PAGE_TITLE).family(semibold_family()).color(theme::TEXT()),
+                    );
                     ui.label(
                         egui::RichText::new(
                             "See what your PC is doing, understand it in plain words, and fix small problems safely. \
                              Everything runs on this PC, and nothing changes unless you confirm it.",
                         )
-                        .size(14.0)
+                        .size(theme::BODY)
                         .color(theme::MUTED()),
                     );
                     ui.add_space(6.0);
@@ -475,7 +477,7 @@ pub fn welcome_window(ctx: &egui::Context) {
                         (crate::icons::CHAT_CIRCLE_DOTS, "Chat with your PC, using a local AI model if you have one"),
                     ] {
                         ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(icon).size(16.0).color(theme::ACCENT()));
+                            ui.label(egui::RichText::new(icon).size(theme::SECTION).color(theme::ACCENT()));
                             ui.add_space(4.0);
                             ui.label(egui::RichText::new(text).size(13.5).color(theme::TEXT()));
                         });
@@ -552,7 +554,8 @@ pub fn about_window(ctx: &egui::Context) {
             ui.spacing_mut().item_spacing.y = 0.0;
             if extra("about").is_some() {
                 let (banner, _) = ui.allocate_exact_size(vec2(w, w / 3.0), Sense::hover());
-                ui.painter().rect_filled(banner, CornerRadius { nw: 16, ne: 16, sw: 0, se: 0 }, theme::ART_BG());
+                let hero_bg = if theme::is_light() { theme::ART_BG() } else { theme::SOFT() };
+                ui.painter().rect_filled(banner, CornerRadius { nw: 16, ne: 16, sw: 0, se: 0 }, hero_bg);
                 paint_extra(ui, "about", banner);
             }
             egui::Frame::new().inner_margin(egui::Margin::symmetric(28, 22)).show(ui, |ui| {

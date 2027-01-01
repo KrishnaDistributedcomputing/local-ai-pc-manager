@@ -5,7 +5,7 @@ use crate::icons as icon;
 use eframe::egui::{self, Align, Align2, Color32, CornerRadius, FontId, Layout, RichText, Sense, Stroke, Ui, Vec2};
 use egui_extras::{Column, TableBuilder};
 
-use crate::procs::{self, fmt_bps, fmt_bytes, fmt_uptime, Priority, ProcRow, Protection, Sample};
+use crate::procs::{self, fmt_bps, fmt_bytes, fmt_uptime, format_dashboard_subtitle, Priority, ProcRow, Protection, Sample};
 use crate::security::{self, grade};
 use crate::theme::{
     self, caption, card, card_eq, chart, gauge, h2, hbar, icon_badge, level_color, muted, num, page_title, pill, semi, sparkline,
@@ -86,7 +86,7 @@ impl App {
     pub(crate) fn dashboard_ui(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 16.0;
         let s = &self.sampler;
-        page_title(ui, icon::SQUARES_FOUR, "Dashboard", &format!("{}  ·  up {}", s.cpu_brand, fmt_uptime(s.uptime_secs)));
+        page_title(ui, icon::SQUARES_FOUR, "Dashboard", &format_dashboard_subtitle(&s.cpu_brand, s.uptime_secs));
 
         let mut open_security = false;
         card(ui, |ui| {
@@ -159,10 +159,9 @@ impl App {
                         ui,
                         "g_cpu",
                         icon::CPU,
-                        "CPU",
+                        "CPU usage",
                         s.total_cpu / 100.0,
                         &format!("{:.0}%", s.total_cpu),
-                        "usage",
                         &format!("{} logical cores", s.per_core.len()),
                         &history_of(h, |p| f64::from(p.cpu)),
                         100.0,
@@ -173,10 +172,9 @@ impl App {
                         ui,
                         "g_mem",
                         icon::MEMORY,
-                        "Memory",
+                        "Memory in use",
                         mem_frac,
                         &format!("{:.0}%", mem_frac * 100.0),
-                        "in use",
                         &format!("{} of {}", fmt_bytes(s.mem_used), fmt_bytes(s.mem_total)),
                         &history_of(h, |p| p.mem as f64),
                         s.mem_total as f32,
@@ -187,10 +185,9 @@ impl App {
                         ui,
                         "g_disk",
                         icon::HARD_DRIVES,
-                        &format!("Disk {sys_drive}"),
+                        &format!("Disk {sys_drive} used"),
                         disk_frac,
                         &format!("{:.0}%", disk_frac * 100.0),
-                        "used",
                         &disk_sub,
                         &disk_hist,
                         disk_peak,
@@ -204,7 +201,6 @@ impl App {
                         "Network",
                         net_frac,
                         &fmt_bps(net_now),
-                        "throughput",
                         &format!("↓ {}   ↑ {}", fmt_bps(s.net_down_bps), fmt_bps(s.net_up_bps)),
                         &net_hist,
                         net_peak,
@@ -526,7 +522,7 @@ impl App {
                 let body = |ui: &mut Ui| {
                     ui.label(t);
                     if active {
-                        ui.label(RichText::new(icon::CARET_DOWN).size(12.0).color(ACCENT()));
+                        ui.label(RichText::new(icon::CARET_DOWN).size(theme::CAPTION).color(ACCENT()));
                     }
                 };
                 if right {
@@ -668,11 +664,11 @@ impl App {
                             ui.label(
                                 RichText::new(format!("{:.0}%", s.total_cpu))
                                     .family(theme::semibold_family())
-                                    .size(16.0)
+                                    .size(theme::SECTION)
                                     .color(level_color(s.total_cpu / 100.0)),
                             );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(caption(format!("up {}", fmt_uptime(s.uptime_secs))));
+                                ui.label(caption(format!("Up {}", fmt_uptime(s.uptime_secs))));
                             });
                         });
                         ui.label(caption(&s.cpu_brand));
@@ -897,10 +893,9 @@ fn gauge_card(
     ui: &mut Ui,
     id: &str,
     ic: &str,
-    title: &str,
+    label: &str,
     frac: f32,
     value: &str,
-    label: &str,
     sub: &str,
     spark: &[f32],
     spark_max: f32,
@@ -911,13 +906,10 @@ fn gauge_card(
         ui.spacing_mut().item_spacing.y = 6.0;
         ui.horizontal(|ui| {
             icon_badge(ui, ic, color, 26.0);
-            ui.label(semi(title));
-        });
-        // Big, clear number with a short caption, like a Windows 11 Settings stat tile.
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            theme::value_label(ui, value, 32.0, true, TEXT());
-            ui.label(caption(label));
+            ui.vertical(|ui| {
+                ui.label(caption(label));
+                theme::value_label(ui, value, 32.0, true, TEXT()); // lint-fonts: allow dashboard gauge value
+            });
         });
         meter_bar(ui, frac, color);
         ui.label(caption(sub));
@@ -980,12 +972,18 @@ fn browser_tile(ui: &mut Ui, name: &str, tex: Option<&egui::TextureHandle>, path
             p.text(c + Vec2::new(0.0, 1.0), Align2::CENTER_CENTER, letter, FontId::new(38.0, theme::semibold_family()), theme::ON_ACCENT());
         }
     }
-    p.text(rect.center_top() + Vec2::new(0.0, 142.0), Align2::CENTER_CENTER, name, FontId::new(16.0, theme::semibold_family()), TEXT());
+    p.text(
+        rect.center_top() + Vec2::new(0.0, 142.0),
+        Align2::CENTER_CENTER,
+        name,
+        FontId::new(theme::SECTION, theme::semibold_family()),
+        TEXT(),
+    );
     p.text(
         rect.center_top() + Vec2::new(0.0, 168.0),
         Align2::CENTER_CENTER,
         if with_url { "Launch and open address" } else { "Click to launch" },
-        FontId::proportional(12.0),
+        FontId::proportional(theme::CAPTION),
         if hovered { color } else { MUTED() },
     );
     if hovered {
