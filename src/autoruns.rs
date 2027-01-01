@@ -62,12 +62,15 @@ const RESOLVABLE_EXTS: &[&str] = &[".exe", ".com", ".bat", ".cmd", ".lnk", ".sys
 /// Program path from a Run-key command or a task action, without arguments.
 ///
 /// Allow-list only — nothing after the executable is ever kept:
-/// - (a) Quoted: the quoted segment only (unmatched quotes → [`COMMAND_HIDDEN`]).
+/// - (a) Quoted: the quoted segment must itself be a plausible executable path (ends at a program
+///   extension). A whole command inside one pair of quotes (`"C:\Tools\agent.exe --token=X"`) is
+///   truncated to the first extension prefix that resolves, or redacted — never exported raw.
+///   Unmatched quotes → [`COMMAND_HIDDEN`].
 /// - (b) Unquoted: the **shortest** prefix ending in a known program extension at a **separator**
 ///   boundary that resolves to an existing local file or a known system binary. The remainder
 ///   after that prefix must be empty or start with a separator (and is never exported).
 ///   Unquoted resolved candidates must not contain whitespace/control after the drive/dir
-///   portion unless the whole candidate is a real on-disk path (quoted paths may keep spaces).
+///   portion unless the whole candidate is a real on-disk path.
 /// - Otherwise: the file name of the first separator-delimited token (or of an embedded exe
 ///   boundary inside a glued token), or [`COMMAND_HIDDEN`].
 ///
@@ -82,7 +85,7 @@ pub fn program_from_command(cmd: &str) -> String {
 
     if let Some(rest) = cmd.strip_prefix('"') {
         return match rest.split_once('"') {
-            Some((path, _)) => expand_windows_vars(trim_separators(path)),
+            Some((path, _)) => program_from_quoted_interior(path),
             None => COMMAND_HIDDEN.to_owned(),
         };
     }
@@ -92,6 +95,94 @@ pub fn program_from_command(cmd: &str) -> String {
     }
 
     first_token_file_name(cmd).unwrap_or_else(|| COMMAND_HIDDEN.to_owned())
+}
+
+/// Quoted Run-key / task interiors. Keep a clean path ending at an extension; never keep args that
+/// were stuffed inside the same quotes as the executable.
+fn program_from_quoted_interior(interior: &str) -> String {
+    let path = expand_windows_vars(trim_separators(interior));
+    if path.is_empty() {
+        return String::new();
+    }
+    // Same shortest-prefix rule as unquoted (`cmd.exe /c …\.cmd` → `cmd.exe`).
+    if let Some(resolved) = shortest_resolvable_exe_prefix(&path) {
+        return resolved;
+    }
+    let Some(end) = first_exe_extension_end(&path) else {
+        return COMMAND_HIDDEN.to_owned();
+    };
+    let prefix = trim_separators(&path[..end]);
+    let rem = &path[end..];
+    if !rem.is_empty() {
+        // Extension then more text, and the prefix did not resolve → redact.
+        return COMMAND_HIDDEN.to_owned();
+    }
+    // Ends at an extension. Keep only a plausible single path (`Program Files\…\app.exe`).
+    // Whole commands stuffed into one quote pair (`runner /c …`, `runner DOMAIN\x scripts\y.exe`) redact.
+    if !plausible_quoted_single_path(prefix) {
+        return COMMAND_HIDDEN.to_owned();
+    }
+    prefix.to_owned()
+}
+
+fn looks_like_glued_arg_start(rem: &str) -> bool {
+    rem.chars().next().is_some_and(|c| matches!(c, '-' | '/' | '=' | ',' | '|' | '&' | '>' | '<' | '('))
+}
+
+/// True when a separator is followed by `-`, `/`, or `=` — classic in-quote argument shape.
+fn quoted_interior_has_arg_pattern(path: &str) -> bool {
+    let mut after_sep = false;
+    for c in path.chars() {
+        if is_command_separator(c) {
+            after_sep = true;
+            continue;
+        }
+        if after_sep {
+            if matches!(c, '-' | '/' | '=') {
+                return true;
+            }
+            after_sep = false;
+        }
+    }
+    false
+}
+
+/// A quoted path may include spaces inside at most one path component (`Program Files`). More than
+/// one spaced component, or separator-then-`-`/`/`/`=`, means the quotes held a whole command.
+fn plausible_quoted_single_path(path: &str) -> bool {
+    if quoted_interior_has_arg_pattern(path) {
+        return false;
+    }
+    let mut spaced_components = 0usize;
+    for comp in path.split(['\\', '/']) {
+        if comp.chars().any(is_command_separator) {
+            spaced_components += 1;
+            if spaced_components > 1 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Byte index just past the first program extension that ends the path or is followed by a
+/// separator / glued-arg marker.
+fn first_exe_extension_end(s: &str) -> Option<usize> {
+    let lower = s.to_ascii_lowercase();
+    let mut best: Option<usize> = None;
+    for ext in RESOLVABLE_EXTS {
+        let mut from = 0;
+        while let Some(i) = lower[from..].find(ext) {
+            let at = from + i + ext.len();
+            let ok = at == lower.len()
+                || s[at..].chars().next().is_some_and(|c| is_command_separator(c) || looks_like_glued_arg_start(&s[at..]));
+            if ok {
+                best = Some(best.map_or(at, |b| b.min(at)));
+            }
+            from = from + i + 1;
+        }
+    }
+    best
 }
 
 fn trim_separators(s: &str) -> &str {
@@ -485,6 +576,42 @@ mod tests {
         assert_eq!(program_from_command(r#""C:\Tools\app.exe --secret=X"#), COMMAND_HIDDEN);
     }
 
+    /// Whole command inside one pair of quotes (Run keys / tasks) must not export args.
+    #[test]
+    fn quoted_whole_command_never_keeps_arguments() {
+        std::env::set_var("SystemRoot", r"C:\Windows");
+        const MARKER: &str = "PRIVATE_MARKER";
+        // Fully quoted executable + args — must not keep the token.
+        let program = program_from_command(&format!(r#""C:\Tools\agent.exe --token={MARKER}""#));
+        assert!(!program.contains(MARKER), "{program}");
+        assert!(!program.contains("--token"), "{program}");
+        assert_eq!(program, COMMAND_HIDDEN);
+
+        // Quoted path with spaces and no args — keep the path.
+        let program = program_from_command(r#""C:\Program Files\Vendor\app.exe""#);
+        assert_eq!(program, r"C:\Program Files\Vendor\app.exe");
+
+        // Quoted system launcher with /c script — keep only cmd.exe.
+        let program = program_from_command(r#""C:\Windows\System32\cmd.exe /c C:\Windows\System32\PRIVATE_MARKER_logon.cmd""#);
+        assert_eq!(program, r"C:\Windows\System32\cmd.exe");
+        assert!(!program.contains(MARKER));
+        assert!(!program.contains("/c"));
+        assert!(!program.to_ascii_lowercase().contains(".cmd"));
+
+        let program = program_from_command(&format!(r#""C:\WINDOWS\system32\cmd.exe /c C:\Temp\{MARKER}\backup.cmd""#));
+        assert_eq!(program.to_ascii_lowercase(), r"c:\windows\system32\cmd.exe");
+        assert!(!program.contains(MARKER));
+
+        // Non-resolving launcher with /c …\.cmd inside one quote pair → redact (never keep .cmd path).
+        let program = program_from_command(&format!(r#""C:\Tools\runner /c C:\Temp\{MARKER}\backup.cmd""#));
+        assert_eq!(program, COMMAND_HIDDEN);
+        assert!(!program.contains(MARKER));
+
+        let program = program_from_command(&format!(r#""C:\Tools\runner DOMAIN\{MARKER} scripts\helper.exe""#));
+        assert_eq!(program, COMMAND_HIDDEN);
+        assert!(!program.contains(MARKER));
+    }
+
     #[test]
     fn existing_file_prefix_is_exported_without_args() {
         let dir = std::env::temp_dir().join(format!("procwell-autoruns-{}", std::process::id()));
@@ -522,6 +649,10 @@ mod tests {
             format!(r#"C:\Windows\System32\cmd.exe /c C:\Temp\{MARKER}\backup.cmd"#),
             format!(r#"C:\WINDOWS\system32\cmd.exe /c C:\WINDOWS\system32\{MARKER}_logon.cmd"#),
             format!(r#"C:\Windows\System32\cmd.exe /c C:\Windows\System32\{MARKER}_logon.cmd"#),
+            format!(r#""C:\Tools\agent.exe --token={MARKER}""#),
+            r#""C:\Tools\agent.exe --token=PRIVATE_MARKER""#.to_owned(),
+            format!(r#""C:\Windows\System32\cmd.exe /c C:\Windows\System32\{MARKER}_logon.cmd""#),
+            r#""C:\Program Files\Vendor\app.exe""#.to_owned(),
             format!(r#"rundll32.exe x.dll,Entry {MARKER}"#),
             format!(r#"powershell.exe -File C:\x.ps1 -Token {MARKER}"#),
             format!(r#"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -File C:\Temp\{MARKER}.ps1"#),

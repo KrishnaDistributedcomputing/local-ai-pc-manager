@@ -465,9 +465,23 @@ pub const MAX_EVENTS: usize = 500;
 /// More scheduled tasks than this are ignored (a real PC has a few hundred).
 pub const MAX_TASKS: usize = 20_000;
 
+/// XML 1.0 Char production — drop U+FFFE / U+FFFF and other gaps before parse so one bad
+/// provider/message character cannot refuse the whole wevtutil batch.
+fn is_xml10_char(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\r')
+        || ('\u{20}'..='\u{D7FF}').contains(&c)
+        || ('\u{E000}'..='\u{FFFD}').contains(&c)
+        || ('\u{10000}'..='\u{10FFFF}').contains(&c)
+}
+
+fn strip_non_xml10_chars(s: &str) -> String {
+    s.chars().filter(|&c| is_xml10_char(c)).collect()
+}
+
 /// Parses `wevtutil qe ... /f:RenderedXml` output (a sequence of `<Event>` elements).
 pub fn parse_events(xml: &str, security: bool) -> Result<Vec<Event>, String> {
-    let wrapped = format!("<Events>{}</Events>", xml.trim_start_matches('\u{feff}'));
+    let cleaned = strip_non_xml10_chars(xml.trim_start_matches('\u{feff}'));
+    let wrapped = format!("<Events>{cleaned}</Events>");
     // No DTDs (so no entity tricks) and a cap on the number of nodes.
     let opts = roxmltree::ParsingOptions { allow_dtd: false, nodes_limit: 2_000_000, ..Default::default() };
     let doc = roxmltree::Document::parse_with_options(&wrapped, opts).map_err(|e| format!("could not read the event log output: {e}"))?;
@@ -863,6 +877,17 @@ mod tests {
         let e = parse_events(&xml, false).unwrap();
         assert_eq!(e[0].source, "A B");
         assert!(e[0].message.len() <= 4000);
+    }
+
+    /// CI seed from `fuzz_events_wellformed` on `de141f0`: provider `"\u{fffe}"` is not an XML 1.0
+    /// Char. Strip it so the event still parses; do not refuse the whole batch.
+    #[test]
+    fn event_xml_noncharacter_fffe_in_provider_is_stripped() {
+        let xml = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name=\"\u{fffe}\"/><EventID>0</EventID><Level>0</Level><TimeCreated SystemTime=\"0000-00-00T00:00:00.0Z\"/></System><RenderingInfo Culture='en-US'><Message></Message></RenderingInfo></Event>";
+        let e = parse_events(xml, false).expect("U+FFFE must not refuse well-tagged event XML");
+        assert_eq!(e.len(), 1);
+        assert_eq!(e[0].id, 0);
+        assert!(e[0].source.is_empty() || !e[0].source.contains('\u{fffe}'));
     }
 
     #[test]

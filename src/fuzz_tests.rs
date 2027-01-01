@@ -65,10 +65,19 @@ fn nasty_text() -> impl Strategy<Value = String> {
     prop::collection::vec(piece, 0..12).prop_map(|v| v.concat())
 }
 
+fn is_xml10_char(c: char) -> bool {
+    // XML 1.0 Char ::= #x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]
+    // U+FFFE / U+FFFF (and other gaps) are not allowed even escaped.
+    matches!(c, '\t' | '\n' | '\r')
+        || ('\u{20}'..='\u{D7FF}').contains(&c)
+        || ('\u{E000}'..='\u{FFFD}').contains(&c)
+        || ('\u{10000}'..='\u{10FFFF}').contains(&c)
+}
+
 fn xml_escape(s: &str) -> String {
-    // XML 1.0 cannot carry most C0 controls even escaped; wevtutil never emits them.
+    // Only emit XML 1.0 Char; wevtutil never emits the rest. CI seed: provider "\u{fffe}".
     s.chars()
-        .filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r'))
+        .filter(|&c| is_xml10_char(c))
         .map(|c| match c {
             '&' => "&amp;".to_owned(),
             '<' => "&lt;".to_owned(),
@@ -212,6 +221,18 @@ fn write_csv(rows: &[Vec<String>]) -> String {
     String::from_utf8(w.into_inner().unwrap()).unwrap()
 }
 
+/// Exact CI shrinking seed from `de141f0` Linux failure of `fuzz_events_wellformed`.
+#[test]
+fn fuzz_events_wellformed_regression_fffe_provider() {
+    let evs =
+        [FakeEvent { provider: "\u{fffe}".to_owned(), id: 0, level: 0, time: "0000-00-00T00:00:00.0Z".to_owned(), message: String::new() }];
+    let xml = render_events(&evs);
+    assert!(xml.chars().all(is_xml10_char), "{xml:?}");
+    let out = parse_events(&xml, false).expect("regression seed must parse");
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].id, 0);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
 
@@ -227,6 +248,8 @@ proptest! {
     #[test]
     fn fuzz_events_wellformed(evs in prop::collection::vec(fake_event(), 0..30), security in any::<bool>()) {
         let xml = render_events(&evs);
+        // render_events must only emit XML 1.0 Char (CI regression: provider "\u{fffe}").
+        prop_assert!(xml.chars().all(is_xml10_char), "rendered XML contains a non-XML character");
         let out = parse_events(&xml, security).expect("well-formed event XML must parse");
         prop_assert_eq!(out.len(), evs.len().min(MAX_EVENTS * 2));
         for (got, want) in out.iter().zip(&evs) {
@@ -494,30 +517,49 @@ proptest! {
         sep in command_separator(),
         args in arg_seed("EXPORT_RAW_ARG_MARKER_ZZ9"),
         quote_program in any::<bool>(),
+        quote_whole in any::<bool>(),
     ) {
         const MARKER: &str = "EXPORT_RAW_ARG_MARKER_ZZ9";
+        const PRIVATE: &str = "PRIVATE_MARKER";
         std::env::set_var("SystemRoot", r"C:\Windows");
         let prog = if quote_program { format!("\"{program}\"") } else { program.clone() };
-        let raw = format!("{prog}{sep}{args}");
+        let raw = if quote_whole {
+            // Whole command inside one pair of quotes (Run-key / task shape).
+            format!("\"{program}{sep}{args}\"")
+        } else {
+            format!("{prog}{sep}{args}")
+        };
+        let private_shapes = [
+            format!(r#""C:\Tools\agent.exe --token={PRIVATE}""#),
+            format!(r#""{program}{sep}/c C:\Temp\{PRIVATE}\backup.cmd""#),
+            r#""C:\Program Files\Vendor\app.exe""#.to_owned(),
+        ];
         let variants = [
             raw.clone(),
             clip_text(&raw, 4000),
             crate::safety::clean_registry_text(&raw),
+            private_shapes[0].clone(),
+            private_shapes[1].clone(),
+            private_shapes[2].clone(),
         ];
         for cmd in &variants {
             let program_out = crate::autoruns::program_from_command(cmd);
             prop_assert!(!program_out.contains(MARKER), "program_from_command leaked from {cmd:?} → {program_out:?}");
+            prop_assert!(!program_out.contains(PRIVATE), "PRIVATE_MARKER leaked from {cmd:?} → {program_out:?}");
             prop_assert!(!program_out.contains("--token"), "token leaked from {cmd:?} → {program_out:?}");
 
             let line = crate::know_ingest::format_task_index_line(r"\Test\Fuzz", cmd, true, Some("Runs from a Temp folder"));
             prop_assert!(!line.contains(MARKER), "Know my PC leaked: {line}");
+            prop_assert!(!line.contains(PRIVATE), "Know my PC PRIVATE leaked: {line}");
 
             if let Some(agent) = crate::agent_tools::format_flagged_task_line(r"\Test\Fuzz", "flag", cmd, true) {
                 prop_assert!(!agent.contains(MARKER), "agent prompt leaked: {agent}");
+                prop_assert!(!agent.contains(PRIVATE), "agent PRIVATE leaked: {agent}");
             }
 
             let svc = crate::autoruns::service_program(cmd);
             prop_assert!(!svc.contains(MARKER), "service_program leaked from {cmd:?} → {svc:?}");
+            prop_assert!(!svc.contains(PRIVATE), "service_program PRIVATE leaked from {cmd:?} → {svc:?}");
         }
 
         // schtasks CSV ingestion (clip_text on the Task To Run column, then program_from_command).
@@ -528,6 +570,7 @@ proptest! {
         );
         for t in parse_schtasks_csv(&csv) {
             prop_assert!(!t.action.contains(MARKER), "schtasks action leaked: {}", t.action);
+            prop_assert!(!t.action.contains(PRIVATE), "schtasks PRIVATE leaked: {}", t.action);
         }
     }
 }
