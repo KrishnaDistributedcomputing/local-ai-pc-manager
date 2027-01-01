@@ -1,8 +1,8 @@
 # Procwell [![Beta](https://img.shields.io/badge/status-beta-orange)](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager)
 
 *Formerly **Process Manager**, **Local AI PC Manager** and, before that, **Windows Toolbox**.* A single-file Windows desktop app (Rust, egui) that watches, checks and explains **your own PC**.
-It can also use **local AI models** (Ollama) to do it privately: chat about your PC, ask questions of your own files, run scheduled
-AI "agents", and supervise a GPU training job while you are away.
+It can also use **local AI models** (Ollama) to do it privately: chat about your PC, ask questions of your own files, and run scheduled
+AI "agents".
 
 It manages **this PC only**: no server, no installed service, no driver, no telemetry. Everything is read-only until you click an
 action and confirm it.
@@ -23,7 +23,7 @@ action and confirm it.
 
 ## Download
 
-Procwell 0.11.0 and later name the files `procwell-<version>-win32-x64.exe`, `.vsix` and `.mcpb`. The links below are the v0.14.0 release (marked *pre-release* while Procwell is in beta).
+Procwell 0.11.0 and later name the files `procwell-<version>-win32-x64.exe`, `.vsix` and `.mcpb`. The links below are the latest **published** GitHub release (**v0.14.0**, marked *pre-release* while Procwell is in beta). The source on `main` may already be a newer development version; check `Cargo.toml` for that.
 
 | Get | Download | Size |
 | --- | --- | --- |
@@ -103,8 +103,9 @@ model reply on the same process. Rust was chosen for that job, not as a slogan.
 
 - **Memory safety without a garbage collector.** The UI thread stays short; background work (sampler, self-healing, chat streaming) runs on ordinary threads. The type system prevents data races between them. There is no GC pause
   in the middle of a sample or a streamed token.
-- **One native exe, no runtime to install.** A release build is a single `procwell.exe`. The signed v0.9.9 build is
-  **22,475,896 bytes (21.4 MB)**. There is no .NET, Python or Node runtime, no bundled Chromium, and no installer. Settings
+- **One native exe, no runtime to install.** A release build is a single `procwell.exe`. For a recent size, check the
+  published release asset (the signed **v0.14.0** exe was about **24.7 MB** on the release page; an older **v0.9.9**
+  measurement was **21.4 MB**). There is no .NET, Python or Node runtime, no bundled Chromium, and no installer. Settings
   live under `%AppData%\Windows Toolbox`.
 - **Direct Windows APIs.** Win32, WMI, services, event logs and Credential Manager are called through the typed `windows`
   crate (unsafe is limited to those documented FFI calls). GPU figures come from **`nvidia-smi`**, not from NVML.
@@ -225,7 +226,7 @@ In the steps below, replace `C:\Tools\procwell.exe` with the place where you sav
 
 ### Claude Desktop
 
-- **Easiest:** download `procwell-0.11.0.mcpb` from [Releases](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases) and **double-click it**. Claude Desktop shows an install box; press **Install**. (This package is read-only and has the program inside.)
+- **Easiest:** download `procwell-<version>.mcpb` from the latest [Releases](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases) page (currently `procwell-0.14.0.mcpb`) and **double-click it**. Claude Desktop shows an install box; press **Install**. (This package is read-only and has the program inside.)
 - **Or by hand:** in Claude Desktop open *Settings → Developer → Edit Config* (the file is `%APPDATA%\Claude\claude_desktop_config.json`) and add:
 
 ```json
@@ -251,7 +252,7 @@ Add `--scope user` after `procwell` to make it available in every project, and c
 
 ### GitHub Copilot in VS Code
 
-- **The extension (recommended):** install **Procwell** (`krishna-venkataraman.procwell`) from the VS Code Marketplace, or from the file `procwell-0.11.0-win32-x64.vsix` on [Releases](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases) with `code --install-extension procwell-0.11.0-win32-x64.vsix`. It carries the program and registers the MCP server for you. In Copilot Chat switch to **Agent** mode and open the tools button to see Procwell's tools. It also adds the command **Procwell: Export Snapshot**.
+- **The extension (recommended):** install **Procwell** (`krishna-venkataraman.procwell`) from the VS Code Marketplace, or from the `procwell-<version>-win32-x64.vsix` file on [Releases](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases) (currently `procwell-0.14.0-win32-x64.vsix`) with `code --install-extension procwell-0.14.0-win32-x64.vsix`. It carries the program and registers the MCP server for you. In Copilot Chat switch to **Agent** mode and open the tools button to see Procwell's tools. It also adds the command **Procwell: Export Snapshot**.
 - **By hand, without the extension:** create `.vscode/mcp.json` in a workspace (or run *MCP: Open User Configuration*) with:
 
 ```json
@@ -400,8 +401,8 @@ An honest list of things that can go wrong, and what the app already does about 
 | --- | --- | --- |
 | Uninstalling apps or changing services | A program is removed, or a service starts, stops or restarts, and something you needed breaks. | The exact command is shown first. You confirm it. The target is re-checked just before it runs. The app starts an existing uninstaller or `msiexec` by path and argument list (never `cmd` or a PowerShell string) and does not elevate itself. Protected / system components are not offered for duplicate-app removal. |
 | Temp cleanup deletes files | Files in your user temp folder are removed and cannot be undeleted by this app. | Only files whose created **and** modified times are older than **7 days** are considered. The folder is the user's `AppData\Local\Temp` from the Windows known-folder API (not a writable `TEMP` variable). Symlinks and junctions are not followed. A **preview** is shown. The default mode is **Ask me**. Depth, file count and size are capped. |
-| GPU training: heat, power and wear | A long training job can heat the GPU, use a lot of power, and add wear. | The job starts only when you are **idle**, on **AC power**, and under a **temperature limit** you set. The app notifies if the temperature is high. The process runs as you, never elevated, at below-normal priority, inside a **Job object** that kills the whole tree when you stop it or the app closes. You can Pause or Stop. |
 | Large model downloads and disk use | `llama3.2:3b` is about 2 GB; other models and a Know my PC index can use more. A full disk can freeze the PC. | Downloads are opt-in (one-click pull or your own `ollama pull`). The size is shown before a llama3.2:3b download. The index lives under `%LocalAppData%\Windows Toolbox\index`. Self-healing can warn about free space on the system drive. |
+| Recycle Bin moves (Disk usage, preview) | A folder or file is moved out of place, or a wrong row is selected. | Confirmation shows the **exact path**. Summary rows ("N files", "Other") cannot be recycled. Links and junctions are refused. Recycling uses Windows APIs that **refuse** when a Recycle Bin is not available instead of permanently deleting. Open in Explorer is always available. |
 | Cloud providers send data off this PC | If you choose GitHub Copilot or an OpenAI-compatible endpoint, prompts and (if allowed) file passages leave the PC. | Ollama on localhost is the default for a fresh install. Cloud options are labelled. If **Use my files** is on and the model is not local, the app stops and asks before any passage leaves this PC (a per-session allow). API keys go in Credential Manager, not in files. |
 | Local LLM hallucinations | A local model can still invent facts, miss a problem, or suggest a poor fix. | Suggestions are labelled as such. They cannot change anything without your approval. Only allow-listed actions can be proposed. Answers that came from your files never propose actions. You are expected to read the answer before acting. |
 | Self-healing automatic fixes | A check set to **Fix automatically** runs without asking that time (start Ollama, lower a process priority, restore a damaged settings file). | The fix set is a short allow-list, run as you, never elevated. Cooldowns and a try limit stop loops. Services, disk cleanup and index restore default to **Ask me**. GPU temperature, battery and crash only notify. After repeated crashes the watchdog switches automatic fixes to Ask me (safe mode). You can set every check to Off or Ask me. |
@@ -411,8 +412,7 @@ An honest list of things that can go wrong, and what the app already does about 
 
 ## Testing
 
-**Automated tests.** `cargo test --locked` currently reports **411 passed, 6 ignored** on Linux (the ignored tests are benches; the Windows CI job reports 407 because four tests that need Unix-style paths run on Linux only). The same
-count is expected with `TOOLBOX_DEMO=1 cargo test --locked` on Linux. The suite covers, among other areas:
+**Automated tests.** Run `cargo test --locked` locally, or open the latest [CI run on `main`](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/actions/workflows/ci.yml) for current pass counts (do not trust an undated number in this README). The same suite is expected with `TOOLBOX_DEMO=1 cargo test --locked` on Linux. The suite covers, among other areas:
 
 - Self-healing (decision engine, cooldowns, operations) and the watchdog
 - Duplicate-app grouping and the uninstall / review planner
@@ -482,7 +482,8 @@ compiled and covered by unit tests, but have **not yet been fully exercised on a
 - Browser icon extraction from installed executables
 - Agents on a real Windows schedule
 - Feedback & issues on Windows: opening the browser, the clipboard, the draft and `feedback` folder locations, and how GitHub treats the prefilled link in a repository with issue templates (blank issues are enabled for this)
-- Media Foundation camera capture (the Silent speak path is a trait with a test double; no visual-speech model is bundled)
+- Media Foundation camera capture for **Silent speak (Preview)** on Chat with your PC (camera frames only; it does not recognise speech; no visual-speech model is bundled)
+- Disk usage **Move to Recycle Bin (Preview)** and process **command line** display on real Windows (see `docs/WINDOWS_SMOKE.md`)
 
 Treat those as untested on hardware until you, or a later release note, say otherwise.
 

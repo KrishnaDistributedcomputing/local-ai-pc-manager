@@ -79,6 +79,28 @@ impl App {
                         self.status = format!("Text size changed for now, but could not be saved: {e}");
                     }
                 }
+
+                // Disk actions: Recycle Bin preview is off by default.
+                ui.vertical(|ui| {
+                    ui.label(theme::semi("Disk actions"));
+                    ui.label(caption("Open in Explorer is always on. Recycle Bin is a Preview."));
+                });
+                ui.vertical(|ui| {
+                    let mut on = crate::disk_actions::recycle_preview_enabled();
+                    if ui
+                        .checkbox(&mut on, crate::disk_actions::RECYCLE_PREVIEW_LABEL)
+                        .on_hover_text(
+                            "Off by default. When on, a modal asks before each move and Windows must confirm Recycle Bin placement.",
+                        )
+                        .changed()
+                    {
+                        if let Err(e) = crate::disk_actions::save_recycle_preview_enabled(on) {
+                            self.status = format!("Could not save the Recycle Bin preview choice: {e}");
+                        }
+                    }
+                    ui.label(muted("Leave this off unless you want to try moving a folder to the Recycle Bin from Disk usage."));
+                });
+                ui.end_row();
             });
         });
         ui.label(caption("Your choices are saved on this PC and used again the next time Procwell starts."));

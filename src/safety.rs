@@ -195,17 +195,27 @@ pub fn is_bidi_control(c: char) -> bool {
     matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}')
 }
 
-/// Display-safe copy of text from outside the app: control characters (and bidirectional
-/// override characters used to disguise file names) are dropped and the length is limited.
-pub fn clip_text(s: &str, max_chars: usize) -> String {
-    s.chars().filter(|c| (!c.is_control() || *c == ' ') && !is_bidi_control(*c)).take(max_chars).collect()
+/// Characters that separate a program path from its arguments on a Windows command line.
+///
+/// Includes every Unicode whitespace, every control character, bidi marks, and zero-width /
+/// ideographic spaces that are not always classified as whitespace (`U+200B`–`U+200D`, `U+FEFF`,
+/// `U+3000`). Sanitisers must treat these as separators and **never delete** them during
+/// normalisation — deleting a tab used to glue `prog.exe` to `--token=secret`.
+pub fn is_command_separator(c: char) -> bool {
+    c.is_whitespace() || c.is_control() || is_bidi_control(c) || matches!(c, '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{FEFF}' | '\u{3000}')
 }
 
-/// Cuts a Windows string at its first NUL (the way every Win32 API reads it) and strips control
-/// characters from the rest, so what we validate is exactly what Windows would use.
+/// Display-safe copy of text from outside the app. Separators (controls, Unicode whitespace,
+/// bidi marks) become an ASCII space so argument boundaries survive; length is limited.
+pub fn clip_text(s: &str, max_chars: usize) -> String {
+    s.chars().map(|c| if is_command_separator(c) { ' ' } else { c }).take(max_chars).collect()
+}
+
+/// Cuts a Windows string at its first NUL (the way every Win32 API reads it). Remaining separator
+/// characters become ASCII spaces so command-line argument boundaries are preserved.
 pub fn clean_registry_text(s: &str) -> String {
     let s = s.split('\0').next().unwrap_or("");
-    s.chars().filter(|c| !c.is_control() || *c == '\t').collect()
+    s.chars().map(|c| if is_command_separator(c) { ' ' } else { c }).collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -676,11 +686,22 @@ mod tests {
     // ---- names ---------------------------------------------------------------------------
 
     #[test]
-    fn clip_text_removes_controls_and_bidi() {
-        assert_eq!(clip_text("a\u{0}b\r\nc\td", 100), "abcd");
-        assert_eq!(clip_text("exe\u{202E}gpj.txt", 100), "exegpj.txt");
+    fn clip_text_maps_separators_to_spaces_never_deletes() {
+        // Controls / tabs / CR / LF become spaces — never glue neighbouring tokens.
+        assert_eq!(clip_text("a\u{0}b\r\nc\td", 100), "a b  c d");
+        assert_eq!(clip_text("exe\u{202E}gpj.txt", 100), "exe gpj.txt");
+        assert_eq!(clip_text("prog.exe\t--token=X", 100), "prog.exe --token=X");
+        assert_eq!(clip_text("prog.exe\u{00A0}--token=X", 100), "prog.exe --token=X");
+        assert_eq!(clip_text("prog.exe\u{200B}--token=X", 100), "prog.exe --token=X");
         assert_eq!(clip_text(&"x".repeat(5000), 10).len(), 10);
         assert_eq!(clip_text("héllo", 3), "hél");
+    }
+
+    #[test]
+    fn clean_registry_text_preserves_argument_boundaries() {
+        assert_eq!(clean_registry_text("C:\\Tools\\a.exe\t--secret=Y\0junk"), r"C:\Tools\a.exe --secret=Y");
+        assert_eq!(clean_registry_text("a\rb\nc"), "a b c");
+        assert_eq!(clean_registry_text("a\r\nb"), "a  b");
     }
 
     #[test]
@@ -698,7 +719,8 @@ mod tests {
         assert!(!valid_drive("-?"));
         assert!(!valid_drive("C:\\"));
         assert_eq!(clean_registry_text("good\0evil"), "good");
-        assert_eq!(clean_registry_text("a\r\nb"), "ab");
+        // CR and LF are each mapped to a space (never deleted).
+        assert_eq!(clean_registry_text("a\r\nb"), "a  b");
     }
 
     // ---- uninstall strings -------------------------------------------------------------
@@ -775,11 +797,11 @@ mod tests {
         ] {
             assert!(plan_uninstall(bad, &roots(), MSI, &no_vars).is_err(), "should be refused: {bad:?}");
         }
-        // Control characters and NUL tricks are removed before anything is judged.
+        // NUL cuts the string; other separators become spaces (never glue `/S` onto `calc`).
         let p = plan_uninstall("\"C:\\Program Files\\A\\u.exe\" /S\0 & calc", &roots(), MSI, &no_vars).unwrap();
         assert_eq!(p.args, "/S");
         let p = plan_uninstall("\"C:\\Program Files\\A\\u.exe\" /S\r\ncalc", &roots(), MSI, &no_vars).unwrap();
-        assert_eq!(p.args, "/Scalc");
+        assert_eq!(p.args, "/S  calc");
         // Absurd lengths.
         let long = format!("\"C:\\Program Files\\A\\u.exe\" {}", "x".repeat(MAX_URL));
         assert!(plan_uninstall(&long, &roots(), MSI, &no_vars).is_err());

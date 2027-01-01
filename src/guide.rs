@@ -315,7 +315,7 @@ pub fn for_tab(tab: Tab) -> PageGuide {
             thread: "Worker thread.",
             refresh: "Only when you press Scan. The last result stays on screen; leaving the page stops a running scan.",
             admin: "Works as a standard user. Items Windows only shows to administrators are counted as not readable.",
-            safety: "Read-only. Nothing is deleted or moved.",
+            safety: "Sizes are read-only. Open in Explorer and Move to Recycle Bin (Preview) act only on a path you confirm; summaries and junctions are refused.",
             concept: "Inspection without administrator rights",
             concept_body: "Windows lets a standard user read a lot about its own processes and files. Procwell uses those APIs and says so when something needs admin.",
         },

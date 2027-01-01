@@ -36,9 +36,9 @@ fn is_bidi(c: char) -> bool {
     matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}')
 }
 
-/// Text that is safe to show: no control characters (other than space) and no bidi overrides.
+/// Text that is safe to show: separators normalised to ASCII space; no leftover controls/bidi.
 fn displayable(s: &str) -> bool {
-    s.chars().all(|c| (!c.is_control() || c == ' ') && !is_bidi(c))
+    s.chars().all(|c| c == ' ' || (!c.is_control() && !is_bidi(c) && !c.is_whitespace()))
 }
 
 /// Random text that mixes ordinary characters with the ones parsers trip over.
@@ -65,10 +65,19 @@ fn nasty_text() -> impl Strategy<Value = String> {
     prop::collection::vec(piece, 0..12).prop_map(|v| v.concat())
 }
 
+fn is_xml10_char(c: char) -> bool {
+    // XML 1.0 Char ::= #x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]
+    // U+FFFE / U+FFFF (and other gaps) are not allowed even escaped.
+    matches!(c, '\t' | '\n' | '\r')
+        || ('\u{20}'..='\u{D7FF}').contains(&c)
+        || ('\u{E000}'..='\u{FFFD}').contains(&c)
+        || ('\u{10000}'..='\u{10FFFF}').contains(&c)
+}
+
 fn xml_escape(s: &str) -> String {
-    // XML 1.0 cannot carry most C0 controls even escaped; wevtutil never emits them.
+    // Only emit XML 1.0 Char; wevtutil never emits the rest. CI seed: provider "\u{fffe}".
     s.chars()
-        .filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r'))
+        .filter(|&c| is_xml10_char(c))
         .map(|c| match c {
             '&' => "&amp;".to_owned(),
             '<' => "&lt;".to_owned(),
@@ -212,6 +221,18 @@ fn write_csv(rows: &[Vec<String>]) -> String {
     String::from_utf8(w.into_inner().unwrap()).unwrap()
 }
 
+/// Exact CI shrinking seed from `de141f0` Linux failure of `fuzz_events_wellformed`.
+#[test]
+fn fuzz_events_wellformed_regression_fffe_provider() {
+    let evs =
+        [FakeEvent { provider: "\u{fffe}".to_owned(), id: 0, level: 0, time: "0000-00-00T00:00:00.0Z".to_owned(), message: String::new() }];
+    let xml = render_events(&evs);
+    assert!(xml.chars().all(is_xml10_char), "{xml:?}");
+    let out = parse_events(&xml, false).expect("regression seed must parse");
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].id, 0);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
 
@@ -227,6 +248,8 @@ proptest! {
     #[test]
     fn fuzz_events_wellformed(evs in prop::collection::vec(fake_event(), 0..30), security in any::<bool>()) {
         let xml = render_events(&evs);
+        // render_events must only emit XML 1.0 Char (CI regression: provider "\u{fffe}").
+        prop_assert!(xml.chars().all(is_xml10_char), "rendered XML contains a non-XML character");
         let out = parse_events(&xml, security).expect("well-formed event XML must parse");
         prop_assert_eq!(out.len(), evs.len().min(MAX_EVENTS * 2));
         for (got, want) in out.iter().zip(&evs) {
@@ -325,8 +348,9 @@ proptest! {
             prop_assert!(valid_task_path(&t.path));
             prop_assert!(want.contains(&t.path), "unexpected task {:?}", t.path);
             prop_assert!(seen.insert(t.path.clone()), "duplicate task {:?}", t.path);
-            for f in [&t.status, &t.next_run, &t.last_run, &t.last_result, &t.author, &t.action, &t.run_as] {
-                prop_assert!(displayable(f), "field not clean: {:?}", f);
+            for f in [t.status.as_str(), t.next_run.as_str(), t.last_run.as_str(), t.last_result.as_str(), t.author.as_str(), t.action.as_str(), t.run_as.as_str()]
+            {
+                prop_assert!(displayable(f), "field not clean: {f:?}");
                 prop_assert!(f.chars().count() <= 2000);
             }
         }
@@ -418,6 +442,10 @@ proptest! {
         let c = clip_text(&s, max);
         prop_assert!(c.chars().count() <= max);
         prop_assert!(displayable(&c));
+        // Separators become spaces — never deleted so neighbouring tokens stay split.
+        if s.contains('\t') || s.contains('\n') || s.contains('\r') {
+            prop_assert!(!c.chars().any(|ch| matches!(ch, '\t' | '\n' | '\r')));
+        }
     }
 
     #[test]
@@ -425,6 +453,232 @@ proptest! {
         let sig = classify_wintrust(code);
         prop_assert!(sig != FileSig::NotChecked && sig != FileSig::SignedCatalog);
         prop_assert_eq!(sig == FileSig::Signed, code == 0);
+    }
+}
+
+/// Separators used between a program path and marker-bearing arguments.
+fn command_separator() -> impl Strategy<Value = String> {
+    prop_oneof![
+        Just(" ".to_owned()),
+        Just("\t".to_owned()),
+        Just("\n".to_owned()),
+        Just("\r".to_owned()),
+        Just("\r\n".to_owned()),
+        Just("\u{00A0}".to_owned()),
+        Just("\u{2000}".to_owned()),
+        Just("\u{2003}".to_owned()),
+        Just("\u{200B}".to_owned()),
+        Just("\u{200C}".to_owned()),
+        Just("\u{3000}".to_owned()),
+        Just("\u{202E}".to_owned()),
+        Just(" \t ".to_owned()),
+        Just("\t\t".to_owned()),
+    ]
+}
+
+fn program_seed() -> impl Strategy<Value = String> {
+    prop_oneof![
+        Just(r"C:\Tools\agent.exe".to_owned()),
+        Just(r"C:\Windows\System32\cmd.exe".to_owned()),
+        Just(r"C:\Windows\System32\rundll32.exe".to_owned()),
+        Just("powershell.exe".to_owned()),
+        Just("rundll32.exe".to_owned()),
+        Just(r"C:\Program Files\Vendor\app.exe".to_owned()),
+        Just("prog.exe".to_owned()),
+        Just(r"C:\Tools\runner".to_owned()),
+    ]
+}
+
+fn arg_seed(marker: &'static str) -> impl Strategy<Value = String> {
+    let m = marker.to_owned();
+    prop_oneof![
+        Just(format!("--token={m}")),
+        Just(format!("/c C:\\Temp\\{m}\\backup.cmd")),
+        // Live Microsoft logon-task shape: script also under system32 (longest `.cmd` used to win).
+        Just(format!("/c C:\\WINDOWS\\system32\\{m}_logon.cmd")),
+        Just(format!("/c C:\\Windows\\System32\\{m}_logon.cmd")),
+        Just(format!("-File C:\\Temp\\{m}.ps1 -Token {m}")),
+        Just(format!("x.dll,Entry {m}")),
+        Just(format!("sub\\dir\\{m}.cfg")),
+        Just(format!("DOMAIN\\{m} scripts\\helper.exe")),
+        Just(m),
+    ]
+}
+
+/// Live / review seeds that previously leaked through shape heuristics.
+fn private_marker_seed_commands() -> Vec<String> {
+    const P: &str = "PRIVATE_MARKER";
+    vec![
+        // Round 10 ChatGPT BLOCK: quoted positional args ending in .exe.
+        format!(r#""C:\Tools\runner token={P} C:\Temp\helper.exe""#),
+        format!(r#""C:\Tools\agent.exe --token={P}""#),
+        format!(r#"C:\Windows\System32\cmd.exe /c C:\Temp\{P}\backup.cmd"#),
+        format!(r#"C:\WINDOWS\system32\cmd.exe /c C:\WINDOWS\system32\{P}_logon.cmd"#),
+        format!(r#""C:\Windows\System32\cmd.exe /c C:\Windows\System32\{P}_logon.cmd""#),
+        format!(r#"C:\Tools\runner DOMAIN\{P} scripts\helper.exe"#),
+        format!(r#"C:\Tools\runner {P} C:\Temp\helper.exe"#),
+        format!(r#"C:\Tools\agent.exe--token={P}"#),
+        format!("C:\\Tools\\agent.exe\t--token={P}"),
+        format!("C:\\Tools\\agent.exe\u{00A0}--token={P}"),
+        format!(r#"powershell.exe -File C:\Temp\{P}.ps1 -Token {P}"#),
+        format!(r#"rundll32.exe x.dll,Entry {P}"#),
+        format!(r#""C:\Tools\runner /c C:\Temp\{P}\backup.cmd""#),
+        format!(r#""C:\Tools\runner DOMAIN\{P} scripts\helper.exe""#),
+        // Round 12: `..` lets Windows resolve a real file while the text still carries args.
+        format!(r"C:\Tools\x --token={P}\..\..\Windows\notepad.exe"),
+        format!(r"C:/Tools/x --token={P}/../../Windows/notepad.exe"),
+        format!(r"C:\Tools\x --token={P}\..\..\WINDOWS\NOTEPAD.EXE"),
+        format!(r"C:\Tools\x --token={P}\..\Windows\notepad.exe."),
+        format!(r"C:\Tools\x --token={P}\..\Windows\notepad.exe "),
+        format!(r"C:\Tools\x --token={P}\.. \Windows\notepad.exe"),
+        format!(r#""C:\Tools\x --token={P}\..\..\Windows\notepad.exe""#),
+        format!(r"C:\Users\Alex Morgan\App\app.exe --token={P}"),
+        format!(r"C:\Users\Ann.Marie\App\app.exe --token={P}"),
+        format!(r"C:\Users\José María\App\app.exe --token={P}"),
+        format!(r"C:\Users\Pat (Admin)\App\app.exe --token={P}"),
+        format!(r"%USERPROFILE%\App\app.exe --token={P}"),
+    ]
+}
+
+fn command_with_private_marker() -> impl Strategy<Value = String> {
+    let generated = (program_seed(), command_separator(), arg_seed("PRIVATE_MARKER"), any::<bool>(), any::<bool>()).prop_map(
+        |(program, sep, args, quote_program, quote_whole)| {
+            let prog = if quote_program { format!("\"{program}\"") } else { program.clone() };
+            if quote_whole {
+                format!("\"{program}{sep}{args}\"")
+            } else {
+                format!("{prog}{sep}{args}")
+            }
+        },
+    );
+    prop_oneof![generated, proptest::sample::select(private_marker_seed_commands()),]
+}
+
+proptest! {
+    // Default persistence writes shrinking seeds under proptest-regressions/fuzz_tests.txt so every
+    // new leak found by review becomes a generator case on the next run.
+    #![proptest_config(ProptestConfig::default())]
+
+    /// Fail-closed: with an empty mock resolver, PRIVATE_MARKER never appears in the exported
+    /// program. Marker text may appear only when it is part of a path the resolver confirms.
+    #[test]
+    fn fuzz_private_marker_never_exported_unless_resolver_confirms_path(cmd in command_with_private_marker()) {
+        const PRIVATE: &str = "PRIVATE_MARKER";
+        prop_assume!(cmd.contains(PRIVATE));
+        std::env::set_var("SystemRoot", r"C:\Windows");
+        let empty = crate::autoruns::MockProgramResolver::new();
+        let out = crate::autoruns::program_from_command_with(&cmd, &empty);
+        prop_assert!(!out.contains(PRIVATE), "empty resolver leaked from {cmd:?} → {out:?}");
+        prop_assert!(!out.contains("--token"), "token leaked from {cmd:?} → {out:?}");
+
+        // Confirming a path that itself contains the marker is the only allowed export of it.
+        let confirmed = format!(r"C:\Tools\{PRIVATE}_ok.exe");
+        let mock = crate::autoruns::MockProgramResolver::new().with_files(&[&confirmed]);
+        let allowed_cmd = format!(r#""{confirmed}" --other=1"#);
+        let allowed = crate::autoruns::program_from_command_with(&allowed_cmd, &mock);
+        prop_assert_eq!(allowed.as_str(), confirmed.as_str());
+        prop_assert!(allowed.contains(PRIVATE));
+
+        // Traversal / arg-shaped text stays redacted even when a mock claims that exact string exists.
+        for seed in private_marker_seed_commands() {
+            if seed.contains("..") || seed.contains("--token") && seed.contains("notepad") {
+                let hostile = crate::autoruns::MockProgramResolver::new()
+                    .with_files(&[&seed, r"C:\Windows\notepad.exe", r"C:\Windows\NOTEPAD.EXE"]);
+                let leaked = crate::autoruns::program_from_command_with(&seed, &hostile);
+                prop_assert!(!leaked.contains(PRIVATE), "hostile resolver leaked from {seed:?} → {leaked:?}");
+                prop_assert!(!leaked.contains("--token"), "hostile resolver kept args from {seed:?} → {leaked:?}");
+            }
+        }
+    }
+
+    /// Resolve-or-redact sanitiser: program + separator + marker args must never leak the marker
+    /// through clip / registry clean / program_from_command / Know my PC / agent / schtasks paths.
+    #[test]
+    fn fuzz_command_sanitizer_never_leaks_marker_through_exports(
+        program in program_seed(),
+        sep in command_separator(),
+        args in arg_seed("EXPORT_RAW_ARG_MARKER_ZZ9"),
+        quote_program in any::<bool>(),
+        quote_whole in any::<bool>(),
+    ) {
+        const MARKER: &str = "EXPORT_RAW_ARG_MARKER_ZZ9";
+        const PRIVATE: &str = "PRIVATE_MARKER";
+        std::env::set_var("SystemRoot", r"C:\Windows");
+        let empty = crate::autoruns::MockProgramResolver::new();
+        let prog = if quote_program { format!("\"{program}\"") } else { program.clone() };
+        let raw = if quote_whole {
+            format!("\"{program}{sep}{args}\"")
+        } else {
+            format!("{prog}{sep}{args}")
+        };
+        let mut variants = vec![
+            raw.clone(),
+            clip_text(&raw, 4000),
+            crate::safety::clean_registry_text(&raw),
+        ];
+        variants.extend(private_marker_seed_commands());
+        for cmd in &variants {
+            let program_out = crate::autoruns::program_from_command_with(cmd, &empty);
+            prop_assert!(!program_out.contains(MARKER), "program_from_command leaked from {cmd:?} → {program_out:?}");
+            prop_assert!(!program_out.contains(PRIVATE), "PRIVATE_MARKER leaked from {cmd:?} → {program_out:?}");
+            prop_assert!(!program_out.contains("--token"), "token leaked from {cmd:?} → {program_out:?}");
+
+            let line = crate::know_ingest::format_task_index_line(r"\Test\Fuzz", &program_out, true, Some("Runs from a Temp folder"));
+            prop_assert!(!line.contains(MARKER), "Know my PC leaked: {line}");
+            prop_assert!(!line.contains(PRIVATE), "Know my PC PRIVATE leaked: {line}");
+
+            if let Some(agent) = crate::agent_tools::format_flagged_task_line(r"\Test\Fuzz", "flag", &program_out, true) {
+                prop_assert!(!agent.contains(MARKER), "agent prompt leaked: {agent}");
+                prop_assert!(!agent.contains(PRIVATE), "agent PRIVATE leaked: {agent}");
+            }
+
+            let svc = crate::autoruns::service_program_with(cmd, &empty);
+            prop_assert!(!svc.as_str().contains(MARKER), "service_program leaked from {cmd:?} → {svc:?}");
+            prop_assert!(!svc.as_str().contains(PRIVATE), "service_program PRIVATE leaked from {cmd:?} → {svc:?}");
+
+            // Explain this (services) must use the same sanitizer — never raw ImagePath args.
+            let explained = crate::explain::service_with_program(
+                &crate::manage::Service {
+                    name: "DemoSvc".into(),
+                    display: "Demo".into(),
+                    state: "Running".into(),
+                    start: "Auto".into(),
+                    path: cmd.clone(),
+                    ..crate::manage::Service::default()
+                },
+                &svc,
+            );
+            prop_assert!(!explained.text.contains(MARKER), "Explain this service leaked from {cmd:?}");
+            prop_assert!(!explained.text.contains(PRIVATE), "Explain this service PRIVATE leaked from {cmd:?}");
+
+            // Profile folder names with spaces, dots, unicode or parentheses must redact as one segment.
+            for profile in ["Alex Morgan", "Ann.Marie", "José María", "Pat (Admin)"] {
+                let profile_cmd = format!(r"C:\Users\{profile}\App\app.exe --token={MARKER}");
+                let profile_program = crate::autoruns::program_from_command_with(&profile_cmd, &empty);
+                prop_assert!(!profile_program.contains(MARKER), "profile command leaked marker: {profile_program}");
+                let redacted = crate::agents::Redactor::default().apply(profile_program.as_str());
+                for piece in profile.split_whitespace() {
+                    let piece = piece.trim_matches(|c| c == '(' || c == ')');
+                    if piece.chars().count() >= 3 {
+                        prop_assert!(
+                            !redacted.contains(piece),
+                            "profile piece {piece:?} leaked from {profile_cmd:?} → {redacted:?}"
+                        );
+                    }
+                }
+                prop_assert!(!redacted.contains(profile), "profile name leaked: {redacted}");
+            }
+        }
+
+        let action_cell = clip_text(&raw, 2000).replace('"', "\"\"");
+        let csv = format!(
+            "\"HostName\",\"TaskName\",\"Next Run Time\",\"Status\",\"Logon Mode\",\"Last Run Time\",\"Last Result\",\"Author\",\"Task To Run\",\"Start In\",\"Comment\",\"Scheduled Task State\",\"Idle Time\",\"Power Management\",\"Run As User\"\n\
+\"PC\",\"\\Fuzz\\Sep\",\"N/A\",\"Ready\",\"Interactive only\",\"N/A\",\"0\",\"Demo\",\"{action_cell}\",\"N/A\",\"N/A\",\"Enabled\",\"\",\"\",\"SYSTEM\"\n"
+        );
+        for t in parse_schtasks_csv(&csv) {
+            prop_assert!(!t.action.contains(MARKER), "schtasks action leaked: {}", t.action);
+            prop_assert!(!t.action.contains(PRIVATE), "schtasks PRIVATE leaked: {}", t.action);
+        }
     }
 }
 
@@ -584,15 +838,64 @@ mod agents_fuzz {
         }
 
         #[test]
-        fn fuzz_redaction(user in "[A-Za-z]{3,12}", text in any::<String>()) {
+        fn fuzz_redaction(
+            user in prop_oneof![
+                "[A-Za-z]{3,12}".prop_map(|s| s.to_owned()),
+                Just("Alex Morgan".to_owned()),
+                Just("Ann.Marie".to_owned()),
+                Just("José María".to_owned()),
+                Just("Pat (Admin)".to_owned()),
+                Just("Alex O'Connor".to_owned()),
+                Just("Ann `Ace`".to_owned()),
+                Just("Pat \"Admin\"".to_owned()),
+                Just("Sam&Lee".to_owned()),
+                Just("50%User".to_owned()),
+                Just("Pat!".to_owned()),
+                Just("User#1".to_owned()),
+            ],
+            text in any::<String>(),
+        ) {
             let r = Redactor::new(&user, "");
-            let input = format!("{text} C:\\Users\\{user}\\x {user}@corp.example 10.1.2.3 {text}");
+            let input = format!("{text} C:\\Users\\{user}\\x {user}@corp.example 10.1.2.3 {text} %USERPROFILE%\\AppData");
             let out = r.apply(&input);
             prop_assert!(!out.contains("10.1.2.3"));
             let path = format!("\\Users\\{user}\\");
             let mail = format!("{}@corp", user.to_ascii_lowercase());
-            prop_assert!(!out.contains(&path));
-            prop_assert!(!out.to_ascii_lowercase().contains(&mail));
+            prop_assert!(!out.contains(&path), "profile path leaked: {out}");
+            prop_assert!(!out.contains("%USERPROFILE%"), "USERPROFILE token leaked: {out}");
+            let mail_ok = user.chars().all(|c| c.is_ascii_alphanumeric() || "._%+-".contains(c));
+            if mail_ok {
+                prop_assert!(!out.to_ascii_lowercase().contains(&mail));
+            }
+            if user.contains(' ') {
+                if let Some(last) = user.split_whitespace().last() {
+                    let last = last.trim_matches(|c| c == '(' || c == ')');
+                    if last.chars().count() >= 3 {
+                        prop_assert!(!out.contains(&format!("\\Users\\{user}")), "spaced profile leaked: {out}");
+                    }
+                }
+            }
+        }
+
+        /// Generic `\Users\` rule on every drive / Windows.old / UNC / `\\?\` prefix, plus catalog roots.
+        #[test]
+        fn fuzz_users_segment_on_any_prefix(
+            name in "[A-Za-z][A-Za-z0-9 '_-]{2,16}",
+            prefix in prop_oneof![
+                Just(r"D:\Users\".to_owned()),
+                Just(r"C:\Windows.old\Users\".to_owned()),
+                Just(r"\\?\C:\Users\".to_owned()),
+                Just(r"\\server\share\Users\".to_owned()),
+                Just(r"E:\Documents and Settings\".to_owned()),
+            ],
+        ) {
+            let input = format!(r"{prefix}{name}\Documents\a.txt");
+            let out = crate::profiles::ExportMap::default().redact_path(&input);
+            prop_assert!(!out.contains(&name), "name leaked in {out} from {input}");
+            prop_assert!(out.contains("<profile>") || out.contains("<profile-") || out.contains("<current profile>"), "{out}");
+            let red = crate::agents::Redactor::default().apply(&input);
+            prop_assert!(!red.contains(&name), "redactor leaked {name} in {red}");
+            prop_assert!(red.contains("<user>"), "{red}");
         }
 
         #[test]

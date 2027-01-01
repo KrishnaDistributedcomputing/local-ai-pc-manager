@@ -7,7 +7,7 @@
 use serde_json::{json, Value};
 
 use super::host::Host;
-use super::tools::{int_arg, text_arg};
+use super::tools::{int_arg, path_arg};
 use crate::diskuse::{self, Node, Progress};
 
 fn mb(b: u64) -> f64 {
@@ -52,6 +52,14 @@ pub fn memory_breakdown(_h: &dyn Host, a: &Value) -> Result<Value, String> {
     }))
 }
 
+/// Disk-usage JSON for MCP: profile-folder names become stable placeholders.
+fn exported_disk_tree(root: &Node) -> Node {
+    let mut tree = root.clone();
+    let map = crate::profiles::ExportMap::for_export(&tree);
+    crate::profiles::redact_disk_tree(&mut tree, &map);
+    tree
+}
+
 fn node_json(n: &Node, depth: usize, limit: usize) -> Value {
     let mut v = json!({
         "name": n.name,
@@ -68,10 +76,11 @@ fn node_json(n: &Node, depth: usize, limit: usize) -> Value {
 }
 
 pub fn disk_usage(_h: &dyn Host, a: &Value) -> Result<Value, String> {
-    let path = text_arg(a, "path")?.filter(|p| !p.trim().is_empty()).ok_or("path is required: a local folder such as C:\\Users")?;
+    let path = path_arg(a, "path")?.filter(|p| !p.trim().is_empty()).ok_or("path is required: a local folder such as C:\\Users")?;
     let depth = int_arg(a, "depth", 1, 0, 3)? as usize;
     let limit = int_arg(a, "limit", 20, 1, 60)? as usize;
     let folder = diskuse::check_folder(&path)?;
+    // Linux TOOLBOX_DEMO: sample tree only — never scan the real filesystem.
     let r = if cfg!(not(windows)) && std::env::var_os("TOOLBOX_DEMO").is_some() {
         diskuse::demo(&path)
     } else {
@@ -79,7 +88,7 @@ pub fn disk_usage(_h: &dyn Host, a: &Value) -> Result<Value, String> {
     };
     let space = diskuse::drive_space(&folder);
     Ok(json!({
-        "folder": node_json(&r.root, depth + 1, limit),
+        "folder": node_json(&exported_disk_tree(&r.root), depth + 1, limit),
         "drive_total_mb": space.map(|s| mb(s.0)),
         "drive_free_mb": space.map(|s| mb(s.1)),
         "folders_not_readable": r.not_readable,
@@ -91,7 +100,7 @@ pub fn disk_usage(_h: &dyn Host, a: &Value) -> Result<Value, String> {
 }
 
 pub fn who_uses_file(_h: &dyn Host, a: &Value) -> Result<Value, String> {
-    let path = text_arg(a, "path")?.filter(|p| !p.trim().is_empty()).ok_or("path is required: the full path of a file")?;
+    let path = path_arg(a, "path")?.filter(|p| !p.trim().is_empty()).ok_or("path is required: the full path of a file")?;
     let p = if cfg!(not(windows)) && std::env::var_os("TOOLBOX_DEMO").is_some() {
         path.trim().to_owned()
     } else {
@@ -134,4 +143,13 @@ pub fn trust_check(_h: &dyn Host, a: &Value) -> Result<Value, String> {
         "running_programs_not_readable": r.unreadable,
         "note": "Unsigned does not mean harmful. Nothing is sent online.",
     }))
+}
+
+#[cfg(test)]
+pub(crate) fn export_disk_usage_for_test(root: &Node, depth: usize, limit: usize, paths: &[&str], current: Option<&str>) -> Value {
+    let mut tree = root.clone();
+    let owned: Vec<String> = paths.iter().map(|s| (*s).to_owned()).collect();
+    let map = crate::profiles::ExportMap::build(&owned, current, &tree);
+    crate::profiles::redact_disk_tree(&mut tree, &map);
+    node_json(&tree, depth, limit)
 }

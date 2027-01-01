@@ -10,6 +10,7 @@ use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
 use egui_extras::{Column, TableBuilder};
 
 use crate::autoruns::{self, Entry, Kind};
+use crate::cmdline::{self, LocalCommandLine};
 use crate::icons as icon;
 use crate::inspect::{self, Detail, Sig, SigInfo};
 use crate::manage::{Job, Reload};
@@ -21,9 +22,23 @@ use crate::App;
 /// A confirmed action waiting for the user's yes.
 #[derive(Clone, Debug)]
 pub enum Pending {
-    Suspend { pid: u32, name: String, created: Option<u64> },
-    Resume { pid: u32, name: String, created: Option<u64> },
-    EndTree { pid: u32, name: String, created: Option<u64>, members: Vec<(u32, String)> },
+    Suspend {
+        pid: u32,
+        name: String,
+        created: Option<u64>,
+    },
+    Resume {
+        pid: u32,
+        name: String,
+        created: Option<u64>,
+    },
+    /// `members` are snapshotted at dialog open (pid, image, creation); execute never rediscovers children.
+    EndTree {
+        pid: u32,
+        name: String,
+        created: Option<u64>,
+        members: Vec<procs::TreeMember>,
+    },
 }
 
 pub type FindResult = (Vec<(u32, Vec<String>)>, usize);
@@ -33,6 +48,11 @@ pub struct InspectUi {
     pub filter: String,
     pub detail: Job<Detail>,
     pub detail_pid: Option<u32>,
+    /// Local-only command line (never shared with MCP / Detail / snapshots).
+    /// The job payload includes the (pid, creation) key so a late result cannot attach to another process.
+    pub cmdline: Job<(crate::cmdline::CmdlineKey, LocalCommandLine)>,
+    pub cmdline_key: Option<crate::cmdline::CmdlineKey>,
+    pub cmdline_reveal: bool,
     pub sigs: Job<HashMap<u32, SigInfo>>,
     pub sig_cache: HashMap<u32, SigInfo>,
     pub find_query: String,
@@ -54,6 +74,9 @@ impl Default for InspectUi {
             filter: String::new(),
             detail: Job::new(),
             detail_pid: None,
+            cmdline: Job::new(),
+            cmdline_key: None,
+            cmdline_reveal: false,
             sigs: Job::new(),
             sig_cache: HashMap::new(),
             find_query: String::new(),
@@ -214,11 +237,18 @@ impl App {
             .on_hover_text("End this process and every process it started. Asks first.")
             .clicked()
         {
-            let pids: Vec<u32> = self.sampler.rows.iter().map(|r| r.pid).collect();
-            let desc = inspect::descendants(pid, &pids, &self.sampler.parents, &HashMap::new());
-            let members =
-                desc.iter().filter_map(|d| self.sampler.rows.iter().find(|r| r.pid == *d).map(|r| (r.pid, r.name.clone()))).collect();
-            self.insp.pending = Some(Pending::EndTree { pid, name: name.to_owned(), created, members });
+            // One Toolhelp (or preview) enumeration for links+image; opens only for creation.
+            // Root identity stays the selection. If the PID was reused since the click, abort.
+            let selected = procs::TreeMember { pid, name: name.to_owned(), created };
+            let entries = procs::process_tree_entries();
+            match procs::snapshot_end_tree(&selected, &entries, procs::process_identity) {
+                Ok((root, members)) => {
+                    self.insp.pending = Some(Pending::EndTree { pid: root.pid, name: root.name, created: root.created, members });
+                }
+                Err(e) => {
+                    self.status = e;
+                }
+            }
         }
     }
 
@@ -240,16 +270,16 @@ impl App {
                 }
                 Pending::EndTree { pid, name, members, .. } => {
                     ui.label(format!("End {name} (PID {pid}) and its {} child process(es)? Unsaved data in them will be lost.", members.len()));
-                    for (cp, cn) in members.iter().take(15) {
-                        ui.label(caption(format!("{cn} ({cp})")));
+                    for m in members.iter().take(15) {
+                        ui.label(caption(format!("{} ({})", m.name, m.pid)));
                     }
                     if members.len() > 15 {
                         ui.label(caption(format!("… and {} more", members.len() - 15)));
                     }
                     let protected: Vec<String> = members
                         .iter()
-                        .filter(|(cp, cn)| procs::protection(*cp, cn) == Protection::Critical)
-                        .map(|(_, cn)| cn.clone())
+                        .filter(|m| procs::protection(m.pid, &m.name) == Protection::Critical)
+                        .map(|m| m.name.clone())
                         .collect();
                     if !protected.is_empty() {
                         ui.label(RichText::new(format!("Protected processes in this tree are skipped: {}", protected.join(", "))).color(AMBER()));
@@ -295,21 +325,35 @@ impl App {
             Pending::EndTree { pid, name, created, members } => {
                 self.status = format!("Ending {name} and its children…");
                 self.proc_ops.run(ctx, Reload::EndedProcess, move || {
-                    // Children first (deepest last in the list, so reverse), then the root.
+                    // Only the snapshotted members: open by pid, verify creation+image, skip mismatches.
                     let mut ended = 0;
                     let mut failed = Vec::new();
-                    for (cp, cn) in members.iter().rev() {
-                        if procs::protection(*cp, cn) == Protection::Critical {
+                    let mut skipped = Vec::new();
+                    for m in members.iter().rev() {
+                        if procs::protection(m.pid, &m.name) == Protection::Critical {
+                            skipped.push(format!("{} ({})", m.name, m.pid));
                             continue;
                         }
-                        let created = procs::creation_time(*cp);
-                        match procs::terminate(*cp, cn, created) {
+                        match procs::terminate(m.pid, &m.name, m.created) {
                             Ok(()) => ended += 1,
-                            Err(e) => failed.push(format!("{cn} ({cp}): {e}")),
+                            Err(e) => {
+                                let low = e.to_ascii_lowercase();
+                                if low.contains("now belongs")
+                                    || low.contains("could not be verified")
+                                    || low.contains("could not be identified")
+                                {
+                                    skipped.push(format!("{} ({}): {e}", m.name, m.pid));
+                                } else {
+                                    failed.push(format!("{} ({}): {e}", m.name, m.pid));
+                                }
+                            }
                         }
                     }
                     procs::terminate(pid, &name, created).map_err(|e| format!("could not end {name} (PID {pid}): {e}"))?;
                     let mut msg = format!("Ended {name} (PID {pid}) and {ended} child process(es)");
+                    if !skipped.is_empty() {
+                        msg.push_str(&format!("; skipped: {}", skipped.join("; ")));
+                    }
                     if !failed.is_empty() {
                         msg.push_str(&format!("; {} could not be ended: {}", failed.len(), failed.join("; ")));
                     }
@@ -319,14 +363,29 @@ impl App {
         }
     }
 
-    /// Details of the selected process.
-    pub(crate) fn detail_panel(&mut self, ui: &mut Ui, pid: u32, name: &str) {
+    /// Details of the selected process. `created` is the FILETIME taken at selection (identity).
+    pub(crate) fn detail_panel(&mut self, ui: &mut Ui, pid: u32, name: &str, created: Option<u64>) {
         self.insp.detail.poll();
+        self.insp.cmdline.poll();
+        // Drop a late Reveal that belongs to a different process (or a reused PID).
+        if let Some(Ok((key, _))) = self.insp.cmdline.data.as_ref() {
+            if !crate::cmdline::cmdline_result_matches((pid, created), *key) {
+                self.insp.cmdline.data = None;
+                self.insp.cmdline_reveal = false;
+            }
+        }
         if self.insp.detail_pid != Some(pid) && !self.insp.detail.loading() {
             self.insp.detail_pid = Some(pid);
             self.insp.detail.data = None;
             let n = name.to_owned();
             self.insp.detail.start(ui.ctx(), move || Ok(inspect::detail(pid, &n)));
+        }
+        let want = Some((pid, created));
+        if self.insp.cmdline_key != want {
+            self.insp.cmdline.abandon();
+            self.insp.cmdline_key = want;
+            self.insp.cmdline.data = None;
+            self.insp.cmdline_reveal = false;
         }
         card(ui, |ui| {
             ui.label(semi(format!("Details: {name} (PID {pid})")));
@@ -362,6 +421,72 @@ impl App {
                 ui.label(RichText::new(sig_text(&d.signature)).color(sig_color(d.signature.status)));
                 ui.end_row();
             });
+            ui.add_space(6.0);
+            ui.label(caption("Command line (local only — never exported, never logged, never sent to AI or MCP). May contain secrets."));
+            match self.insp.cmdline.data.as_ref() {
+                None if self.insp.cmdline.loading() => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(muted("Reading command line…"));
+                    });
+                }
+                None => {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(muted("Hidden until you choose Reveal."));
+                        let reveal = ui.small_button("Reveal");
+                        reveal.clone().widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Reveal command line"));
+                        if reveal.clicked() && !self.insp.cmdline.loading() {
+                            self.insp.cmdline_reveal = true;
+                            let n = name.to_owned();
+                            let key = (pid, created);
+                            // Fetch only on Reveal: LocalCommandLine never enters Detail or MCP.
+                            self.insp.cmdline.start(ui.ctx(), move || Ok((key, cmdline::read(pid, &n, created))));
+                        }
+                    });
+                }
+                Some(Err(e)) => {
+                    ui.label(RichText::new(e).color(RED()));
+                }
+                Some(Ok((_, LocalCommandLine::Available { text, truncated }))) => {
+                    let truncated = *truncated;
+                    let shown = if self.insp.cmdline_reveal {
+                        text.clone()
+                    } else if text.chars().count() > 48 {
+                        "••••••••  (hidden)".to_owned()
+                    } else {
+                        "••••  (hidden)".to_owned()
+                    };
+                    let mut clear = false;
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(caption(shown));
+                        let label = if self.insp.cmdline_reveal { "Hide" } else { "Reveal" };
+                        let resp = ui.small_button(label);
+                        resp.clone().widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Button,
+                                true,
+                                if self.insp.cmdline_reveal { "Hide command line" } else { "Reveal command line" },
+                            )
+                        });
+                        if resp.clicked() {
+                            if self.insp.cmdline_reveal {
+                                self.insp.cmdline_reveal = false;
+                                clear = true;
+                            } else {
+                                self.insp.cmdline_reveal = true;
+                            }
+                        }
+                    });
+                    if clear {
+                        self.insp.cmdline.data = None;
+                    } else if truncated && self.insp.cmdline_reveal {
+                        ui.label(muted("The command line was truncated for display."));
+                    }
+                }
+                Some(Ok((_, other))) => {
+                    ui.label(caption(other.label()));
+                }
+            }
             let title = format!("Loaded modules ({})", d.modules.len());
             egui::CollapsingHeader::new(title).id_salt("mods").show(ui, |ui| {
                 if let Some(n) = &d.modules_note {
@@ -392,7 +517,7 @@ impl App {
         } else {
             Some(pids.iter().copied().filter(|p| inspect::matches_query(&by_pid[p].name, *p, &self.insp.filter)).collect())
         };
-        let lines = inspect::build_tree(&pids, &self.sampler.parents, &HashMap::new(), keep.as_ref());
+        let lines = inspect::build_tree(&pids, &self.sampler.parents, &self.sampler.started, keep.as_ref());
         let selected_pid = self.selected.as_ref().map(|s| s.pid);
         let mut clicked = None;
         let sigs: HashMap<u32, SigInfo> = lines.iter().map(|l| (l.pid, self.sig_of(l.pid))).collect();
@@ -620,7 +745,7 @@ impl App {
                         ui.label(t);
                     });
                     row.col(|ui| {
-                        ui.label(caption(&e.program)).on_hover_text(&e.program);
+                        ui.label(caption(e.program.as_str())).on_hover_text(e.program.as_str());
                     });
                     row.col(|ui| {
                         let s = &e.signature;

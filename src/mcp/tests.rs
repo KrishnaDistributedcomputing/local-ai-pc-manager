@@ -144,10 +144,24 @@ impl Host for Fake {
         )
     }
     fn startup_items(&self) -> Vec<StartupItem> {
-        vec![StartupItem { source: "HKCU Run".into(), name: "Tool".into(), program: r"C:\Users\Dana\tool.exe".into() }]
+        vec![StartupItem {
+            source: "HKCU Run".into(),
+            name: "Tool".into(),
+            program: crate::autoruns::SanitizedProgram::from_existing_file(r"C:\Users\Dana\tool.exe"),
+        }]
     }
     fn creation_time(&self, pid: u32) -> Option<u64> {
         Some(u64::from(pid) * 10)
+    }
+    fn process_tree_entries(&self) -> Vec<crate::procs::TreeSnapEntry> {
+        // Coherent fake enumeration: image from the process list, parent from meta.
+        self.rows
+            .iter()
+            .map(|r| {
+                let ppid = self.meta.iter().find(|m| m.pid == r.pid).and_then(|m| m.parent).unwrap_or(0);
+                crate::procs::TreeSnapEntry { pid: r.pid, ppid, image: r.name.clone() }
+            })
+            .collect()
     }
     fn terminate(&self, pid: u32, name: &str, created: Option<u64>) -> Result<(), String> {
         self.calls.borrow_mut().terminated.push((pid, name.to_owned(), created));
@@ -465,6 +479,7 @@ fn watched(allow: bool) -> (Server, std::rc::Rc<RefCell<Calls>>) {
             battery() -> (Option<Reading>, Option<String>); history(n: i64) -> History; heal_events(m: usize) -> Vec<heal::Event>;
             services() -> Result<Vec<Service>, String>; software() -> Result<Vec<Program>, String>;
             security() -> (Vec<Check>, bool, Option<u32>); startup_items() -> Vec<StartupItem>; creation_time(p: u32) -> Option<u64>;
+            process_tree_entries() -> Vec<crate::procs::TreeSnapEntry>;
             now() -> i64; windows_dir() -> Option<String>; os_name() -> String;
         }
         fn terminate(&self, pid: u32, name: &str, created: Option<u64>) -> Result<(), String> {
@@ -927,6 +942,151 @@ fn snapshot_v2_has_signatures_endpoints_and_startup_entries_redacted() {
     assert!(md.contains("## Network endpoints") && md.contains("## Startup entries") && md.contains("## Unsigned or invalid signatures"));
     assert!(!snap.network_endpoints.is_empty() && !snap.startup_entries.is_empty());
     assert!(snap.processes.iter().all(|p| !p.signature.status.is_empty()));
+}
+
+fn disk_dir(name: &str, path: &str, kids: Vec<crate::diskuse::Node>) -> crate::diskuse::Node {
+    crate::diskuse::Node { name: name.into(), path: path.into(), is_dir: true, children: kids, ..Default::default() }
+}
+
+fn exported_text(v: &Value) -> String {
+    let mut v = v.clone();
+    crate::mcp::redact_value(&Redactor::new("dana", "DANA-PC"), &mut v);
+    v.to_string()
+}
+
+#[test]
+fn mcp_disk_usage_redacts_profile_names_at_drive_root() {
+    let tree = disk_dir(
+        "C:\\",
+        r"C:\",
+        vec![disk_dir(
+            "Users",
+            r"C:\Users",
+            vec![
+                disk_dir("Alex O'Connor", r"C:\Users\Alex O'Connor", vec![]),
+                disk_dir("dana", r"C:\Users\dana", vec![]),
+                disk_dir("Public", r"C:\Users\Public", vec![]),
+                disk_dir("Default User", r"C:\Users\Default User", vec![]),
+            ],
+        )],
+    );
+    let v =
+        super::sysx_tools::export_disk_usage_for_test(&tree, 3, 20, &[r"C:\Users\dana", r"C:\Users\Alex O'Connor"], Some(r"C:\Users\dana"));
+    let text = exported_text(&v);
+    assert!(!text.contains("Alex") && !text.contains("Connor") && !text.to_ascii_lowercase().contains("dana"), "{text}");
+    assert!(text.contains("<profile-1>") && text.contains("<current profile>"), "{text}");
+    assert!(text.contains("Public") && text.contains("Default User"), "{text}");
+}
+
+#[test]
+fn mcp_disk_usage_redacts_profile_names_under_users() {
+    let tree = disk_dir(
+        "Users",
+        r"C:\Users",
+        vec![
+            disk_dir("Alex O'Connor", r"C:\Users\Alex O'Connor", vec![]),
+            disk_dir("Pat `Admin`", r"C:\Users\Pat `Admin`", vec![]),
+            disk_dir("Public", r"C:\Users\Public", vec![]),
+            disk_dir("All Users", r"C:\Users\All Users", vec![]),
+        ],
+    );
+    let v = super::sysx_tools::export_disk_usage_for_test(
+        &tree,
+        2,
+        20,
+        &[r"C:\Users\Alex O'Connor", r"C:\Users\Pat `Admin`"],
+        Some(r"C:\Users\dana"),
+    );
+    let text = exported_text(&v);
+    assert!(!text.contains("Alex") && !text.contains("Connor") && !text.contains("Pat"), "{text}");
+    assert!(text.contains("<profile-1>") && text.contains("<profile-2>"), "{text}");
+    assert!(text.contains("Public") && text.contains("All Users"), "{text}");
+}
+
+#[test]
+fn mcp_disk_usage_redacts_nested_profile_paths() {
+    let tree = disk_dir(
+        "Documents",
+        r"C:\Users\Alex O'Connor\Documents",
+        vec![disk_dir("Projects", r"C:\Users\Alex O'Connor\Documents\Projects", vec![])],
+    );
+    let v = super::sysx_tools::export_disk_usage_for_test(&tree, 2, 20, &[r"C:\Users\Alex O'Connor"], Some(r"C:\Users\Alex O'Connor"));
+    let text = exported_text(&v);
+    assert!(!text.contains("Alex") && !text.contains("Connor"), "{text}");
+    assert!(text.contains(r"C:\\Users\\<current profile>\\Documents"), "{text}");
+    assert!(text.contains("Projects"), "{text}");
+}
+
+#[test]
+fn mcp_disk_usage_nested_markers_survive_catalog_named_documents_and_settings() {
+    // Real export path: catalog includes "Documents and Settings" as a profile name (as when a
+    // tree under Users lists that folder). Markers stay; Alex Morgan is redacted.
+    let tree = disk_dir(
+        "Backup",
+        r"D:\Backup",
+        vec![disk_dir(
+            "Users",
+            r"D:\Backup\Users",
+            vec![disk_dir(
+                "Documents and Settings",
+                r"D:\Backup\Users\Documents and Settings",
+                vec![disk_dir("Alex Morgan", r"D:\Backup\Users\Documents and Settings\Alex Morgan", vec![])],
+            )],
+        )],
+    );
+    let v = super::sysx_tools::export_disk_usage_for_test(&tree, 4, 20, &[r"D:\Backup\Users\Documents and Settings"], None);
+    let text = exported_text(&v);
+    assert!(text.contains("Documents and Settings"), "marker must stay: {text}");
+    assert!(!text.contains("Alex") && !text.contains("Morgan"), "name must redact: {text}");
+    assert!(
+        text.contains(r"D:\\Backup\\Users\\Documents and Settings\\<profile") || text.contains(r"Documents and Settings\\<profile"),
+        "{text}"
+    );
+}
+
+#[test]
+fn mcp_disk_usage_tool_redacts_a_users_folder_scan() {
+    // Under TOOLBOX_DEMO the live tool returns the sample tree only; redaction of real Users
+    // trees is covered by export_disk_usage_for_test cases above. Skip the FS scan here in demo.
+    if std::env::var_os("TOOLBOX_DEMO").is_some() {
+        return;
+    }
+    let base = std::env::temp_dir().join(format!("procwell-mcp-disk-{}", std::process::id()));
+    let users = base.join("Users");
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(users.join("Alex O'Connor")).unwrap();
+    std::fs::create_dir_all(users.join("Public")).unwrap();
+    std::fs::write(users.join("Alex O'Connor").join("note.txt"), b"x").unwrap();
+    let mut s = server(false);
+    let mut io = Script::default();
+    let (err, v) = payload(&call(&mut s, &mut io, "disk_usage", json!({ "path": users.to_string_lossy(), "depth": 1 })));
+    let _ = std::fs::remove_dir_all(&base);
+    assert!(!err, "{v}");
+    let text = v.to_string();
+    assert!(!text.contains("Alex") && !text.contains("Connor"), "{text}");
+    assert!(text.contains("Public"), "{text}");
+    assert!(text.contains("<profile-") || text.contains("<current profile>"), "{text}");
+}
+
+#[test]
+fn mcp_disk_usage_demo_mode_never_scans_real_filesystem() {
+    if std::env::var_os("TOOLBOX_DEMO").is_none() {
+        return;
+    }
+    let marker = format!("SecretRealUser{}", std::process::id());
+    let base = std::env::temp_dir().join(format!("procwell-mcp-demo-{}", std::process::id()));
+    let users = base.join("Users");
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(users.join(&marker)).unwrap();
+    std::fs::write(users.join(&marker).join("note.txt"), b"secret").unwrap();
+    let mut s = server(false);
+    let mut io = Script::default();
+    let (err, v) = payload(&call(&mut s, &mut io, "disk_usage", json!({ "path": users.to_string_lossy(), "depth": 2 })));
+    let _ = std::fs::remove_dir_all(&base);
+    assert!(!err, "{v}");
+    let text = v.to_string();
+    assert!(!text.contains(&marker), "demo mode must not scan the real tree: {text}");
+    assert!(text.contains("Videos") || text.contains("demo") || text.contains("<user>") || text.contains("C:\\\\Users"), "{text}");
 }
 
 #[test]

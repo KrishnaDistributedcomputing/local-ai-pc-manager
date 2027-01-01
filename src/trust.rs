@@ -115,8 +115,8 @@ pub fn scan() -> Report {
                 source: Source::Startup,
                 name: e.name.clone(),
                 pid: None,
-                location_hint: location_hint(&e.program),
-                path: e.program.clone(),
+                location_hint: location_hint(e.program.as_str()),
+                path: e.program.clone().into_string(),
                 signature: e.signature.clone(),
             });
         }

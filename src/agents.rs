@@ -580,10 +580,19 @@ pub struct ToolOutput {
 #[derive(Clone, Debug, Default)]
 pub struct Redactor {
     names: Vec<(String, &'static str)>,
+    /// Known profile folder prefixes (USERPROFILE and ProfileList paths), longest first.
+    profiles: Vec<String>,
+    /// Profile roots (C:\Users, ProfilesDirectory, …) for segment redaction outside Users.
+    roots: Vec<String>,
 }
 
 impl Redactor {
     pub fn new(user: &str, computer: &str) -> Self {
+        Self::with_profiles(user, computer, &[])
+    }
+
+    /// Same as [`Self::new`], plus exact profile-folder prefixes to redact as a whole.
+    pub fn with_profiles(user: &str, computer: &str, profiles: &[&str]) -> Self {
         let mut names = Vec::new();
         for (v, label) in [(user, "<user>"), (computer, "<pc>")] {
             let v = v.trim();
@@ -594,25 +603,106 @@ impl Redactor {
         }
         // Longest first so "DANA-LAPTOP" is replaced before "DANA".
         names.sort_by_key(|(n, _)| std::cmp::Reverse(n.len()));
-        Self { names }
+        let mut profiles: Vec<String> =
+            profiles.iter().map(|p| p.trim().trim_end_matches(['\\', '/']).to_owned()).filter(|p| p.len() >= 3).collect();
+        profiles.sort_by_key(|p| std::cmp::Reverse(p.len()));
+        profiles.dedup();
+        let mut roots: Vec<String> = crate::profiles::default_profile_roots();
+        for p in &profiles {
+            if let Some(i) = p.rfind(['\\', '/']) {
+                let parent = p[..i].trim_end_matches(['\\', '/']);
+                if parent.len() >= 3 {
+                    roots.push(parent.to_owned());
+                }
+            }
+        }
+        roots.sort_by_key(|r| std::cmp::Reverse(r.len()));
+        roots.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        Self { names, profiles, roots }
     }
 
     /// The names of this PC and account, from the environment the app runs in.
     pub fn for_this_pc() -> Self {
         let user = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default();
         let pc = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_default();
-        Self::new(&user, &pc)
+        // One catalog with ProfilesDirectory, ProfileImagePath, USERPROFILE and FS children.
+        let map = crate::profiles::ExportMap::for_export(&crate::diskuse::Node::default());
+        let mut profiles = known_profile_prefixes();
+        profiles.extend(map.profile_paths().map(str::to_owned));
+        if let Ok(p) = std::env::var("USERPROFILE") {
+            if !p.trim().is_empty() {
+                profiles.push(p);
+            }
+        }
+        profiles.extend(crate::profiles::profile_image_paths());
+        let refs: Vec<&str> = profiles.iter().map(String::as_str).collect();
+        let mut red = Self::with_profiles(&user, &pc, &refs);
+        red.roots = map.roots().map(str::to_owned).collect();
+        red.roots.sort_by_key(|r| std::cmp::Reverse(r.len()));
+        red.roots.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        red
     }
 
     pub fn apply(&self, s: &str) -> String {
+        // Profile folders first so a spaced name such as "Alex Morgan" cannot leak "Morgan".
+        let mut out = redact_userprofile_token(s);
+        out = redact_known_profile_prefixes(&out, &self.profiles);
+        out = redact_profile_paths(&out);
+        out = redact_paths_under_roots(&out, &self.roots);
         // E-mail first: a name inside an address would otherwise break the address apart.
-        let mut out = redact_emails(&redact_profile_paths(s));
+        out = redact_emails(&out);
         for (n, label) in &self.names {
             out = replace_ci(&out, n, label);
         }
         let out = redact_macs(&out);
         redact_ipv4(&redact_ipv6(&out))
     }
+}
+
+/// `%USERPROFILE%` (any ASCII case) → `C:\Users\<user>`.
+fn redact_userprofile_token(s: &str) -> String {
+    replace_ci(s, "%USERPROFILE%", r"C:\Users\<user>")
+}
+
+fn redact_known_profile_prefixes(s: &str, profiles: &[String]) -> String {
+    let mut out = s.to_owned();
+    for profile in profiles {
+        let replacement = r"C:\Users\<user>";
+        out = replace_ci(&out, profile, replacement);
+        let flipped = profile.replace('\\', "/");
+        if flipped != *profile {
+            out = replace_ci(&out, &flipped, replacement);
+        }
+    }
+    out
+}
+
+/// Profile folder prefixes from the environment / known folders. Empty on a preview host.
+fn known_profile_prefixes() -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(local) = crate::cmd::trusted_var("localappdata") {
+        // `...\AppData\Local` → profile root.
+        let norm = local.replace('/', "\\");
+        if let Some(idx) = norm.to_ascii_lowercase().rfind(r"\appdata\local") {
+            out.push(norm[..idx].to_owned());
+        }
+    }
+    if let Some(roaming) = crate::cmd::trusted_var("appdata") {
+        let norm = roaming.replace('/', "\\");
+        if let Some(idx) = norm.to_ascii_lowercase().rfind(r"\appdata\roaming") {
+            out.push(norm[..idx].to_owned());
+        }
+    }
+    out
+}
+
+fn keep_profile_segment(name: &str) -> bool {
+    let keep = ["public", "default", "all users", "default user", "<user>", "<current profile>"];
+    if keep.iter().any(|k| name.eq_ignore_ascii_case(k)) {
+        return true;
+    }
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("<profile-") && lower.ends_with('>') && lower[9..lower.len() - 1].bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Replaces IPv6 addresses (which can carry the adapter's hardware id, and global ones identify
@@ -691,25 +781,54 @@ fn replace_at(hay: &str, lower_h: &str, lower_n: &str, with: &str) -> String {
     out
 }
 
-/// `C:\Users\dana\...` → `C:\Users\<user>\...` (also with `/`), whatever the name is.
+/// Any `\Users\` or `\Documents and Settings\` segment → `<user>` (any drive, Windows.old, UNC).
+/// The profile segment runs to the next path separator. Whitespace is part of the name
+/// (`Alex Morgan`); it is never a split point.
 fn redact_profile_paths(s: &str) -> String {
+    crate::profiles::redact_generic_users_segments(s, |_| "<user>".to_owned())
+}
+
+/// Same segment rewrite under every known profiles root (relocated ProfilesDirectory included).
+fn redact_paths_under_roots(s: &str, roots: &[String]) -> String {
+    let mut roots: Vec<String> = roots.iter().map(|r| crate::profiles::normalize_path(r)).filter(|r| r.len() >= 3).collect();
+    roots.push(crate::profiles::normalize_path(r"C:\Users"));
+    roots.sort_by_key(|r| std::cmp::Reverse(r.len()));
+    roots.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    let mut out = s.to_owned();
+    for root in &roots {
+        out = redact_one_root_segments(&out, root);
+    }
+    out
+}
+
+fn redact_one_root_segments(s: &str, root: &str) -> String {
+    let root_n = crate::profiles::normalize_path(root).to_ascii_lowercase();
+    if root_n.is_empty() {
+        return s.to_owned();
+    }
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     loop {
-        let lower = rest.to_ascii_lowercase();
-        let hit = ["\\users\\", "/users/"].iter().filter_map(|p| lower.find(p).map(|i| (i, p.len()))).min();
+        let rest_lower_slash = rest.to_ascii_lowercase();
+        let rest_lower_bs = rest_lower_slash.replace('/', "\\");
+        let needle_bs = format!("{root_n}\\");
+        let needle_slash = format!("{}/", root_n.replace('\\', "/"));
+        let hit = rest_lower_bs
+            .find(&needle_bs)
+            .map(|i| (i, root_n.len() + 1))
+            .or_else(|| rest_lower_slash.find(&needle_slash).map(|i| (i, needle_slash.len())));
         let Some((i, plen)) = hit else {
             out.push_str(rest);
             return out;
         };
-        let after = i + plen;
+        let after = (i + plen).min(rest.len());
         out.push_str(&rest[..after]);
         let tail = &rest[after..];
-        let end =
-            tail.find(|c: char| matches!(c, '\\' | '/' | '"' | '\'' | ';' | ',' | '>' | '<') || c.is_whitespace()).unwrap_or(tail.len());
+        // The profile segment runs to the next path separator only. Quotes, apostrophes and
+        // other punctuation stay inside the name so `Alex O'Connor` cannot leak `Connor`.
+        let end = tail.char_indices().find(|(_, c)| matches!(c, '\\' | '/')).map(|(i, _)| i).unwrap_or(tail.len());
         let name = &tail[..end];
-        let keep = ["public", "default", "all users", "default user"];
-        if name.is_empty() || keep.iter().any(|k| name.eq_ignore_ascii_case(k)) {
+        if name.is_empty() || keep_profile_segment(name) {
             out.push_str(name);
         } else {
             out.push_str("<user>");
@@ -1694,6 +1813,35 @@ mod tests {
         assert_eq!(Redactor::default().apply("version 10.0.26100.2314"), "version 10.0.26100.2314");
         assert_eq!(Redactor::new("al", "").apply("all calls"), "all calls");
         assert_eq!(Redactor::new("josé", "").apply("JOSÉ josé José"), "JOSÉ <user> <user>");
+        // Profile folder names with spaces, dots, unicode and parentheses stay one segment.
+        assert_eq!(Redactor::default().apply(r"C:\Users\Alex Morgan\AppData\Local\x.exe"), r"C:\Users\<user>\AppData\Local\x.exe");
+        assert!(!Redactor::default().apply(r"C:\Users\Alex Morgan\x").contains("Morgan"));
+        assert_eq!(Redactor::default().apply(r"C:\Users\Ann.Marie\Documents\a.txt"), r"C:\Users\<user>\Documents\a.txt");
+        assert_eq!(Redactor::default().apply(r"C:\Users\José María\x"), r"C:\Users\<user>\x");
+        assert_eq!(Redactor::default().apply(r"C:\Users\Pat (Admin)\x"), r"C:\Users\<user>\x");
+        // Apostrophes and quotes stay inside the Users segment; they never end it.
+        assert_eq!(Redactor::default().apply(r"C:\Users\Alex O'Connor\Documents\a.txt"), r"C:\Users\<user>\Documents\a.txt");
+        assert!(!Redactor::default().apply(r"C:\Users\Alex O'Connor\x").contains("Connor"));
+        assert_eq!(Redactor::default().apply(r#"C:\Users\Ann "Ace"\x"#), r"C:\Users\<user>\x");
+        assert_eq!(Redactor::default().apply(r"C:\Users\Pat`Admin\x"), r"C:\Users\<user>\x");
+        assert_eq!(Redactor::default().apply(r"C:\Users\<profile-1>\Documents\a.txt"), r"C:\Users\<profile-1>\Documents\a.txt");
+        assert_eq!(Redactor::default().apply(r"C:\Users\<current profile>\x"), r"C:\Users\<current profile>\x");
+        assert_eq!(Redactor::default().apply(r"%USERPROFILE%\AppData\Local\x.exe"), r"C:\Users\<user>\AppData\Local\x.exe");
+        // Relocated ProfilesDirectory roots must redact the same way as C:\Users.
+        let relocated = Redactor::with_profiles("Jordan", "", &[r"D:\Profiles\Jordan"]);
+        assert_eq!(relocated.apply(r"D:\Profiles\Jordan\Desktop\a.txt"), r"C:\Users\<user>\Desktop\a.txt");
+        assert!(!relocated.apply(r"D:\Profiles\Orphan\Documents\x").contains("Orphan"));
+        assert_eq!(relocated.apply(r"D:\Profiles\Orphan\Documents\x"), r"D:\Profiles\<user>\Documents\x");
+        assert!(relocated.apply(r"D:\Profiles\Public\x").contains("Public"));
+        // Generic Users rule: any drive / Windows.old / UNC / \\?\ prefix.
+        assert_eq!(Redactor::default().apply(r"D:\Users\bob\x"), r"D:\Users\<user>\x");
+        assert_eq!(Redactor::default().apply(r"C:\Windows.old\Users\bob\x"), r"C:\Windows.old\Users\<user>\x");
+        assert_eq!(Redactor::default().apply(r"\\?\C:\Users\bob\x"), r"\\?\C:\Users\<user>\x");
+        assert_eq!(Redactor::default().apply(r"\\server\share\Users\bob\x"), r"\\server\share\Users\<user>\x");
+        assert_eq!(Redactor::default().apply(r"C:\Documents and Settings\bob\x"), r"C:\Documents and Settings\<user>\x");
+        let with_profile = Redactor::with_profiles("Alex", "", &[r"C:\Users\Alex Morgan"]);
+        assert_eq!(with_profile.apply(r"C:\Users\Alex Morgan\Desktop\a.txt"), r"C:\Users\<user>\Desktop\a.txt");
+        assert!(!with_profile.apply(r"note C:\Users\Alex Morgan\Desktop").contains("Morgan"));
     }
 
     #[test]

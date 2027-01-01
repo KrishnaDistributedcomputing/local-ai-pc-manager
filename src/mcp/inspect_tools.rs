@@ -157,7 +157,7 @@ pub fn autoruns(h: &dyn Host, a: &Value) -> Result<Value, String> {
                 "kind": e.kind.label(),
                 "location": e.location,
                 "name": e.name,
-                "program": e.program,
+                "program": e.program.as_str(),
                 "enabled": e.enabled,
                 "signature": sig_json(&e.signature),
             })

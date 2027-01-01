@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "procwell",
   "display_name": "Procwell",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "Read-only view of your Windows PC for AI assistants: processes, CPU, memory, GPU, battery, security.",
   "long_description": "Procwell lets an AI assistant look at this Windows PC: what is using CPU, memory and disk, GPU and battery status, usage trends, startup apps, services, installed apps, security checks and the app's own self-healing findings, and a snapshot of every running process (JSON or Markdown). Everything is redacted (user name, PC name, profile paths, e-mail, IP and MAC addresses) and nothing leaves the PC from this server. This package is read-only.",
   "author": {
@@ -18,50 +18,136 @@
   "support": "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/issues",
   "icon": "icon.png",
   "license": "MIT",
-  "keywords": ["windows", "process", "system", "monitoring", "battery", "gpu", "security"],
+  "keywords": [
+    "windows",
+    "process",
+    "system",
+    "monitoring",
+    "battery",
+    "gpu",
+    "security"
+  ],
   "server": {
     "type": "binary",
     "entry_point": "server/procwell.exe",
     "mcp_config": {
       "command": "${__dirname}/server/procwell.exe",
-      "args": ["--mcp"],
+      "args": [
+        "--mcp"
+      ],
       "platform_overrides": {
         "win32": {
           "command": "${__dirname}\\server\\procwell.exe",
-          "args": ["--mcp"]
+          "args": [
+            "--mcp"
+          ]
         }
       }
     }
   },
   "tools": [
-    { "name": "system_summary", "description": "CPU, memory, disks, network, uptime, GPU, battery and the top programs." },
-    { "name": "quick_status", "description": "CPU %, memory %, process count and battery %." },
-    { "name": "list_top_processes", "description": "The programs using the most CPU, memory or disk." },
-    { "name": "get_process", "description": "Details of one process by PID." },
-    { "name": "process_tree", "description": "Parent and child processes with totals per branch." },
-    { "name": "gpu_status", "description": "NVIDIA GPU load, temperature, memory and power." },
-    { "name": "battery_status", "description": "Charge, state, draw, time left, health and cycles." },
-    { "name": "battery_history", "description": "Battery behaviour over the saved history." },
-    { "name": "usage_trends", "description": "CPU, memory and GPU averages and peaks over the saved history." },
-    { "name": "startup_apps", "description": "Programs that start with Windows." },
-    { "name": "services_summary", "description": "Windows service counts and a filtered list." },
-    { "name": "security_status", "description": "Read-only security checks and score." },
-    { "name": "installed_apps", "description": "Installed programs." },
-    { "name": "recent_health_findings", "description": "Self-healing findings with plain explanations." },
-    { "name": "snapshot_processes", "description": "Every running process as JSON or a Markdown report, with flags and top-N lists (no command lines)." },
-    { "name": "process_modules", "description": "One process: image path, start time, threads, handles, integrity, signature and loaded modules." },
-    { "name": "find_dll", "description": "Which processes have a DLL or file loaded." },
-    { "name": "process_signatures", "description": "Digital signature of each running program." },
-    { "name": "network_endpoints", "description": "TCP and UDP endpoints with the owning process." },
-    { "name": "startup_entries", "description": "Read-only startup entries with signatures." }
+    {
+      "name": "system_summary",
+      "description": "CPU, memory, disks, network, uptime, GPU, battery and the top programs."
+    },
+    {
+      "name": "quick_status",
+      "description": "CPU %, memory %, process count and battery %."
+    },
+    {
+      "name": "list_top_processes",
+      "description": "The programs using the most CPU, memory or disk."
+    },
+    {
+      "name": "get_process",
+      "description": "Details of one process by PID."
+    },
+    {
+      "name": "process_tree",
+      "description": "Parent and child processes with totals per branch."
+    },
+    {
+      "name": "gpu_status",
+      "description": "NVIDIA GPU load, temperature, memory and power."
+    },
+    {
+      "name": "battery_status",
+      "description": "Charge, state, draw, time left, health and cycles."
+    },
+    {
+      "name": "battery_history",
+      "description": "Battery behaviour over the saved history."
+    },
+    {
+      "name": "usage_trends",
+      "description": "CPU, memory and GPU averages and peaks over the saved history."
+    },
+    {
+      "name": "startup_apps",
+      "description": "Programs that start with Windows."
+    },
+    {
+      "name": "services_summary",
+      "description": "Windows service counts and a filtered list."
+    },
+    {
+      "name": "security_status",
+      "description": "Read-only security checks and score."
+    },
+    {
+      "name": "installed_apps",
+      "description": "Installed programs."
+    },
+    {
+      "name": "recent_health_findings",
+      "description": "Self-healing findings with plain explanations."
+    },
+    {
+      "name": "snapshot_processes",
+      "description": "Every running process as JSON or a Markdown report, with flags and top-N lists (no command lines)."
+    },
+    {
+      "name": "process_modules",
+      "description": "One process: image path, start time, threads, handles, integrity, signature and loaded modules."
+    },
+    {
+      "name": "find_dll",
+      "description": "Which processes have a DLL or file loaded."
+    },
+    {
+      "name": "process_signatures",
+      "description": "Digital signature of each running program."
+    },
+    {
+      "name": "network_endpoints",
+      "description": "TCP and UDP endpoints with the owning process."
+    },
+    {
+      "name": "startup_entries",
+      "description": "Read-only startup entries with signatures."
+    }
   ],
   "prompts": [
-    { "name": "why_is_my_pc_slow", "description": "Find the likely cause of a slow PC.", "text": "Use the Procwell tools to find out why this PC is slow and explain it in plain words." },
-    { "name": "battery_check", "description": "Check battery health and drain.", "text": "Use the Procwell tools to check this PC's battery health and drain and give advice." },
-    { "name": "security_review", "description": "Explain the security checks.", "text": "Run the Procwell security checks and explain each warning in plain words." }
+    {
+      "name": "why_is_my_pc_slow",
+      "description": "Find the likely cause of a slow PC.",
+      "text": "Use the Procwell tools to find out why this PC is slow and explain it in plain words."
+    },
+    {
+      "name": "battery_check",
+      "description": "Check battery health and drain.",
+      "text": "Use the Procwell tools to check this PC's battery health and drain and give advice."
+    },
+    {
+      "name": "security_review",
+      "description": "Explain the security checks.",
+      "text": "Run the Procwell security checks and explain each warning in plain words."
+    }
   ],
   "compatibility": {
-    "platforms": ["win32"]
+    "platforms": [
+      "win32"
+    ]
   },
   "user_config": {}
 }

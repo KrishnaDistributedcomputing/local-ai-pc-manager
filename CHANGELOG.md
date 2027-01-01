@@ -3,6 +3,16 @@
 All notable changes, newest first. The project is called **Procwell** since v0.11.0 (formerly **Process Manager**, then **Local AI PC Manager** and, before that, **Windows Toolbox**). Entries below keep the names that were current at the time. Until v0.11.0 the program file was `windows-toolbox.exe`; the data folders are still named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
 GitHub releases page.
 
+## [Unreleased] — v0.16.0 preview
+
+- **Process command line (local only):** Reveal results are keyed by PID and process start time; a late fetch cannot show under another process. Hide clears the local value. Never exported to MCP, snapshots, agents, reports or logs.
+- **Disk usage actions:** path-bound selection stamped with the scan generation; rescans and in-flight scans clear it. Only the inner sunburst ring is actionable. Open in Explorer stays on. **Move to Recycle Bin is off by default** (Settings → Disk actions preview); when on, a modal confirms and Windows file identity is re-checked at execute time.
+- **AI and Know my PC:** task and startup program extraction is a whitelist (program path only; ambiguous commands omitted). Existing indexes drop legacy `system://startup` chunks on load.
+- **MCP:** path arguments honour maxLength 260 and reject longer input.
+- **Docs / CI:** docs drift checker; AccessKit backend deferred (unmaintained zbus on Linux deny graph); Narrator widget labels kept.
+- **Lessons register:** `docs/LESSONS.md`. Windows smoke: `docs/WINDOWS_SMOKE.md`. Optional `--smoke-cmdline <pid>`.
+- Deferred: AccessKit backend, per-user Startup toggles, tray mode, universal GPU counters, trusted signing / winget, PDF parsing.
+
 ## v0.15.0 — Illustrations on every page and a new app icon
 
 - **Page banners**: each page shows a wide illustration at the top, with the page title, subtitle and the page buttons (How it works, Refresh and so on) on the empty left side. The illustrations were generated with ChatGPT (GPT-6.3 Astra).

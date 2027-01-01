@@ -1138,7 +1138,7 @@ impl App {
             .iter()
             .filter(|t| !only_flagged || t.flag.is_some())
             .filter(|t| !hide_ms || !t.is_microsoft())
-            .filter(|t| contains_ci(&t.path, &q) || contains_ci(&t.author, &q) || contains_ci(&t.action, &q))
+            .filter(|t| contains_ci(&t.path, &q) || contains_ci(&t.author, &q) || contains_ci(t.action.as_str(), &q))
             .cloned()
             .collect();
         let selected = self.mgmt.task_selected.as_ref().and_then(|p| all.iter().find(|t| &t.path == p)).cloned();
@@ -1274,7 +1274,11 @@ impl App {
                     row.col(|ui| cell_text(ui, num(&t.next_run).color(MUTED()), ""));
                     row.col(|ui| cell_text(ui, muted(&t.author), &t.author));
                     row.col(|ui| {
-                        cell_text(ui, num(&t.action).color(if t.flag.is_some() { AMBER() } else { MUTED() }).size(12.0), &t.action)
+                        cell_text(
+                            ui,
+                            num(t.action.as_str()).color(if t.flag.is_some() { AMBER() } else { MUTED() }).size(12.0),
+                            t.action.as_str(),
+                        )
                     });
                     if row.response().clicked() {
                         clicked = Some(t.path.clone());

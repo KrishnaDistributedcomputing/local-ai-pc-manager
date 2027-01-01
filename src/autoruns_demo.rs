@@ -1,6 +1,6 @@
 //! Made-up startup entries for the Linux preview build (screenshots).
 
-use crate::autoruns::{Entry, Kind};
+use crate::autoruns::{Entry, Kind, SanitizedProgram};
 use crate::inspect::{Sig, SigInfo};
 
 pub fn collect() -> Vec<Entry> {
@@ -8,7 +8,7 @@ pub fn collect() -> Vec<Entry> {
         kind,
         location: location.into(),
         name: name.into(),
-        program: program.into(),
+        program: SanitizedProgram::from_existing_file(program),
         enabled: true,
         signature: SigInfo { status: sig, signer: signer.map(str::to_owned) },
     };

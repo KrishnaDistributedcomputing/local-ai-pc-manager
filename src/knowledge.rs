@@ -551,16 +551,35 @@ impl Index {
     }
 
     /// Loads `index.bin`; a missing file is an empty index, a damaged one is set aside.
+    /// Legacy `system://startup` chunks (which may hold task arguments) are dropped before search.
     pub fn load(dir: &Path, model: &str) -> Index {
         let path = dir.join("index.bin");
         let Ok(f) = std::fs::File::open(&path) else { return Index::empty(model) };
         let Ok(len) = f.metadata().map(|m| m.len()) else { return Index::empty(model) };
         match Index::read_from(&mut std::io::BufReader::with_capacity(1 << 20, f), len) {
-            Ok(i) => i,
+            Ok(mut i) => {
+                let _ = i.scrub_legacy_privacy();
+                i
+            }
             Err(_) => {
                 let _ = std::fs::rename(&path, dir.join("index.damaged"));
                 Index::empty(model)
             }
+        }
+    }
+
+    /// Removes system docs that may contain pre-upgrade scheduled-task arguments.
+    /// Returns true when anything was removed. Search must not see those passages.
+    pub fn scrub_legacy_privacy(&mut self) -> bool {
+        use std::collections::HashSet;
+        let mut paths = HashSet::new();
+        paths.insert("system://startup".to_owned());
+        let n = self.remove_paths(&paths);
+        if n > 0 {
+            self.mark_dirty();
+            true
+        } else {
+            false
         }
     }
 }
@@ -991,6 +1010,34 @@ mod tests {
         let loaded = Index::load(&dir, "m");
         loaded.save(&dir).unwrap();
         let _ = (t0, std::fs::remove_dir_all(&dir));
+    }
+
+    #[test]
+    fn loaded_index_drops_legacy_startup_chunks_with_argument_markers() {
+        let dir = std::env::temp_dir().join(format!("procwell-ix-scrub-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut ix = Index::empty("m");
+        let marker = "UNIQUE_LEGACY_ARG_MARKER_r3_05";
+        let rec = DocRec {
+            path: "system://startup".into(),
+            kind: DocKind::System,
+            title: "Startup items and scheduled tasks".into(),
+            mtime: 1,
+            size: 10,
+            hash: 1,
+            chunks: 0,
+        };
+        let text = format!("task | cmd /c echo {marker} C:\\Temp\\helper.exe | enabled");
+        let items = vec![(text.clone(), hash_embed(&text))];
+        ix.add_doc(rec, items).unwrap();
+        assert!(ix.chunks.iter().any(|c| c.text.contains(marker)));
+        ix.save(&dir).unwrap();
+
+        let loaded = Index::load(&dir, "m");
+        assert!(!loaded.chunks.iter().any(|c| c.text.contains(marker)), "legacy args must be gone before search");
+        assert!(!loaded.docs.iter().any(|d| d.path == "system://startup"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

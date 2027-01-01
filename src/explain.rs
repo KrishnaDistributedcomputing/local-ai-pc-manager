@@ -147,6 +147,11 @@ pub fn duplicate_group(g: &Group, now: i64) -> Facts {
 }
 
 pub fn service(s: &Service) -> Facts {
+    service_with_program(s, &crate::autoruns::SanitizedProgram::from_service_image_path(&s.path))
+}
+
+/// Same as [`service`], with an already-sanitized program (tests inject a mock-resolved value).
+pub fn service_with_program(s: &Service, program: &crate::autoruns::SanitizedProgram) -> Facts {
     let mut t = String::new();
     let _ = writeln!(t, "Item type: Windows service");
     let _ = writeln!(t, "Name: {}", clip_text(&s.name, 80));
@@ -154,7 +159,8 @@ pub fn service(s: &Service) -> Facts {
     let _ = writeln!(t, "State: {}", s.state);
     let _ = writeln!(t, "Starts: {}", s.start);
     let _ = writeln!(t, "Runs as: {}", clip_text(&s.account, 80));
-    let _ = writeln!(t, "Program: {}", clip_text(&s.path, 260));
+    // Resolve-or-redact only — never the raw ImagePath / PathName (arguments can hold tokens).
+    let _ = writeln!(t, "Program: {}", clip_text(program.as_str(), 260));
     let _ = writeln!(t, "Description: {}", clip_text(&s.description, 400));
     let _ = writeln!(t, "Protected by this app (cannot be stopped here): {}", if service_protected(&s.name) { "yes" } else { "no" });
     Facts { kind: "service", label: if s.display.is_empty() { s.name.clone() } else { s.display.clone() }, text: t }
@@ -248,5 +254,60 @@ mod tests {
             ..Service::default()
         };
         assert_eq!(service(&s).label, "Print Spooler");
+    }
+
+    #[test]
+    fn explain_service_never_exports_raw_imagepath_arguments() {
+        const MARKER: &str = "PRIVATE_MARKER";
+        let s = Service {
+            name: "DemoSvc".into(),
+            display: "Demo Service".into(),
+            state: "Running".into(),
+            start: "Auto".into(),
+            account: "LocalSystem".into(),
+            path: format!(r#""C:\Tools\svc.exe" --token={MARKER} C:\Temp\helper.exe"#),
+            description: "demo".into(),
+            ..Service::default()
+        };
+        let empty = crate::autoruns::MockProgramResolver::new();
+        let program = crate::autoruns::SanitizedProgram::from_service_image_path_with(&s.path, &empty);
+        let f = service_with_program(&s, &program);
+        assert!(!f.text.contains(MARKER), "{}", f.text);
+        assert!(!f.text.contains("--token"), "{}", f.text);
+        assert!(f.text.contains("Program:"), "{}", f.text);
+        assert!(f.text.contains(crate::autoruns::UNRESOLVED_PROGRAM) || f.text.to_ascii_lowercase().contains("svc.exe"), "{}", f.text);
+
+        // Production path uses the same sanitizer (FsProgramResolver) — still must not keep args.
+        let live = service(&s);
+        assert!(!live.text.contains(MARKER), "{}", live.text);
+        assert!(!live.text.contains("--token"), "{}", live.text);
+    }
+
+    /// Prompt / MCP / Know-my-PC builders must take [`SanitizedProgram`], not a raw command `&str`.
+    #[test]
+    fn export_builders_require_sanitized_program_newtype() {
+        let roots = [
+            "src/explain.rs",
+            "src/agent_tools.rs",
+            "src/know_ingest.rs",
+            "src/mcp/tools.rs",
+            "src/mcp/inspect_tools.rs",
+            "src/snapshot.rs",
+        ];
+        for path in roots {
+            let src = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {path}: {e}"));
+            // Ignore the test module (this assert itself mentions the forbidden pattern).
+            let prod = src.split("#[cfg(test)]").next().unwrap_or(&src);
+            assert!(!prod.contains("clip_text(&s.path"), "{path}: Explain/export must not send raw Service.path");
+        }
+        let agent = std::fs::read_to_string("src/agent_tools.rs").unwrap();
+        assert!(agent.contains("program: &crate::autoruns::SanitizedProgram"), "format_flagged_task_line must take SanitizedProgram");
+        assert!(
+            !agent.contains("format_flagged_task_line(path: &str, flag: &str, action: &str"),
+            "format_flagged_task_line must not take raw action: &str"
+        );
+        let know = std::fs::read_to_string("src/know_ingest.rs").unwrap();
+        assert!(know.contains("program: &crate::autoruns::SanitizedProgram"), "format_task_index_line must take SanitizedProgram");
+        assert!(!know.contains("format_task_index_line(path: &str, action: &str"), "format_task_index_line must not take raw action: &str");
     }
 }

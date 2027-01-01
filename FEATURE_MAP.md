@@ -1,7 +1,32 @@
 # Procwell feature map
 
 Authoritative inventory of user-facing features (engineering rules, section 8). Update it whenever a feature is
-added, removed or materially changed. Current version: 0.15.0.
+added, removed or materially changed. Current version: 0.16.0.
+
+## Changes in 0.16.0
+
+### Local-only process command line
+- Feature name: Process command line (local only).
+- Purpose: tell identical process names apart in the Processes details panel without exporting arguments.
+- Entry point: Processes → select a process → details panel → Command line (Reveal).
+- Expected behavior: fetch on Reveal only into a `LocalCommandLine` value that is never stored on `inspect::Detail`. The worker opens the process, reads `GetProcessTimes` on that same handle, and returns Gone when the creation time is missing or does not match the selection. Access denied, gone, empty and truncated states are explicit. Hide discards the local value. Never present in MCP tools, snapshots, agent/cloud prompts, reports or logs. Startup, scheduled-task and service exporters (security scanner, autoruns, tasks, services Explain this, Know my PC, MCP, snapshot, agent prompts, legacy index) all use one fail-closed sanitizer that returns the private-field newtype `SanitizedProgram`: a full path only when an injectable `ProgramResolver` returns a canonical/normalized existing local file at scan time (env vars expanded first; access-denied still counts; PATH / App Paths only for bare names; WOW64 System32/SysWOW64 and Program Files/(x86) pairs tried). Candidates with `.` / `..` segments or a whitespace-then-argument pattern are redacted even if a lookup would succeed. Startup-folder `.lnk` entries export the shortcut's resolved target through the same canonical resolver (the `.lnk` file name, including spaces and ` - `, is never treated as a command with arguments; shortcut arguments stay local-only). COM handlers stay the `COM` label and are not resolved as commands. A clean single path that is not on disk becomes `<missing program>` plus a safe basename; traversal and other failures are `<unresolved program>` — never raw unresolved text. Prompt/MCP/Know-my-PC builders take `&SanitizedProgram`, not raw command `&str`. Separators are every Unicode whitespace/control (tab, CR/LF, NBSP, U+2000–U+200B, U+3000, bidi marks, …) and must never be deleted during normalisation (`clip_text` / `clean_registry_text` map them to spaces).
+- Acceptance criteria: two processes with the same image name and different harmless markers are distinguishable locally after Reveal; a PID reused between selection and read yields Gone; argument markers — including relative backslash and path-shaped ones — are absent from snapshot JSON/Markdown, MCP tool output, agent prompts and Know my PC task lines; `Detail` has no command-line field.
+- Verification: unit tests in `cmdline.rs`, `autoruns.rs`, `know_ingest.rs`; MCP/snapshot absence tests; Windows smoke checklist `docs/WINDOWS_SMOKE.md`.
+
+### Disk usage actions
+- Feature name: Open in Explorer; Move to Recycle Bin (Preview).
+- Purpose: act on a disk finding without leaving Procwell for the first step.
+- Entry point: Manage → Disk usage → select a concrete folder (or file node) → action buttons.
+- Expected behavior: Selection is path-bound and stamped with the scan generation (rescans and in-flight scans clear it). Drill-in / Back / Top clear selection; **This folder** selects the breadcrumb path. Only the inner sunburst ring is actionable; outer-ring folders and summary rows are not. Open in Explorer opens the confirmed path (`%WINDIR%\explorer.exe` for file reveal) after identity re-check. **Move to Recycle Bin is off by default** (Settings → Move to Recycle Bin (Preview)); when enabled, a modal confirms the exact path. Folder identity (volume serial + file index) is captured during the scan and stored on the node; selection reuses that scan-time identity, and execute re-checks it (plus ancestor reparse points). Recycle uses `IFileOperation` with `FOF_ALLOWUNDO` + `FOFX_RECYCLEONDELETE` + `FOF_NO_CONNECTED_ELEMENTS` from the windows crate / `shellapi.h` (never `FOF_NOCONFIRMATION` / `FOF_NO_UI`); `SHQueryRecycleBinW` / drive-type pre-check refuses before `PerformOperations`; `PreDeleteItem` aborts without `TSF_DELETE_RECYCLE_IF_POSSIBLE` (`0x80`, never the historic wrong `0x1000`); success requires `PostDeleteItem` completed `SUCCEEDED(hrDelete)` (including live folder `COPYENGINE_S_DONT_PROCESS_CHILDREN` `0x00270008`) with a non-null recycled item **and** the same `0x80` bit in `dwFlags` (and a Recycle Bin path when Windows provides one; there is no `COPYENGINE_S_RECYCLED` in the SDK). Missing or mismatched identity fails closed. Junctions, network and removable volumes are refused.
+- Acceptance criteria: after opening B, selection is cleared and This folder targets B, not B\\Y; outer-ring "N files" does not select the parent; recycle without scan-time identity is refused; a replaced folder fails identity re-check; recycle success text requires progress-sink confirmation; flag builder keeps recycle-only and connected-elements off.
+- Verification: `disk_actions` tests; Windows smoke checklist.
+
+### Documentation drift checks
+- Feature name: `tools/check_docs.py`.
+- Purpose: fail CI when README/HELP advertise removed features or FEATURE_MAP disk caps disagree with `diskuse.rs`.
+- Verification: `python3 tools/check_docs.py` and `python3 tools/test_check_docs.py`.
+
+Deferred in 0.16.0: per-user Startup enable/disable (separate PR); system tray; vendor-agnostic GPU; trusted code signing / winget; PDF text extraction; open-handle enumeration.
 
 ## Changes in 0.15.0
 
@@ -73,7 +98,7 @@ All new pages are read-only and work as a standard user (no admin, no driver).
 ### Disk usage
 - Entry point: Sidebar > Manage > Disk usage. Type a path, Browse, or pick a drive, then Scan.
 - Expected behavior: treemap and list of children by size; click a folder to drill in; Back/Top; progress with Stop scan.
-- Rules: only plain local folders; links and junctions are never entered; at most 3,000,000 entries; at most 60 children per folder (rest as "Other"); 12 levels kept.
+- Rules: only plain local folders; links and junctions are never entered; at most 3,000,000 entries; at most 30 children per folder (rest as "Other"); 6 levels kept. The page shows real folder names locally. MCP `disk_usage` redacts personal profile-folder names.
 - Errors: missing or non-folder path, link as root.
 - Verification: diskuse.rs tests.
 
@@ -94,6 +119,7 @@ All new pages are read-only and work as a standard user (no admin, no driver).
 
 ### MCP tools in 0.14.0
 - Read-only: memory_breakdown, disk_usage, who_uses_file, trust_check (24 read tools). Action tools unchanged and only with --allow-actions.
+- `disk_usage` exports (and every other path-bearing MCP / snapshot / AI rewrite) redact personal profile folders as the **union** of (1) the generic `\Users\` / `\Documents and Settings\` segment rule on every drive and prefix (including `Windows.old`, UNC and `\\?\`) and (2) one catalog from ProfileList `ProfilesDirectory`, every `ProfileImagePath`, `%USERPROFILE%`, and every direct child of each profiles root whether registered or not. Paths are canonicalized once at the redaction entry (`/` and `\` as separators, collapsed repeats, `\\?\` / `\\?\UNC\` kept); then one segment-classification pass protects marker segments (`Users` / `Documents and Settings`) and applies the generic first-non-marker-after-marker-run rule together with the catalog — no string replacement before classification. Personal folders become `<current profile>`, `<profile-1>`, `<profile-2>`, and so on (AI/Redactor free text still uses `<user>`). Public, Default, All Users and Default User stay. Relocated roots such as `D:\Profiles\<name>` are rewritten too. Every exported node **name** is taken from the last segment of that node's already-redacted path (names are never redacted separately). The Disk usage page still shows real names on this PC. Under Linux `TOOLBOX_DEMO=1`, MCP `disk_usage` returns only the simulated sample tree and never scans the real filesystem.
 - Snapshot: `memory_breakdown` object, listed in the schema's required fields (may be null).
 
 ## Changes in 0.12.0
@@ -123,7 +149,7 @@ Removed:
 | Feature | Entry point | Purpose |
 | --- | --- | --- |
 | Dashboard | Sidebar > Monitor > Dashboard | Live CPU, memory, disk, network and GPU overview, security score, usage note. |
-| Processes | Sidebar > Monitor > Processes | Running programs; priority, end, explain, snapshot export. |
+| Processes | Sidebar > Monitor > Processes | Running programs; priority, end, explain, local command line, snapshot export. |
 | System Monitor | Sidebar > Monitor > System Monitor | 60-second charts and alerts. |
 | Battery | Sidebar > Monitor > Battery | Charge, health, wear, cycles, history. |
 | Inventory, Software, Duplicate apps, Patches, Services, Event Logs, Scheduled Tasks | Sidebar > Manage | Inspect and manage the PC; changes ask first. |
@@ -144,11 +170,11 @@ Removed:
 - Purpose: see which process started which.
 - Entry point: Processes > Tree (List/Tree switch).
 - Journey: open Processes, choose Tree, optionally type a filter.
-- Expected behavior: parents followed by children, indented; a filter keeps matching processes and their ancestors; cycles and reused parent PIDs are shown as roots.
-- Dependencies: parent PIDs from sysinfo.
+- Expected behavior: parents followed by children, indented; a filter keeps matching processes and their ancestors; cycles and reused parent PIDs are shown as roots. Parent links require full-precision FILETIME creation stamps (child >= parent); missing stamps fail closed.
+- Dependencies: parent PIDs from sysinfo; creation times from `GetProcessTimes` (FILETIME) on Windows.
 - Errors: none specific; an empty list shows nothing.
-- Acceptance: tree order matches parent links; filtering keeps ancestors.
-- Verification: unit tests in inspect.rs (build_tree, descendants); runtime check on Windows.
+- Acceptance: tree order matches parent links; filtering keeps ancestors; same-second-but-earlier children and missing stamps are excluded.
+- Verification: unit tests in inspect.rs (build_tree, descendants, 100-ns / missing-stamp cases); runtime check on Windows.
 
 ### Process details and modules
 - Purpose: inspect one process like a process explorer.
@@ -185,9 +211,10 @@ Removed:
 ### Suspend, resume, end process tree
 - Entry point: Processes, with a process selected: Suspend, Resume, End process tree.
 - State: button > confirmation dialog > action on a worker thread > status message.
+- Expected behavior (end tree): the root identity is the user's original selection (pid + image + FILETIME) and is never refreshed. Membership uses one process enumeration (pid + ppid + image together; Toolhelp on Windows). The root is opened to verify the selection; each child is opened once for creation and included only when its snapshot ppid equals a verified member, the open image matches the snapshot image, and creation >= parent creation. On mismatch of the root it aborts with "the process has ended" and lists nothing. Confirm list and execute use that immutable snapshot. On execute, each member is reopened by pid and terminated only when the fresh handle matches the stored record. New children after dialog open are never auto-included; mismatches are skipped and reported.
 - Errors: protected processes are refused; access denied shows "access denied (needs admin)"; a PID reused by another program is refused by the identity check; protected children in a tree are skipped.
-- MCP: suspend_process, resume_process, end_process_tree only with --allow-actions and confirmation.
-- Verification: MCP tests v012_process_actions_*; runtime check on Windows.
+- MCP: suspend_process, resume_process, end_process_tree only with --allow-actions and confirmation; end_process_tree freezes the same identity snapshot on the confirmation token.
+- Verification: MCP tests v012_process_actions_*; `end_tree_skips_pid_reuse`, `end_tree_skips_mismatched_image`, `end_tree_never_auto_includes_a_new_child`, `end_tree_aborts_when_root_pid_reused_between_selection_and_dialog`, `end_tree_excludes_child_when_pid_reused_between_enumeration_and_open`; runtime check on Windows.
 
 ### Snapshot schema version 2
 - Entry point: Processes > Export snapshot, procwell.exe --snapshot, MCP snapshot_processes.

@@ -103,6 +103,16 @@ pub fn fill(s: &mut Stats) {
     ]
     .into_iter()
     .collect();
+    // FILETIME-scale creation times (100-ns ticks): parents before children so verified links stay intact.
+    let base = 1_700_000_000u64 * 10_000_000;
+    s.started = s.rows.iter().map(|r| (r.pid, base + u64::from(r.pid) * 10_000_000)).collect();
+    for (&child, &parent) in &s.parents {
+        if let (Some(cs), Some(ps)) = (s.started.get(&child).copied(), s.started.get(&parent).copied()) {
+            if cs < ps {
+                s.started.insert(child, ps + 1);
+            }
+        }
+    }
     s.total_cpu = (s.rows.iter().map(|r| r.cpu).sum::<f32>() + 6.0).min(99.0);
     s.per_core = (0..14).map(|i| (s.total_cpu * (0.55 + 0.9 * wave(5.0 + i as f32, i as f32 * 1.3))).clamp(2.0, 100.0)).collect();
     s.mem_total = 32 * GB;

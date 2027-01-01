@@ -342,20 +342,29 @@ fn services_text() -> Result<String, String> {
     Ok(t)
 }
 
+/// One flagged-task line for agent prompts: already-sanitized program only.
+pub fn format_flagged_task_line(path: &str, flag: &str, program: &crate::autoruns::SanitizedProgram, enabled: bool) -> Option<String> {
+    if program.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "  {} — {} — program: {} — enabled: {}",
+        clip_text(path, 120),
+        flag,
+        clip_text(program.as_str(), 200),
+        if enabled { "yes" } else { "no" }
+    ))
+}
+
 fn tasks_text() -> Result<String, String> {
     let list = imp::load_tasks()?;
     let flagged: Vec<_> = list.iter().filter(|t| t.flag.is_some()).collect();
     let mut t = String::new();
     let _ = writeln!(t, "{} scheduled tasks, {} flagged (run from Temp, AppData, Downloads or similar)", list.len(), flagged.len());
     for x in flagged.iter().take(20) {
-        let _ = writeln!(
-            t,
-            "  {} — {} — runs: {} — enabled: {}",
-            clip_text(&x.path, 120),
-            x.flag.unwrap_or(""),
-            clip_text(&x.action, 200),
-            if x.enabled { "yes" } else { "no" }
-        );
+        if let Some(line) = format_flagged_task_line(&x.path, x.flag.unwrap_or(""), &x.action, x.enabled) {
+            let _ = writeln!(t, "{line}");
+        }
     }
     Ok(t)
 }
@@ -522,6 +531,35 @@ mod tests {
         let top = top_text(&s);
         assert!(top.contains("129 p29.exe 29.0%"), "{top}");
         assert_eq!(top.lines().count(), 23);
+    }
+
+    #[test]
+    fn flagged_task_prompt_text_strips_arguments() {
+        use crate::autoruns::SanitizedProgram;
+        let action = SanitizedProgram::from_command(r#""C:\Users\dana\AppData\Local\Temp\helper.exe" --secret=UNIQUE_ARG_MARKER_42"#);
+        let line = format_flagged_task_line(r"\Test\Helper", "Runs from a Temp folder", &action, true).expect("quoted helper");
+        // Linux preview: Windows paths do not resolve → placeholder (+ safe basename).
+        assert!(line.contains(crate::autoruns::UNRESOLVED_PROGRAM) || line.to_ascii_lowercase().contains("helper.exe"), "{line}");
+        assert!(!line.contains("UNIQUE_ARG_MARKER_42"));
+        assert!(!line.contains("--secret"));
+
+        let unquoted = SanitizedProgram::from_command(r"cmd /c echo ARG_MARKER C:\Temp\helper.exe");
+        let line = format_flagged_task_line(r"\Test\Cmd", "Runs from a Temp folder", &unquoted, true).expect("cmd launcher");
+        assert!(!line.contains("ARG_MARKER"), "{line}");
+        assert!(!line.to_ascii_lowercase().contains(r"c:\temp\helper.exe"), "{line}");
+
+        let positional = SanitizedProgram::from_command(r"C:\Tools\runner CASE42 C:\Temp\helper.exe");
+        let line = format_flagged_task_line(r"\Test\Pos", "flag", &positional, true).expect("unresolved");
+        assert!(!line.contains("CASE42"), "{line}");
+        assert!(!line.to_ascii_lowercase().contains("helper.exe"), "{line}");
+        assert!(line.contains(crate::autoruns::UNRESOLVED_PROGRAM), "{line}");
+
+        let relative = SanitizedProgram::from_command(r"C:\Tools\runner DOMAIN\CASE42 scripts\helper.exe");
+        let line = format_flagged_task_line(r"\Test\Rel", "flag", &relative, true).expect("unresolved");
+        assert!(!line.contains("CASE42"), "{line}");
+        assert!(!line.contains("DOMAIN"), "{line}");
+        assert!(!line.to_ascii_lowercase().contains("helper.exe"), "{line}");
+        assert!(line.contains(crate::autoruns::UNRESOLVED_PROGRAM), "{line}");
     }
 
     #[test]

@@ -224,6 +224,31 @@ pub fn system_exe(rel: &str) -> String {
     format!(r"{}\System32\{rel}", system_root())
 }
 
+/// Windows directory used for `explorer.exe` (`GetWindowsDirectoryW` / `%WINDIR%`).
+/// Explorer lives in this folder, not under System32.
+#[cfg(windows)]
+pub fn windows_dir() -> String {
+    use windows::Win32::System::SystemInformation::GetWindowsDirectoryW;
+    let mut buf = [0u16; 260];
+    // SAFETY: `buf` is a valid, writable buffer of the given length.
+    let n = unsafe { GetWindowsDirectoryW(Some(&mut buf)) } as usize;
+    if n > 0 && n < buf.len() {
+        String::from_utf16_lossy(&buf[..n])
+    } else {
+        system_root()
+    }
+}
+
+#[cfg(not(windows))]
+pub fn windows_dir() -> String {
+    system_root()
+}
+
+/// Absolute path of File Explorer (`%WINDIR%\explorer.exe`).
+pub fn explorer_exe() -> String {
+    format!(r"{}\explorer.exe", windows_dir())
+}
+
 /// `ShellExecuteW` "open". Private: callers go through the checked wrappers below so the app can
 /// only ever open an allowlisted URI, a file it wrote itself, or an uninstaller it validated.
 /// No shell string is built; UAC prompts appear if the target requires elevation.
@@ -266,6 +291,33 @@ fn shell_execute(target: &str, _params: Option<&str>, _dir: Option<&str>) -> Res
 pub fn open_uri(uri: &str) -> Result<(), String> {
     crate::safety::check_open_uri(uri).map_err(|e| format!("refused to open that address: {e}"))?;
     shell_execute(uri, None, None)
+}
+
+/// Opens a plain local folder in File Explorer (Disk usage "Open in Explorer").
+pub fn open_folder_path(p: &std::path::Path) -> Result<(), String> {
+    let s = p.display().to_string();
+    #[cfg(windows)]
+    if !crate::safety::is_plain_local_path(&s) {
+        return Err("refused to open a path that is not a plain local path".to_owned());
+    }
+    if !p.is_dir() {
+        return Err("that folder no longer exists".to_owned());
+    }
+    shell_execute(&s, None, None)
+}
+
+/// Selects a plain local file in File Explorer (`explorer.exe /select,path`).
+pub fn reveal_in_explorer(p: &std::path::Path) -> Result<(), String> {
+    let s = p.display().to_string();
+    #[cfg(windows)]
+    if !crate::safety::is_plain_local_path(&s) {
+        return Err("refused to open a path that is not a plain local path".to_owned());
+    }
+    if !p.is_file() {
+        return Err("that file no longer exists".to_owned());
+    }
+    // explorer.exe lives under %WINDIR%, not System32; the select argument is a validated path.
+    shell_execute(&explorer_exe(), Some(&format!("/select,{s}")), None)
 }
 
 /// Opens a report file or the reports folder that this app wrote: a plain local path that is a
@@ -576,6 +628,15 @@ mod tests {
     #[test]
     fn decodes_utf16_bom() {
         assert_eq!(decode(&[0xFF, 0xFE, b'h', 0, b'i', 0]), "hi");
+    }
+
+    #[test]
+    fn explorer_exe_is_under_windows_dir_not_system32() {
+        let path = explorer_exe();
+        assert!(path.ends_with(r"\explorer.exe"), "{path}");
+        assert!(!path.to_ascii_lowercase().contains(r"\system32\explorer.exe"), "explorer.exe must not be resolved under System32: {path}");
+        let win = windows_dir();
+        assert!(path.starts_with(&win), "explorer path {path} should start with windows_dir {win}");
     }
 
     #[test]

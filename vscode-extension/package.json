@@ -2,7 +2,7 @@
   "name": "procwell",
   "displayName": "Procwell",
   "description": "See what is using your Windows PC (processes, CPU, memory, battery, health) in VS Code, and let Copilot and other AI tools ask Procwell about it through MCP.",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "publisher": "krishna-venkataraman",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -89,7 +89,7 @@
       {
         "view": "procwell.processes",
         "when": "!procwell.available && procwell.checked",
-        "contents": "Procwell for Windows was not found.\n[Choose the program…](command:procwell.chooseExecutable)\n[Open the download page](command:procwell.openDownloads)\nThis extension needs Windows and the Procwell program (it is bundled in the Windows build of the extension)."
+        "contents": "Procwell for Windows was not found.\n[Choose the program\u2026](command:procwell.chooseExecutable)\n[Open the download page](command:procwell.openDownloads)\nThis extension needs Windows and the Procwell program (it is bundled in the Windows build of the extension)."
       },
       {
         "view": "procwell.processes",
@@ -106,13 +106,13 @@
       },
       {
         "command": "procwell.setSort",
-        "title": "Sort Processes By…",
+        "title": "Sort Processes By\u2026",
         "category": "Procwell",
         "icon": "$(list-ordered)"
       },
       {
         "command": "procwell.endProcess",
-        "title": "End Process…",
+        "title": "End Process\u2026",
         "category": "Procwell",
         "icon": "$(trash)"
       },
@@ -157,7 +157,7 @@
       },
       {
         "command": "procwell.chooseExecutable",
-        "title": "Choose Procwell Program…",
+        "title": "Choose Procwell Program\u2026",
         "category": "Procwell"
       },
       {

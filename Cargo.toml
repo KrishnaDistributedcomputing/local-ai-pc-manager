@@ -1,6 +1,6 @@
 [package]
 name = "procwell"
-version = "0.15.0"
+version = "0.16.0"
 edition = "2021"
 description = "Procwell (formerly Process Manager, Local AI PC Manager and Windows Toolbox): a Windows PC manager with local-LLM agents and a 'Know my PC' index. Process manager, security checks, inventory, services, scheduled tasks and reports."
 license = "MIT"
@@ -13,6 +13,9 @@ build = "build.rs"
 publish = false
 
 [dependencies]
+# AccessKit (eframe feature) is deferred: enabling it pulls accesskit_unix → zbus/zvariant on the
+# Linux preview graph (Cargo unifies features across targets), and RustSec marks those crates
+# unmaintained (RUSTSEC-2026-0370..0372) with no safe upgrade. Widget labels for Narrator stay.
 eframe = { version = "0.38", default-features = false, features = ["glow", "wgpu", "default_fonts"] }
 egui_extras = "0.38"
 egui_plot = "0.39"
@@ -40,6 +43,8 @@ eframe = { version = "0.38", default-features = false, features = ["glow", "wgpu
 wmi = { version = "0.18", default-features = false }
 # Know my PC (v0.9.3): the native Windows folder picker (IFileOpenDialog). No GTK/portal features.
 rfd = { version = "0.16", default-features = false }
+# Required by `#[implement(...)]` for IFileOperationProgressSink (Recycle Bin confirmation).
+windows-core = "0.62"
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.62"

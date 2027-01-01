@@ -602,7 +602,7 @@ impl App {
         }
         if let Some(sel) = self.selected.clone() {
             ui.add_space(8.0);
-            self.detail_panel(ui, sel.pid, &sel.name);
+            self.detail_panel(ui, sel.pid, &sel.name, sel.created);
         }
     }
 

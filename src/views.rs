@@ -139,6 +139,8 @@ pub struct SunNode {
     /// Index in the caller's list of top-level items (for clicks), for every node of a branch.
     pub top: usize,
     pub can_open: bool,
+    /// When false, a click must not Select/Open via the inherited `top` index (aggregates).
+    pub selectable: bool,
     pub color: Color32,
     pub children: Vec<SunNode>,
 }
@@ -153,6 +155,7 @@ pub struct Arc {
     pub path: Vec<usize>,
     pub top: usize,
     pub can_open: bool,
+    pub selectable: bool,
 }
 
 /// Start angle: 12 o'clock, clockwise.
@@ -181,7 +184,7 @@ pub fn sunburst_layout(root: &SunNode, rings: usize, min_span: f32) -> Vec<Arc> 
                 continue;
             }
             path.push(i);
-            out.push(Arc { ring, a0: s, a1: e.min(a1), path: path.clone(), top: c.top, can_open: c.can_open });
+            out.push(Arc { ring, a0: s, a1: e.min(a1), path: path.clone(), top: c.top, can_open: c.can_open, selectable: c.selectable });
             rec(c, ring + 1, rings, s, e.min(a1), path, min_span, out);
             path.pop();
         }
@@ -349,7 +352,10 @@ pub fn sunburst(ui: &mut Ui, id: &str, root: &SunNode, height: f32) -> TileClick
                 if a.can_open {
                     return TileClick::Open(a.top);
                 }
-                return TileClick::Select(a.top);
+                // Aggregates inherit a parent `top` for layout; they must not Select that parent.
+                if a.selectable {
+                    return TileClick::Select(a.top);
+                }
             }
         }
     }
@@ -527,6 +533,7 @@ mod tests {
             value_text: String::new(),
             top,
             can_open: !children.is_empty(),
+            selectable: true,
             color: Color32::BLUE,
             children,
         }

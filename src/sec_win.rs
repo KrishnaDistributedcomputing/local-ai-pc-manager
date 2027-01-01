@@ -184,17 +184,9 @@ fn expand_env(s: &str) -> String {
     safety::expand_vars(s, &crate::cmd::trusted_var)
 }
 
-/// Extracts the executable path from a Run-key command line.
-fn command_exe(cmd: &str) -> String {
-    let cmd = expand_env(cmd.trim());
-    if let Some(rest) = cmd.strip_prefix('"') {
-        return rest.split('"').next().unwrap_or("").to_owned();
-    }
-    let lower = cmd.to_ascii_lowercase();
-    if let Some(i) = lower.find(".exe") {
-        return cmd[..i + 4].to_owned();
-    }
-    cmd.split_whitespace().next().unwrap_or("").to_owned()
+/// Extracts the executable path from a Run-key command line (program only, never arguments).
+fn command_exe(cmd: &str) -> crate::autoruns::SanitizedProgram {
+    crate::autoruns::SanitizedProgram::from_command(&expand_env(cmd.trim()))
 }
 
 fn risky_location(pl: &str) -> Option<&'static str> {
@@ -652,30 +644,30 @@ fn check_startup(ctx: &Ctx) -> Check {
     let mut c = Check::new(Status::Pass, "");
     let (mut warn, mut bad) = (0, 0);
     for it in &items {
-        let is_lnk = it.command.to_ascii_lowercase().ends_with(".lnk");
-        let mut exe = if is_lnk { it.command.clone() } else { command_exe(&it.command) };
+        // Always the shared sanitizer — never copy the raw Run command (arguments / .lnk extras).
+        let mut exe = command_exe(&it.command);
         if !exe.contains('\\') && !exe.contains(':') {
             let cand = format!("{}system32\\{exe}", ctx.win_dir);
             if safety::is_plain_local_path(&cand) && std::path::Path::new(&cand).is_file() {
-                exe = cand;
+                exe = crate::autoruns::SanitizedProgram::from_existing_file(cand);
             }
         }
         let pl = exe.to_ascii_lowercase();
         // Only plain local paths are ever touched; a UNC path would contact a remote server.
-        let plain = safety::is_plain_local_path(&exe);
-        let exists = plain && std::path::Path::new(&exe).exists();
-        let (sev, note) = if exe.is_empty() {
+        let plain = safety::is_plain_local_path(exe.as_str());
+        let exists = plain && std::path::Path::new(exe.as_str()).exists();
+        let (sev, note) = if exe.is_empty() || exe.as_str() == crate::autoruns::UNRESOLVED_PROGRAM {
             (Sev::Warn, "could not parse command".to_owned())
+        } else if exe.as_str().starts_with(crate::autoruns::MISSING_PROGRAM) {
+            (Sev::Warn, "file not found".to_owned())
         } else if !plain {
             (Sev::Warn, "not a plain local path (network, relative or special path); not checked".to_owned())
         } else if !exists {
             (Sev::Warn, "file not found".to_owned())
-        } else if is_lnk {
-            (Sev::Info, "shortcut (target not resolved)".to_owned())
         } else if ctx.in_windows(&pl) {
             (Sev::Info, "Windows component".to_owned())
         } else {
-            let s = ctx.sig(&exe);
+            let s = ctx.sig(exe.as_str());
             let loc = risky_location(&pl);
             match (loc, s) {
                 (Some(l), Sig::Unsigned | Sig::Invalid) => (Sev::Bad, format!("{}, runs from {l}", sig_word(s))),
@@ -689,7 +681,9 @@ fn check_startup(ctx: &Ctx) -> Check {
             Sev::Bad => bad += 1,
             Sev::Info => {}
         }
-        c = c.detail(sev, format!("[{}] {} - {} ({note})", it.source, it.name, if exe.is_empty() { &it.command } else { &exe }));
+        // Never fall back to the raw command (arguments). Empty program → show the entry name only.
+        let shown = if exe.is_empty() { it.name.as_str() } else { exe.as_str() };
+        c = c.detail(sev, format!("[{}] {} - {} ({note})", it.source, it.name, shown));
     }
     c.details.sort_by_key(|d| std::cmp::Reverse(d.sev as u8));
     if bad > 0 {

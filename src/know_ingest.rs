@@ -1580,6 +1580,21 @@ pub struct SysDoc {
     pub text: String,
 }
 
+/// One scheduled-task line for the Know my PC system index: already-sanitized program only.
+/// Returns empty when the program is empty so callers omit the line.
+pub fn format_task_index_line(path: &str, program: &crate::autoruns::SanitizedProgram, enabled: bool, flag: Option<&str>) -> String {
+    if program.is_empty() {
+        return String::new();
+    }
+    format!(
+        "{} | {} | {}{}",
+        crate::safety::clip_text(path, 100),
+        crate::safety::clip_text(program.as_str(), 160),
+        if enabled { "enabled" } else { "disabled" },
+        flag.map(|f| format!(" | flagged: {f}")).unwrap_or_default()
+    )
+}
+
 pub const SYSTEM_PATHS: &[&str] = &["system://overview", "system://hardware", "system://software", "system://services", "system://startup"];
 
 /// Stores system documents, embedding only the ones whose text changed. Returns how many changed.
@@ -1749,16 +1764,12 @@ pub fn collect_system() -> (Vec<SysDoc>, Vec<String>) {
                 }
             }
             if let Ok(tasks) = imp::load_tasks() {
-                let _ = writeln!(t, "Scheduled tasks: {} (path | runs | enabled)", tasks.len());
+                let _ = writeln!(t, "Scheduled tasks: {} (path | program | enabled)", tasks.len());
                 for x in tasks.iter().filter(|x| !x.path.starts_with("\\Microsoft\\")).take(120) {
-                    let _ = writeln!(
-                        t,
-                        "{} | {} | {}{}",
-                        crate::safety::clip_text(&x.path, 100),
-                        crate::safety::clip_text(&x.action, 160),
-                        if x.enabled { "enabled" } else { "disabled" },
-                        x.flag.map(|f| format!(" | flagged: {f}")).unwrap_or_default()
-                    );
+                    let line = format_task_index_line(&x.path, &x.action, x.enabled, x.flag);
+                    if !line.is_empty() {
+                        let _ = writeln!(t, "{line}");
+                    }
                 }
             }
             Ok(Some(SysDoc { path: "system://startup", title: "Startup items and scheduled tasks", text: t }))
@@ -2774,5 +2785,22 @@ mod tests {
         assert_eq!(paths, SYSTEM_PATHS);
         let hw = docs.iter().find(|d| d.path == "system://hardware").unwrap();
         assert!(hw.text.contains("Graphics cards (GPU)") && !hw.text.to_lowercase().contains("serial"), "{}", hw.text);
+    }
+
+    #[test]
+    fn know_pc_task_index_line_strips_unquoted_arguments_and_markers() {
+        use crate::autoruns::SanitizedProgram;
+        let action = SanitizedProgram::from_command(r"cmd /c echo ARG_MARKER C:\Temp\helper.exe");
+        let line = format_task_index_line(r"\Test\Helper", &action, true, Some("Runs from a Temp folder"));
+        // Linux preview cannot resolve bare `cmd` / Windows paths → unresolved placeholder.
+        assert!(line.contains(crate::autoruns::UNRESOLVED_PROGRAM) || line.to_ascii_lowercase().contains("cmd"), "{line}");
+        assert!(!line.contains("ARG_MARKER"), "{line}");
+        assert!(!line.to_ascii_lowercase().contains("helper.exe"), "{line}");
+
+        let quoted = SanitizedProgram::from_command(r#""C:\Program Files\App\app.exe" --secret=UNIQUE_ARG_MARKER_42"#);
+        let line = format_task_index_line(r"\Test\App", &quoted, false, None);
+        assert!(line.contains(crate::autoruns::UNRESOLVED_PROGRAM) || line.contains(r"C:\Program Files\App\app.exe"), "{line}");
+        assert!(!line.contains("UNIQUE_ARG_MARKER_42"), "{line}");
+        assert!(!line.contains("--secret"), "{line}");
     }
 }

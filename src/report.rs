@@ -308,12 +308,12 @@ thead th{{color:#8b93a7;font-weight:600;font-size:12px;text-transform:uppercase;
     o
 }
 
-/// Quotes a CSV field. A value that starts with `=`, `+`, `-` or `@` (even after spaces) is
-/// prefixed with `'` so Excel and Sheets never run it as a formula; control characters (tab,
-/// carriage return, line feed, NUL) are removed, which also stops line-break tricks.
+/// Quotes a CSV field. A value that starts with `=`, `+`, `-` or `@` (even after separator
+/// spaces from `clip_text`) is prefixed with `'` so Excel and Sheets never run it as a formula.
+/// Separators become spaces (never deleted), which also stops line-break tricks.
 fn csv_field(s: &str) -> String {
     let s = clip_text(s, 10_000);
-    let s = if s.trim_start().starts_with(['=', '+', '-', '@']) { format!("'{s}") } else { s };
+    let s = if s.trim_start().starts_with(['=', '+', '-', '@']) { format!("'{}", s.trim_start()) } else { s };
     format!("\"{}\"", s.replace('"', "\"\""))
 }
 
@@ -381,7 +381,8 @@ mod tests {
     fn escaping() {
         assert_eq!(esc("<b>&\"'"), "&lt;b&gt;&amp;&quot;&#39;");
         assert_eq!(esc("a`b"), "a&#96;b");
-        assert_eq!(esc("exe\u{202E}gpj.txt\u{0}\r\n"), "exegpj.txt");
+        // Separators become spaces (never deleted / glued).
+        assert_eq!(esc("exe\u{202E}gpj.txt\u{0}\r\n"), "exe gpj.txt   ");
         let e = esc(EVIL);
         assert!(!e.contains('<') && !e.contains('>') && !e.contains('"') && !e.contains('\''), "{e}");
     }
@@ -392,11 +393,11 @@ mod tests {
         assert_eq!(csv_field("+1+1"), "\"'+1+1\"");
         assert_eq!(csv_field("-2+3"), "\"'-2+3\"");
         assert_eq!(csv_field("@SUM(A1)"), "\"'@SUM(A1)\"");
-        assert_eq!(csv_field("  =HYPERLINK(\"http://evil\")"), "\"'  =HYPERLINK(\"\"http://evil\"\")\"");
-        assert_eq!(csv_field("\t=1+1"), "\"'=1+1\"", "tab prefix is removed and the formula is still neutralised");
+        assert_eq!(csv_field("  =HYPERLINK(\"http://evil\")"), "\"'=HYPERLINK(\"\"http://evil\"\")\"");
+        assert_eq!(csv_field("\t=1+1"), "\"'=1+1\"", "tab becomes a space; formula is still neutralised");
         assert_eq!(csv_field("\r=1+1"), "\"'=1+1\"");
         assert_eq!(csv_field("a\"b"), "\"a\"\"b\"");
-        assert_eq!(csv_field("line1\nline2"), "\"line1line2\"");
+        assert_eq!(csv_field("line1\nline2"), "\"line1 line2\"");
         assert_eq!(csv_field("plain"), "\"plain\"");
     }
 

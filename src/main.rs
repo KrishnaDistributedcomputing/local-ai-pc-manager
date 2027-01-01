@@ -88,6 +88,9 @@ mod pages;
 mod perf;
 mod pick;
 mod procs;
+mod profiles;
+#[cfg(windows)]
+mod profiles_win;
 mod providers_page;
 mod report;
 mod safety;
@@ -100,6 +103,16 @@ mod security;
 mod security_page;
 mod settings_page;
 // Screenshot review mode (TOOLBOX_SHOT_DIR). Also built on Windows so PC review shots work.
+mod cmdline;
+#[cfg(not(windows))]
+mod cmdline_demo;
+#[cfg(windows)]
+mod cmdline_win;
+mod disk_actions;
+#[cfg(not(windows))]
+mod disk_actions_demo;
+#[cfg(windows)]
+mod disk_actions_win;
 mod shot;
 mod silent;
 #[cfg(windows)]
@@ -268,6 +281,8 @@ impl App {
         });
         // Text size: Default unless the user saved Small or Large.
         theme::set_text_size(ctx, theme::load_text_size());
+        // Recycle Bin preview: off unless the user enabled it in Settings.
+        let _ = disk_actions::load_recycle_preview_enabled();
         #[cfg(not(windows))]
         if let Some(ppp) = std::env::var("TOOLBOX_PPP").ok().and_then(|v| v.parse::<f32>().ok()) {
             ctx.set_pixels_per_point(ppp);
