@@ -5,7 +5,8 @@
 //! (do not also touch HTML companion folders). `FOF_NOCONFIRMATION` / `FOF_NO_UI` are never set.
 //! Before `PerformOperations`, the volume is checked with `GetDriveTypeW` and `SHQueryRecycleBinW`.
 //! `PreDeleteItem` aborts unless `TSF_DELETE_RECYCLE_IF_POSSIBLE` (`0x80`) is set. Success requires
-//! `PostDeleteItem` with `hrDelete == S_OK` and a non-null recycled item (`psiNewlyCreated`).
+//! `PostDeleteItem` with `hrDelete == S_OK`, a non-null recycled item (`psiNewlyCreated`), and the
+//! same `0x80` bit in `dwFlags`.
 //! There is no `COPYENGINE_S_RECYCLED` in the SDK; `0x0027000A` is `COPYENGINE_S_ALREADY_DONE`.
 
 // Unsafe is needed here: these Win32 / COM calls have no safe wrappers. Every block has a SAFETY comment.
@@ -162,8 +163,10 @@ impl IFileOperationProgressSink_Impl for RecycleSink_Impl {
     }
     fn PreDeleteItem(&self, dwflags: u32, _: Ref<IShellItem>) -> windows::core::Result<()> {
         // Abort permanent-delete paths: only continue when Windows will try to recycle.
-        // TSF_DELETE_RECYCLE_IF_POSSIBLE is 0x80 (shobjidl_core.h / windows crate) — not 0x1000.
-        if dwflags & (TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32) == 0 {
+        // windows crate / shobjidl_core.h: TSF_DELETE_RECYCLE_IF_POSSIBLE = 0x80 (not 0x1000).
+        // Live C: folder dwFlags was 0x280 (= 0x200 | 0x80) — must accept.
+        debug_assert_eq!(TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32, crate::disk_actions::TSF_DELETE_RECYCLE_IF_POSSIBLE);
+        if !crate::disk_actions::pre_delete_allows_recycle(dwflags) {
             return Err(windows::core::Error::from(windows::Win32::Foundation::E_ABORT));
         }
         Ok(())
@@ -270,6 +273,12 @@ mod tests {
         assert_eq!(FOF_NOERRORUI.0, crate::disk_actions::FOF_NOERRORUI);
         assert_eq!(TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32, crate::disk_actions::TSF_DELETE_RECYCLE_IF_POSSIBLE);
         assert_eq!(TSF_DELETE_RECYCLE_IF_POSSIBLE.0, 0x80);
+        assert_ne!(TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32, crate::disk_actions::TSF_DELETE_RECYCLE_IF_POSSIBLE_WRONG_HISTORIC);
+        // Live C: PreDeleteItem dwFlags was 0x280; 0x200 alone must refuse.
+        assert!(crate::disk_actions::pre_delete_allows_recycle(0x280));
+        assert!(!crate::disk_actions::pre_delete_allows_recycle(0x200));
+        assert!(crate::disk_actions::pre_delete_allows_recycle(TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32));
+        assert!(!crate::disk_actions::pre_delete_allows_recycle(crate::disk_actions::TSF_DELETE_RECYCLE_IF_POSSIBLE_WRONG_HISTORIC));
         assert_eq!(COPYENGINE_S_ALREADY_DONE.0, crate::disk_actions::COPYENGINE_S_ALREADY_DONE);
         // Builder must equal the named-constant OR expression and must not include FOF_NO_UI / NOCONFIRMATION.
         let named = (FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE | FOF_NO_CONNECTED_ELEMENTS | FOF_SILENT | FOF_NOERRORUI).0;

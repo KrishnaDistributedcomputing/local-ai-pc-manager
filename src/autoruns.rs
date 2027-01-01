@@ -63,9 +63,11 @@ const RESOLVABLE_EXTS: &[&str] = &[".exe", ".com", ".bat", ".cmd", ".lnk", ".sys
 ///
 /// Allow-list only — nothing after the executable is ever kept:
 /// - (a) Quoted: the quoted segment only (unmatched quotes → [`COMMAND_HIDDEN`]).
-/// - (b) Unquoted: the longest prefix ending in a known program extension at a **separator**
+/// - (b) Unquoted: the **shortest** prefix ending in a known program extension at a **separator**
 ///   boundary that resolves to an existing local file or a known system binary. The remainder
 ///   after that prefix must be empty or start with a separator (and is never exported).
+///   Unquoted resolved candidates must not contain whitespace/control after the drive/dir
+///   portion unless the whole candidate is a real on-disk path (quoted paths may keep spaces).
 /// - Otherwise: the file name of the first separator-delimited token (or of an embedded exe
 ///   boundary inside a glued token), or [`COMMAND_HIDDEN`].
 ///
@@ -85,7 +87,7 @@ pub fn program_from_command(cmd: &str) -> String {
         };
     }
 
-    if let Some(resolved) = longest_resolvable_exe_prefix(cmd) {
+    if let Some(resolved) = shortest_resolvable_exe_prefix(cmd) {
         return resolved;
     }
 
@@ -138,8 +140,11 @@ fn first_token_file_name(cmd: &str) -> Option<String> {
     }
 }
 
-/// Longest `cmd` prefix that ends with a program extension at a separator boundary and resolves.
-fn longest_resolvable_exe_prefix(cmd: &str) -> Option<String> {
+/// Shortest `cmd` prefix that ends with a program extension at a separator boundary and resolves.
+///
+/// Shortest-first prevents `cmd.exe /c C:\Windows\System32\x.cmd` from matching as one "program"
+/// under `%WINDIR%` (the longest `.cmd` prefix used to win and leak the script path).
+fn shortest_resolvable_exe_prefix(cmd: &str) -> Option<String> {
     let lower = cmd.to_ascii_lowercase();
     let mut ends: Vec<usize> = Vec::new();
     for ext in RESOLVABLE_EXTS {
@@ -156,11 +161,14 @@ fn longest_resolvable_exe_prefix(cmd: &str) -> Option<String> {
     }
     ends.sort_unstable();
     ends.dedup();
-    for &end in ends.iter().rev() {
+    for &end in ends.iter() {
         let candidate = expand_windows_vars(trim_separators(&cmd[..end]));
         // Remainder after the prefix must be empty or a separator (never export it).
         let rem = &cmd[end..];
         if !rem.is_empty() && !rem.chars().next().is_some_and(is_command_separator) {
+            continue;
+        }
+        if !unquoted_candidate_separators_ok(&candidate) {
             continue;
         }
         if resolves_as_program(&candidate) {
@@ -168,6 +176,16 @@ fn longest_resolvable_exe_prefix(cmd: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// Unquoted candidates may keep whitespace only inside a real on-disk path (e.g. Program Files).
+/// Any separator in a non-file candidate is treated as an argument boundary and rejected here.
+fn unquoted_candidate_separators_ok(path: &str) -> bool {
+    if !path.chars().any(is_command_separator) {
+        return true;
+    }
+    // Spaced path is only legal when it names an existing local file (quoted paths bypass this).
+    !looks_unc(path) && Path::new(path).is_file()
 }
 
 fn resolves_as_program(path: &str) -> bool {
@@ -374,6 +392,27 @@ mod tests {
         assert!(!program.contains(r"C:\x.ps1"));
     }
 
+    /// Live smoke shape: Microsoft logon task `cmd.exe /c <script>.cmd` under system32. Longest
+    /// resolvable prefix used to accept the whole string because it starts under `%WINDIR%` and
+    /// ends in `.cmd`. Shortest prefix must stop at `cmd.exe`.
+    #[test]
+    fn live_cmd_exe_slash_c_system32_script_exports_only_cmd() {
+        std::env::set_var("SystemRoot", r"C:\Windows");
+        let shapes = [
+            r"C:\WINDOWS\system32\cmd.exe /c C:\WINDOWS\system32\PRIVATE_MARKER_logon.cmd",
+            r"C:\Windows\System32\cmd.exe /c C:\Windows\System32\PRIVATE_MARKER_logon.cmd",
+            r"C:\WINDOWS\system32\cmd.exe /c C:\Temp\PRIVATE_MARKER\backup.cmd",
+            r"C:\Windows\System32\cmd.exe /c C:\Temp\PRIVATE_MARKER\backup.cmd",
+        ];
+        for cmd in shapes {
+            let program = program_from_command(cmd);
+            assert_eq!(program.to_ascii_lowercase(), r"c:\windows\system32\cmd.exe", "unexpected program from {cmd:?} → {program:?}");
+            assert!(!program.contains("PRIVATE_MARKER"), "leaked from {cmd:?} → {program:?}");
+            assert!(!program.to_ascii_lowercase().contains(".cmd"), "script leaked from {cmd:?} → {program:?}");
+            assert!(!program.contains("/c"), "args leaked from {cmd:?} → {program:?}");
+        }
+    }
+
     /// Regression seeds: any separator (tab, CR/LF, NBSP, ZWSP, ideographic space, …) between
     /// program and args — including after `clip_text` / `clean_registry_text` normalisation.
     #[test]
@@ -481,6 +520,8 @@ mod tests {
             format!(r#"C:\Windows\System32\rundll32.exe C:\Temp\{MARKER}\foo.dll,Entry"#),
             format!(r#"powershell.exe -File C:\Temp\{MARKER}.ps1"#),
             format!(r#"C:\Windows\System32\cmd.exe /c C:\Temp\{MARKER}\backup.cmd"#),
+            format!(r#"C:\WINDOWS\system32\cmd.exe /c C:\WINDOWS\system32\{MARKER}_logon.cmd"#),
+            format!(r#"C:\Windows\System32\cmd.exe /c C:\Windows\System32\{MARKER}_logon.cmd"#),
             format!(r#"rundll32.exe x.dll,Entry {MARKER}"#),
             format!(r#"powershell.exe -File C:\x.ps1 -Token {MARKER}"#),
             format!(r#"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -File C:\Temp\{MARKER}.ps1"#),

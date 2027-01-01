@@ -182,15 +182,34 @@ pub const FOFX_RECYCLEONDELETE: u32 = 0x0008_0000;
 pub const FOF_NOCONFIRMATION: u32 = 0x0010;
 
 /// `TSF_DELETE_RECYCLE_IF_POSSIBLE` from `shobjidl_core.h` / the `windows` crate (`0x80`).
-/// Used by `PreDeleteItem` on Windows; numeric here so Linux can pin the SDK value.
-#[allow(dead_code)]
+///
+/// Used by `PreDeleteItem` / `PostDeleteItem` `dwFlags`. A prior smoke build wrongly checked
+/// `0x1000`, which Windows never sets for recycle — every C: recycle then ABORTED. Pin `0x80`.
 pub const TSF_DELETE_RECYCLE_IF_POSSIBLE: u32 = 0x80;
+
+/// Wrong historic constant that must never be treated as recycle-if-possible.
+#[allow(dead_code)] // pinned in unit tests / Windows crate cross-check
+pub const TSF_DELETE_RECYCLE_IF_POSSIBLE_WRONG_HISTORIC: u32 = 0x1000;
+
+/// `PreDeleteItem`: continue only when Windows set `TSF_DELETE_RECYCLE_IF_POSSIBLE` (`0x80`).
+/// Checking any other bit (including the historic `0x1000`) aborts a normal fixed-NTFS recycle.
+pub fn pre_delete_allows_recycle(dwflags: u32) -> bool {
+    dwflags & TSF_DELETE_RECYCLE_IF_POSSIBLE != 0
+}
+
+/// `PostDeleteItem` proof that Windows placed the item in the Recycle Bin.
+///
+/// Requires `hrDelete == S_OK`, a non-null recycled item (`psiNewlyCreated`), and
+/// `TSF_DELETE_RECYCLE_IF_POSSIBLE` in `dwFlags`. Fail closed when any piece is missing.
+pub fn post_delete_proves_recycle(post: &PostDeleteEvidence) -> bool {
+    post.hr == S_OK && post.recycled_item_created && pre_delete_allows_recycle(post.flags)
+}
 
 /// Combine PerformOperations / abort / PostDeleteItem evidence into an honest report.
 ///
-/// Recycled is claimed only with documented proof: PostDeleteItem `hrDelete == S_OK` **and** a
-/// non-null recycled item (`psiNewlyCreated`). Any other HRESULT — including
-/// `COPYENGINE_S_ALREADY_DONE` — is Unconfirmed or Failed.
+/// Recycled is claimed only with documented proof: PostDeleteItem `hrDelete == S_OK`, a non-null
+/// recycled item (`psiNewlyCreated`), and `TSF_DELETE_RECYCLE_IF_POSSIBLE` in `dwFlags`. Any other
+/// HRESULT — including `COPYENGINE_S_ALREADY_DONE` — is Unconfirmed or Failed.
 pub fn interpret_recycle_outcome(perform_err: Option<String>, aborted: Option<bool>, post: Option<PostDeleteEvidence>) -> RecycleReport {
     if let Some(true) = aborted {
         return RecycleReport::Aborted;
@@ -207,8 +226,7 @@ pub fn interpret_recycle_outcome(perform_err: Option<String>, aborted: Option<bo
         );
     }
     match post {
-        // Documented equivalent of recycle proof: S_OK + Recycle Bin item (psiNewlyCreated).
-        Some(p) if p.hr == S_OK && p.recycled_item_created => RecycleReport::Recycled,
+        Some(p) if post_delete_proves_recycle(&p) => RecycleReport::Recycled,
         Some(p) if p.hr >= 0 => RecycleReport::Unconfirmed(
             "Windows removed the item but did not confirm Recycle Bin placement. Check Explorer; do not assume it is restorable.".into(),
         ),
@@ -604,17 +622,37 @@ mod tests {
 
     #[test]
     fn recycle_outcome_requires_post_delete_recycle_proof() {
-        // Only S_OK + recycled item is proof (documented PostDeleteItem equivalent).
+        // S_OK + recycled item + TSF_DELETE_RECYCLE_IF_POSSIBLE (0x80) is proof.
+        let recycled_flags = TSF_DELETE_RECYCLE_IF_POSSIBLE;
         assert_eq!(
-            interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: true, flags: 0 })),
+            interpret_recycle_outcome(
+                None,
+                Some(false),
+                Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: true, flags: recycled_flags })
+            ),
             RecycleReport::Recycled
         );
+        assert!(post_delete_proves_recycle(&PostDeleteEvidence { hr: S_OK, recycled_item_created: true, flags: recycled_flags }));
+        // S_OK + item without the recycle TSF bit is not proof (fail closed).
+        assert!(matches!(
+            interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: true, flags: 0 })),
+            RecycleReport::Unconfirmed(_)
+        ));
+        // Historic wrong bit 0x1000 alone must not count as recycle proof.
+        assert!(matches!(
+            interpret_recycle_outcome(
+                None,
+                Some(false),
+                Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: true, flags: TSF_DELETE_RECYCLE_IF_POSSIBLE_WRONG_HISTORIC })
+            ),
+            RecycleReport::Unconfirmed(_)
+        ));
         // COPYENGINE_S_ALREADY_DONE (formerly mislabeled COPYENGINE_S_RECYCLED) is not proof.
         assert!(matches!(
             interpret_recycle_outcome(
                 None,
                 Some(false),
-                Some(PostDeleteEvidence { hr: COPYENGINE_S_ALREADY_DONE, recycled_item_created: false, flags: 0 })
+                Some(PostDeleteEvidence { hr: COPYENGINE_S_ALREADY_DONE, recycled_item_created: false, flags: recycled_flags })
             ),
             RecycleReport::Unconfirmed(_)
         ));
@@ -622,30 +660,76 @@ mod tests {
             interpret_recycle_outcome(
                 None,
                 Some(false),
-                Some(PostDeleteEvidence { hr: COPYENGINE_S_ALREADY_DONE, recycled_item_created: true, flags: 0 })
+                Some(PostDeleteEvidence { hr: COPYENGINE_S_ALREADY_DONE, recycled_item_created: true, flags: recycled_flags })
             ),
             RecycleReport::Unconfirmed(_)
         ));
         assert!(matches!(
-            interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: false, flags: 0 })),
+            interpret_recycle_outcome(
+                None,
+                Some(false),
+                Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: false, flags: recycled_flags })
+            ),
             RecycleReport::Unconfirmed(_)
         ));
         assert!(matches!(interpret_recycle_outcome(None, Some(false), None), RecycleReport::Unconfirmed(_)));
         assert_eq!(interpret_recycle_outcome(None, Some(true), None), RecycleReport::Aborted);
         assert!(matches!(interpret_recycle_outcome(Some("access denied".into()), Some(false), None), RecycleReport::Failed(_)));
         assert!(matches!(
-            interpret_recycle_outcome(None, None, Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: true, flags: 0 })),
+            interpret_recycle_outcome(
+                None,
+                None,
+                Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: true, flags: recycled_flags })
+            ),
             RecycleReport::Unconfirmed(_)
         ));
         // Non-S_OK success HRESULT even with a recycled item is not enough.
         assert!(matches!(
-            interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence { hr: 1, recycled_item_created: true, flags: 0 })),
+            interpret_recycle_outcome(
+                None,
+                Some(false),
+                Some(PostDeleteEvidence { hr: 1, recycled_item_created: true, flags: recycled_flags })
+            ),
             RecycleReport::Unconfirmed(_)
         ));
         assert!(matches!(
-            interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence { hr: -1, recycled_item_created: true, flags: 0 })),
+            interpret_recycle_outcome(
+                None,
+                Some(false),
+                Some(PostDeleteEvidence { hr: -1, recycled_item_created: true, flags: recycled_flags })
+            ),
             RecycleReport::Failed(_)
         ));
+    }
+
+    #[test]
+    fn pre_delete_tsf_pins_windows_crate_value_not_historic_0x1000() {
+        // shobjidl_core.h / windows crate: TSF_DELETE_RECYCLE_IF_POSSIBLE = 0x80.
+        assert_eq!(TSF_DELETE_RECYCLE_IF_POSSIBLE, 0x80);
+        assert_ne!(TSF_DELETE_RECYCLE_IF_POSSIBLE, TSF_DELETE_RECYCLE_IF_POSSIBLE_WRONG_HISTORIC);
+        // Smoke regression (799e6b8): checking 0x1000 aborted every normal C: recycle.
+        // Live dwFlags for a normal C: folder was 0x280 (= 0x200 | 0x80) — must accept.
+        const LIVE_C_DRIVE_DWFLAGS: u32 = 0x280;
+        const LIVE_WITHOUT_RECYCLE_BIT: u32 = 0x200;
+        assert_eq!(LIVE_C_DRIVE_DWFLAGS & TSF_DELETE_RECYCLE_IF_POSSIBLE, TSF_DELETE_RECYCLE_IF_POSSIBLE);
+        assert_eq!(LIVE_WITHOUT_RECYCLE_BIT & TSF_DELETE_RECYCLE_IF_POSSIBLE, 0);
+        assert!(!pre_delete_allows_recycle(0));
+        assert!(!pre_delete_allows_recycle(TSF_DELETE_RECYCLE_IF_POSSIBLE_WRONG_HISTORIC));
+        assert!(!pre_delete_allows_recycle(LIVE_WITHOUT_RECYCLE_BIT), "0x200 alone must refuse");
+        assert!(pre_delete_allows_recycle(TSF_DELETE_RECYCLE_IF_POSSIBLE));
+        assert!(pre_delete_allows_recycle(LIVE_C_DRIVE_DWFLAGS), "0x280 must accept (live C: recycle)");
+        assert!(pre_delete_allows_recycle(TSF_DELETE_RECYCLE_IF_POSSIBLE | 0x40));
+        // Simulated fixed-NTFS C: recycle: PreDelete allows 0x280; PostDelete proves Recycled.
+        assert_eq!(
+            interpret_recycle_outcome(
+                None,
+                Some(false),
+                Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: true, flags: LIVE_C_DRIVE_DWFLAGS })
+            ),
+            RecycleReport::Recycled
+        );
+        // Wrong PreDelete mask would abort before PostDelete — report Aborted, no data claim.
+        assert_eq!(interpret_recycle_outcome(None, Some(true), None), RecycleReport::Aborted);
     }
 
     #[test]
@@ -658,7 +742,7 @@ mod tests {
         // FOF_NO_UI is SILENT|NOCONFIRMATION|NOERRORUI|NOCONFIRMMKDIR — our builder must not equal that composite.
         const FOF_NO_UI: u32 = 0x0004 | 0x0010 | 0x0400 | 0x0200;
         assert_ne!(f & FOF_NO_UI, FOF_NO_UI, "must not use full FOF_NO_UI (includes NOCONFIRMATION)");
-        // Pin SDK numeric values used by PreDeleteItem.
+        // Pin SDK numeric values used by PreDeleteItem / PostDeleteItem.
         assert_eq!(TSF_DELETE_RECYCLE_IF_POSSIBLE, 0x80, "shobjidl_core.h TSF_DELETE_RECYCLE_IF_POSSIBLE");
         assert_eq!(COPYENGINE_S_ALREADY_DONE, 0x0027_000A, "sherrors.h COPYENGINE_S_ALREADY_DONE");
     }

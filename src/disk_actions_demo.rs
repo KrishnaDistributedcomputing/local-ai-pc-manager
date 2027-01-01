@@ -18,7 +18,11 @@ pub fn open_in_explorer(path: &Path) -> Result<String, String> {
 
 pub fn move_to_recycle_bin(path: &Path) -> Result<String, String> {
     // Same outcome interpreter as Windows, with simulated successful Recycle Bin proof.
-    interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence { hr: 0, recycled_item_created: true, flags: 0 }))
-        .into_result(path)
-        .map(|msg| format!("Preview build: {msg}"))
+    interpret_recycle_outcome(
+        None,
+        Some(false),
+        Some(PostDeleteEvidence { hr: 0, recycled_item_created: true, flags: crate::disk_actions::TSF_DELETE_RECYCLE_IF_POSSIBLE }),
+    )
+    .into_result(path)
+    .map(|msg| format!("Preview build: {msg}"))
 }

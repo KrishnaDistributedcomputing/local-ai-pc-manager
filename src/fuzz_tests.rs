@@ -470,6 +470,9 @@ fn arg_seed(marker: &'static str) -> impl Strategy<Value = String> {
     prop_oneof![
         Just(format!("--token={m}")),
         Just(format!("/c C:\\Temp\\{m}\\backup.cmd")),
+        // Live Microsoft logon-task shape: script also under system32 (longest `.cmd` used to win).
+        Just(format!("/c C:\\WINDOWS\\system32\\{m}_logon.cmd")),
+        Just(format!("/c C:\\Windows\\System32\\{m}_logon.cmd")),
         Just(format!("-File C:\\Temp\\{m}.ps1 -Token {m}")),
         Just(format!("x.dll,Entry {m}")),
         Just(format!("sub\\dir\\{m}.cfg")),
