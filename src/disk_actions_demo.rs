@@ -21,7 +21,7 @@ pub fn move_to_recycle_bin(path: &Path) -> Result<String, String> {
     interpret_recycle_outcome(
         None,
         Some(false),
-        Some(PostDeleteEvidence { hr: 0, recycled_item_created: true, flags: crate::disk_actions::TSF_DELETE_RECYCLE_IF_POSSIBLE }),
+        Some(PostDeleteEvidence::new(0, true, crate::disk_actions::TSF_DELETE_RECYCLE_IF_POSSIBLE)),
     )
     .into_result(path)
     .map(|msg| format!("Preview build: {msg}"))

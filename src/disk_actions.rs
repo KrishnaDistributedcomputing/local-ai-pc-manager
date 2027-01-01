@@ -113,13 +113,21 @@ pub fn selection_valid_for_scan(selected: &ActionTarget, current_gen: u64) -> bo
 }
 
 /// Observed outcome of a single DeleteItem, used to avoid claiming success without evidence.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PostDeleteEvidence {
     /// HRESULT from `PostDeleteItem` (`hrDelete`).
     pub hr: i32,
     /// True when Windows supplied a newly created Recycle Bin item.
     pub recycled_item_created: bool,
     pub flags: u32,
+    /// Parsing / filesystem path of `psiNewlyCreated` when Windows gave one.
+    pub new_item_path: Option<String>,
+}
+
+impl PostDeleteEvidence {
+    pub fn new(hr: i32, recycled_item_created: bool, flags: u32) -> Self {
+        Self { hr, recycled_item_created, flags, new_item_path: None }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,15 +150,39 @@ impl RecycleReport {
     }
 }
 
-/// `S_OK` — documented PostDeleteItem proof when paired with a non-null recycled item.
+/// `S_OK` — success for a recycled file (and some other deletes) when paired with a Recycle Bin item.
 ///
-/// There is no `COPYENGINE_S_RECYCLED` in `sherrors.h` / the `windows` crate. `0x0027000A` is
-/// `COPYENGINE_S_ALREADY_DONE` and must never be treated as recycle proof by itself.
+/// There is no `COPYENGINE_S_RECYCLED` in `sherrors.h` / the `windows` crate. Live C: **folder**
+/// recycle reports `COPYENGINE_S_DONT_PROCESS_CHILDREN` (`0x00270008`) instead of `S_OK`.
 pub const S_OK: i32 = 0;
 
-/// `COPYENGINE_S_ALREADY_DONE` (`sherrors.h`) — not recycle proof.
+/// `COPYENGINE_S_DONT_PROCESS_CHILDREN` (`sherrors.h` / windows crate) — live PostDeleteItem
+/// `hrDelete` for a recycled folder. Documented as a success return of
+/// `ITransferSource::RecycleItem` ("Children items should not be processed").
+/// <https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-itransfersource-recycleitem>
+pub const COPYENGINE_S_DONT_PROCESS_CHILDREN: i32 = 0x0027_0008;
+
+/// `COPYENGINE_S_ALREADY_DONE` (`sherrors.h`) — skipped / not-done; not recycle proof alone.
 #[allow(dead_code)]
 pub const COPYENGINE_S_ALREADY_DONE: i32 = 0x0027_000A;
+
+/// `COPYENGINE_S_USER_IGNORED` (`sherrors.h`) — user skipped; never Recycled.
+pub const COPYENGINE_S_USER_IGNORED: i32 = 0x0027_0005;
+
+/// `COPYENGINE_S_NOT_HANDLED` — not recycle proof.
+pub const COPYENGINE_S_NOT_HANDLED: i32 = 0x0027_0003;
+
+/// `COPYENGINE_S_PENDING` — not recycle proof.
+pub const COPYENGINE_S_PENDING: i32 = 0x0027_000B;
+
+/// `COPYENGINE_S_USER_RETRY` — not recycle proof.
+pub const COPYENGINE_S_USER_RETRY: i32 = 0x0027_0004;
+
+/// `COPYENGINE_S_PROGRESS_PAUSE` — not recycle proof.
+pub const COPYENGINE_S_PROGRESS_PAUSE: i32 = 0x0027_000F;
+
+/// `COPYENGINE_S_PENDING_DELETE` — not recycle proof.
+pub const COPYENGINE_S_PENDING_DELETE: i32 = 0x0027_0010;
 
 /// Shell `IFileOperation` flags for Move to Recycle Bin (numeric so Linux tests can check them).
 /// Values must match `windows::Win32::UI::Shell` / `shellapi.h` (see Windows unit test).
@@ -197,19 +229,76 @@ pub fn pre_delete_allows_recycle(dwflags: u32) -> bool {
     dwflags & TSF_DELETE_RECYCLE_IF_POSSIBLE != 0
 }
 
+/// Win32 `SUCCEEDED(hr)` — severity bit clear (`hr` as `i32` is non-negative).
+pub fn hresult_succeeded(hr: i32) -> bool {
+    hr >= 0
+}
+
+/// True when `hrDelete` is a completed delete/recycle success, not a skipped/not-done `S_` code.
+///
+/// Allows `S_OK` and `COPYENGINE_S_DONT_PROCESS_CHILDREN` (live folder recycle). Rejects
+/// `COPYENGINE_S_USER_IGNORED`, `COPYENGINE_S_ALREADY_DONE`, and other pending/skipped success
+/// codes from `sherrors.h`. See
+/// <https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperationprogresssink-postdeleteitem>
+/// and
+/// <https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-itransfersource-recycleitem>.
+pub fn hr_delete_indicates_recycle_completed(hr: i32) -> bool {
+    // Explicit completed successes (file S_OK; live folder DONT_PROCESS_CHILDREN).
+    if hr == S_OK || hr == COPYENGINE_S_DONT_PROCESS_CHILDREN {
+        return true;
+    }
+    if !hresult_succeeded(hr) {
+        return false;
+    }
+    // Other SUCCEEDED codes: allow unless known skipped / not-done.
+    !matches!(
+        hr,
+        COPYENGINE_S_USER_IGNORED
+            | COPYENGINE_S_ALREADY_DONE
+            | COPYENGINE_S_NOT_HANDLED
+            | COPYENGINE_S_PENDING
+            | COPYENGINE_S_USER_RETRY
+            | COPYENGINE_S_PROGRESS_PAUSE
+            | COPYENGINE_S_PENDING_DELETE
+    )
+}
+
+/// True when a path names an item under the Recycle Bin (`$Recycle.Bin` or known-folder GUID).
+pub fn path_looks_like_recycle_bin(path: &str) -> bool {
+    let lower = path.replace('/', "\\").to_ascii_lowercase();
+    lower.contains("$recycle.bin")
+        || lower.contains(r"\recycle.bin")
+        || lower.contains(r"\recycle bin")
+        // FOLDERID_RecycleBinFolder
+        || lower.contains("{645ff040-5081-101b-9f08-00aa002f954e}")
+}
+
 /// `PostDeleteItem` proof that Windows placed the item in the Recycle Bin.
 ///
-/// Requires `hrDelete == S_OK`, a non-null recycled item (`psiNewlyCreated`), and
-/// `TSF_DELETE_RECYCLE_IF_POSSIBLE` in `dwFlags`. Fail closed when any piece is missing.
+/// Requires `SUCCEEDED(hrDelete)` that is not a skipped/not-done `S_` code (includes `S_OK` and
+/// live folder `COPYENGINE_S_DONT_PROCESS_CHILDREN`), a non-null recycled item (`psiNewlyCreated`),
+/// and `TSF_DELETE_RECYCLE_IF_POSSIBLE` in `dwFlags`. When a new-item path is present, it must look
+/// like the Recycle Bin.
 pub fn post_delete_proves_recycle(post: &PostDeleteEvidence) -> bool {
-    post.hr == S_OK && post.recycled_item_created && pre_delete_allows_recycle(post.flags)
+    if !post.recycled_item_created || !pre_delete_allows_recycle(post.flags) {
+        return false;
+    }
+    if !hr_delete_indicates_recycle_completed(post.hr) {
+        return false;
+    }
+    match post.new_item_path.as_deref() {
+        Some(p) if !p.is_empty() => path_looks_like_recycle_bin(p),
+        // Path unavailable: psiNewlyCreated + completed SUCCEEDED + TSF is the documented proof.
+        _ => true,
+    }
 }
 
 /// Combine PerformOperations / abort / PostDeleteItem evidence into an honest report.
 ///
-/// Recycled is claimed only with documented proof: PostDeleteItem `hrDelete == S_OK`, a non-null
-/// recycled item (`psiNewlyCreated`), and `TSF_DELETE_RECYCLE_IF_POSSIBLE` in `dwFlags`. Any other
-/// HRESULT — including `COPYENGINE_S_ALREADY_DONE` — is Unconfirmed or Failed.
+/// Recycled requires completed `SUCCEEDED(hrDelete)` (including folder
+/// `COPYENGINE_S_DONT_PROCESS_CHILDREN`), a non-null Recycle Bin item, and
+/// `TSF_DELETE_RECYCLE_IF_POSSIBLE`. Failure HRESULTs are Failed; skipped/not-done success codes
+/// and missing items are Unconfirmed.
 pub fn interpret_recycle_outcome(perform_err: Option<String>, aborted: Option<bool>, post: Option<PostDeleteEvidence>) -> RecycleReport {
     if let Some(true) = aborted {
         return RecycleReport::Aborted;
@@ -227,7 +316,7 @@ pub fn interpret_recycle_outcome(perform_err: Option<String>, aborted: Option<bo
     }
     match post {
         Some(p) if post_delete_proves_recycle(&p) => RecycleReport::Recycled,
-        Some(p) if p.hr >= 0 => RecycleReport::Unconfirmed(
+        Some(p) if hresult_succeeded(p.hr) => RecycleReport::Unconfirmed(
             "Windows removed the item but did not confirm Recycle Bin placement. Check Explorer; do not assume it is restorable.".into(),
         ),
         Some(p) => RecycleReport::Failed(format!(
@@ -622,20 +711,42 @@ mod tests {
 
     #[test]
     fn recycle_outcome_requires_post_delete_recycle_proof() {
-        // S_OK + recycled item + TSF_DELETE_RECYCLE_IF_POSSIBLE (0x80) is proof.
-        let recycled_flags = TSF_DELETE_RECYCLE_IF_POSSIBLE;
+        // Live C: folder: COPYENGINE_S_DONT_PROCESS_CHILDREN + item + 0x280 => Recycled.
+        const LIVE_FLAGS: u32 = 0x280;
+        assert_eq!(COPYENGINE_S_DONT_PROCESS_CHILDREN, 0x0027_0008);
         assert_eq!(
             interpret_recycle_outcome(
                 None,
                 Some(false),
-                Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: true, flags: recycled_flags })
+                Some(PostDeleteEvidence::new(COPYENGINE_S_DONT_PROCESS_CHILDREN, true, LIVE_FLAGS))
             ),
             RecycleReport::Recycled
         );
-        assert!(post_delete_proves_recycle(&PostDeleteEvidence { hr: S_OK, recycled_item_created: true, flags: recycled_flags }));
+        // S_OK + item + 0x280 => Recycled (typical file).
+        assert_eq!(
+            interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence::new(S_OK, true, LIVE_FLAGS))),
+            RecycleReport::Recycled
+        );
+        assert!(post_delete_proves_recycle(&PostDeleteEvidence::new(S_OK, true, LIVE_FLAGS)));
+        // 0x00270008 without an item => not Recycled.
+        assert!(matches!(
+            interpret_recycle_outcome(
+                None,
+                Some(false),
+                Some(PostDeleteEvidence::new(COPYENGINE_S_DONT_PROCESS_CHILDREN, false, LIVE_FLAGS))
+            ),
+            RecycleReport::Unconfirmed(_)
+        ));
+        // Failure HRESULT => Failed.
+        assert!(matches!(
+            interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence::new(-1, true, LIVE_FLAGS))),
+            RecycleReport::Failed(_)
+        ));
+
+        let recycled_flags = TSF_DELETE_RECYCLE_IF_POSSIBLE;
         // S_OK + item without the recycle TSF bit is not proof (fail closed).
         assert!(matches!(
-            interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: true, flags: 0 })),
+            interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence::new(S_OK, true, 0))),
             RecycleReport::Unconfirmed(_)
         ));
         // Historic wrong bit 0x1000 alone must not count as recycle proof.
@@ -643,63 +754,38 @@ mod tests {
             interpret_recycle_outcome(
                 None,
                 Some(false),
-                Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: true, flags: TSF_DELETE_RECYCLE_IF_POSSIBLE_WRONG_HISTORIC })
+                Some(PostDeleteEvidence::new(S_OK, true, TSF_DELETE_RECYCLE_IF_POSSIBLE_WRONG_HISTORIC))
             ),
             RecycleReport::Unconfirmed(_)
         ));
-        // COPYENGINE_S_ALREADY_DONE (formerly mislabeled COPYENGINE_S_RECYCLED) is not proof.
+        // Skipped / not-done success codes are never Recycled.
         assert!(matches!(
-            interpret_recycle_outcome(
-                None,
-                Some(false),
-                Some(PostDeleteEvidence { hr: COPYENGINE_S_ALREADY_DONE, recycled_item_created: false, flags: recycled_flags })
-            ),
+            interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence::new(COPYENGINE_S_ALREADY_DONE, true, recycled_flags))),
             RecycleReport::Unconfirmed(_)
         ));
         assert!(matches!(
-            interpret_recycle_outcome(
-                None,
-                Some(false),
-                Some(PostDeleteEvidence { hr: COPYENGINE_S_ALREADY_DONE, recycled_item_created: true, flags: recycled_flags })
-            ),
+            interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence::new(COPYENGINE_S_USER_IGNORED, true, recycled_flags))),
             RecycleReport::Unconfirmed(_)
         ));
         assert!(matches!(
-            interpret_recycle_outcome(
-                None,
-                Some(false),
-                Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: false, flags: recycled_flags })
-            ),
+            interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence::new(S_OK, false, recycled_flags))),
             RecycleReport::Unconfirmed(_)
         ));
         assert!(matches!(interpret_recycle_outcome(None, Some(false), None), RecycleReport::Unconfirmed(_)));
         assert_eq!(interpret_recycle_outcome(None, Some(true), None), RecycleReport::Aborted);
         assert!(matches!(interpret_recycle_outcome(Some("access denied".into()), Some(false), None), RecycleReport::Failed(_)));
         assert!(matches!(
-            interpret_recycle_outcome(
-                None,
-                None,
-                Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: true, flags: recycled_flags })
-            ),
+            interpret_recycle_outcome(None, None, Some(PostDeleteEvidence::new(S_OK, true, recycled_flags))),
             RecycleReport::Unconfirmed(_)
         ));
-        // Non-S_OK success HRESULT even with a recycled item is not enough.
-        assert!(matches!(
-            interpret_recycle_outcome(
-                None,
-                Some(false),
-                Some(PostDeleteEvidence { hr: 1, recycled_item_created: true, flags: recycled_flags })
-            ),
-            RecycleReport::Unconfirmed(_)
-        ));
-        assert!(matches!(
-            interpret_recycle_outcome(
-                None,
-                Some(false),
-                Some(PostDeleteEvidence { hr: -1, recycled_item_created: true, flags: recycled_flags })
-            ),
-            RecycleReport::Failed(_)
-        ));
+        // Path present must look like Recycle Bin; a non-bin path is Unconfirmed.
+        let mut with_path = PostDeleteEvidence::new(COPYENGINE_S_DONT_PROCESS_CHILDREN, true, LIVE_FLAGS);
+        with_path.new_item_path = Some(r"C:\$Recycle.Bin\S-1-5-18\$RABC123".into());
+        assert_eq!(interpret_recycle_outcome(None, Some(false), Some(with_path.clone())), RecycleReport::Recycled);
+        with_path.new_item_path = Some(r"C:\Temp\not-recycle".into());
+        assert!(matches!(interpret_recycle_outcome(None, Some(false), Some(with_path)), RecycleReport::Unconfirmed(_)));
+        assert!(path_looks_like_recycle_bin(r"C:\$Recycle.Bin\S-1-5-18\$R1"));
+        assert!(!path_looks_like_recycle_bin(r"C:\Users\demo\Desktop\x"));
     }
 
     #[test]
@@ -721,10 +807,14 @@ mod tests {
         assert!(pre_delete_allows_recycle(TSF_DELETE_RECYCLE_IF_POSSIBLE | 0x40));
         // Simulated fixed-NTFS C: recycle: PreDelete allows 0x280; PostDelete proves Recycled.
         assert_eq!(
+            interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence::new(S_OK, true, LIVE_C_DRIVE_DWFLAGS))),
+            RecycleReport::Recycled
+        );
+        assert_eq!(
             interpret_recycle_outcome(
                 None,
                 Some(false),
-                Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: true, flags: LIVE_C_DRIVE_DWFLAGS })
+                Some(PostDeleteEvidence::new(COPYENGINE_S_DONT_PROCESS_CHILDREN, true, LIVE_C_DRIVE_DWFLAGS))
             ),
             RecycleReport::Recycled
         );
@@ -744,6 +834,8 @@ mod tests {
         assert_ne!(f & FOF_NO_UI, FOF_NO_UI, "must not use full FOF_NO_UI (includes NOCONFIRMATION)");
         // Pin SDK numeric values used by PreDeleteItem / PostDeleteItem.
         assert_eq!(TSF_DELETE_RECYCLE_IF_POSSIBLE, 0x80, "shobjidl_core.h TSF_DELETE_RECYCLE_IF_POSSIBLE");
+        assert_eq!(COPYENGINE_S_DONT_PROCESS_CHILDREN, 0x0027_0008, "sherrors.h COPYENGINE_S_DONT_PROCESS_CHILDREN");
         assert_eq!(COPYENGINE_S_ALREADY_DONE, 0x0027_000A, "sherrors.h COPYENGINE_S_ALREADY_DONE");
+        assert_eq!(COPYENGINE_S_USER_IGNORED, 0x0027_0005, "sherrors.h COPYENGINE_S_USER_IGNORED");
     }
 }
