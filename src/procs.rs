@@ -183,6 +183,8 @@ pub struct Stats {
     pub rows: Vec<ProcRow>,
     /// Parent PID of each process (v0.12.0, for the process tree). Missing when unknown.
     pub parents: HashMap<u32, u32>,
+    /// Process start times (unix seconds). Used to drop stale parent links after PID reuse.
+    pub started: HashMap<u32, u64>,
     pub total_cpu: f32,
     pub per_core: Vec<f32>,
     pub cpu_brand: String,
@@ -420,6 +422,14 @@ impl Engine {
             })
             .collect();
         self.s.parents = sys.processes().iter().filter_map(|(pid, p)| p.parent().map(|pp| (pid.as_u32(), pp.as_u32()))).collect();
+        self.s.started = sys
+            .processes()
+            .iter()
+            .filter_map(|(pid, p)| {
+                let t = p.start_time();
+                (t > 0).then_some((pid.as_u32(), t))
+            })
+            .collect();
         self.s.total_cpu = sys.global_cpu_usage();
         self.s.per_core = sys.cpus().iter().map(|c| c.usage().min(100.0)).collect();
         self.s.mem_used = sys.used_memory();

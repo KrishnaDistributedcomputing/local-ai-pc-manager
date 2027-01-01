@@ -877,6 +877,27 @@ mod agents_fuzz {
             }
         }
 
+        /// Generic `\Users\` rule on every drive / Windows.old / UNC / `\\?\` prefix, plus catalog roots.
+        #[test]
+        fn fuzz_users_segment_on_any_prefix(
+            name in "[A-Za-z][A-Za-z0-9 '_-]{2,16}",
+            prefix in prop_oneof![
+                Just(r"D:\Users\".to_owned()),
+                Just(r"C:\Windows.old\Users\".to_owned()),
+                Just(r"\\?\C:\Users\".to_owned()),
+                Just(r"\\server\share\Users\".to_owned()),
+                Just(r"E:\Documents and Settings\".to_owned()),
+            ],
+        ) {
+            let input = format!(r"{prefix}{name}\Documents\a.txt");
+            let out = crate::profiles::ExportMap::default().redact_path(&input);
+            prop_assert!(!out.contains(&name), "name leaked in {out} from {input}");
+            prop_assert!(out.contains("<profile>") || out.contains("<profile-") || out.contains("<current profile>"), "{out}");
+            let red = crate::agents::Redactor::default().apply(&input);
+            prop_assert!(!red.contains(&name), "redactor leaked {name} in {red}");
+            prop_assert!(red.contains("<user>"), "{red}");
+        }
+
         #[test]
         fn fuzz_base_url(s in prop_oneof![
             any::<String>(),

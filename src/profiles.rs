@@ -220,21 +220,24 @@ impl ExportMap {
     }
 
     /// Rewrites a disk-usage path so personal profile folders become placeholders.
+    ///
+    /// Union of: known full profile paths, known profile roots (relocated ProfilesDirectory),
+    /// and the generic `\Users\` / `\Documents and Settings\` segment rule on every drive and prefix.
     pub fn redact_path(&self, path: &str) -> String {
-        let original = path;
+        let mut out = path.to_owned();
         for (full, placeholder) in &self.by_path {
-            let rewritten = replace_known_prefix(original, full, placeholder);
-            if rewritten != original {
-                return self.redact_root_segments(&rewritten);
+            let rewritten = replace_known_prefix(&out, full, placeholder);
+            if rewritten != out {
+                out = rewritten;
+                break;
             }
         }
-        self.redact_root_segments(original)
-    }
-
-    fn redact_root_segments(&self, path: &str) -> String {
         let roots: Vec<String> = self.roots.iter().cloned().collect();
         let by_name = &self.by_name;
-        redact_roots_in_path(path, &roots, |name| {
+        out = redact_roots_in_path(&out, &roots, |name| {
+            by_name.get(&name.to_ascii_lowercase()).cloned().unwrap_or_else(|| "<profile>".to_owned())
+        });
+        redact_generic_users_segments(&out, |name| {
             by_name.get(&name.to_ascii_lowercase()).cloned().unwrap_or_else(|| "<profile>".to_owned())
         })
     }
@@ -371,6 +374,33 @@ fn redact_roots_in_path(path: &str, roots: &[String], mut placeholder: impl FnMu
         });
     }
     out
+}
+
+/// Generic rule: redact the segment after any `\Users\` or `\Documents and Settings\`
+/// (any drive, `Windows.old`, UNC, `\\?\` prefix). Used together with the profile catalog.
+pub fn redact_generic_users_segments(path: &str, mut placeholder: impl FnMut(&str) -> String) -> String {
+    const NEEDLES: &[&str] = &["\\users\\", "/users/", "\\documents and settings\\", "/documents and settings/"];
+    let mut out = String::with_capacity(path.len());
+    let mut rest = path;
+    loop {
+        let lower = rest.to_ascii_lowercase();
+        let hit = NEEDLES.iter().filter_map(|n| lower.find(n).map(|i| (i, n.len()))).min_by_key(|(i, _)| *i);
+        let Some((i, plen)) = hit else {
+            out.push_str(rest);
+            return out;
+        };
+        let after = i + plen;
+        out.push_str(&rest[..after]);
+        let tail = &rest[after..];
+        let end = tail.char_indices().find(|(_, c)| matches!(c, '\\' | '/')).map(|(i, _)| i).unwrap_or(tail.len());
+        let name = &tail[..end];
+        if name.is_empty() || well_known_profile_folder(name) || keep_export_placeholder(name) {
+            out.push_str(name);
+        } else {
+            out.push_str(&placeholder(name));
+        }
+        rest = &tail[end..];
+    }
 }
 
 /// Rewrites the personal folder segment immediately under `root` wherever it appears in `path`.
@@ -546,5 +576,21 @@ mod tests {
         assert!(redacted.contains("<profile-1>") || redacted.contains("<profile-"), "{redacted}");
         assert!(!redacted.contains("Pat"), "{redacted}");
         assert!(map.redact_path(&format!(r"{root_s}\Public")).ends_with("Public"));
+    }
+
+    #[test]
+    fn generic_users_rule_covers_any_drive_and_prefix() {
+        let map = ExportMap::default();
+        let cases = [
+            (r"D:\Users\alex\Documents", r"D:\Users\<profile>\Documents"),
+            (r"C:\Windows.old\Users\alex\Desktop", r"C:\Windows.old\Users\<profile>\Desktop"),
+            (r"\\?\C:\Users\alex\x", r"\\?\C:\Users\<profile>\x"),
+            (r"\\server\share\Users\alex\y", r"\\server\share\Users\<profile>\y"),
+            (r"C:\Documents and Settings\alex\My Documents", r"C:\Documents and Settings\<profile>\My Documents"),
+            (r"D:\Users\Public\x", r"D:\Users\Public\x"),
+        ];
+        for (input, want) in cases {
+            assert_eq!(map.redact_path(input), want, "input={input}");
+        }
     }
 }

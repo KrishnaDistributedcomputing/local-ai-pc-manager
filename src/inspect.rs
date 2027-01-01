@@ -115,15 +115,17 @@ pub struct TreeLine {
     pub children: usize,
 }
 
-/// Parent of `pid`, only if that parent is alive, is not the process itself, and did not start
-/// after it (Windows reuses PIDs, so a "parent" that started later is a different process).
+/// Parent of `pid`, only if that parent is alive, is not the process itself, and the child's
+/// creation time is >= the parent's (Windows reuses PIDs, so a "parent" that started later — or a
+/// child older than its claimed parent — is a stale link after reuse).
 fn valid_parent(pid: u32, parents: &HashMap<u32, u32>, alive: &HashSet<u32>, started: &HashMap<u32, u64>) -> Option<u32> {
     let p = *parents.get(&pid)?;
     if p == pid || !alive.contains(&p) {
         return None;
     }
     if let (Some(&cs), Some(&ps)) = (started.get(&pid), started.get(&p)) {
-        if ps > cs && cs != 0 && ps != 0 {
+        // Child must not be older than parent; equal times are allowed.
+        if cs != 0 && ps != 0 && cs < ps {
             return None;
         }
     }
@@ -275,6 +277,20 @@ mod tests {
         let started: HashMap<u32, u64> = [(10, 500), (20, 100)].into_iter().collect();
         let t = build_tree(&pids, &parents, &started, None);
         assert!(t.iter().all(|l| l.depth == 0));
+    }
+
+    #[test]
+    fn stale_ppid_to_reused_pid_excludes_older_process_from_descendants() {
+        // PID 10 was reused: the live process started at 500. Process 20 still lists ppid=10 but
+        // started earlier (100), so it must not appear under 10. Process 30 started after 10.
+        let pids = [10, 20, 30];
+        let parents = map(&[(20, 10), (30, 10)]);
+        let started: HashMap<u32, u64> = [(10, 500), (20, 100), (30, 600)].into_iter().collect();
+        assert_eq!(descendants(10, &pids, &parents, &started), vec![30]);
+        let t = build_tree(&pids, &parents, &started, None);
+        let under_10: Vec<u32> = t.iter().filter(|l| l.depth > 0).map(|l| l.pid).collect();
+        assert_eq!(under_10, vec![30]);
+        assert!(!under_10.contains(&20));
     }
 
     #[test]

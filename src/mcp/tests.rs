@@ -1008,6 +1008,11 @@ fn mcp_disk_usage_redacts_nested_profile_paths() {
 
 #[test]
 fn mcp_disk_usage_tool_redacts_a_users_folder_scan() {
+    // Under TOOLBOX_DEMO the live tool returns the sample tree only; redaction of real Users
+    // trees is covered by export_disk_usage_for_test cases above. Skip the FS scan here in demo.
+    if std::env::var_os("TOOLBOX_DEMO").is_some() {
+        return;
+    }
     let base = std::env::temp_dir().join(format!("procwell-mcp-disk-{}", std::process::id()));
     let users = base.join("Users");
     let _ = std::fs::remove_dir_all(&base);
@@ -1023,8 +1028,27 @@ fn mcp_disk_usage_tool_redacts_a_users_folder_scan() {
     assert!(!text.contains("Alex") && !text.contains("Connor"), "{text}");
     assert!(text.contains("Public"), "{text}");
     assert!(text.contains("<profile-") || text.contains("<current profile>"), "{text}");
-    // Path and name use the same placeholder (no leaked folder name beside a redacted node name).
-    assert!(!text.contains(r#""name":"<profile-"#) || !text.contains("Alex"), "{text}");
+}
+
+#[test]
+fn mcp_disk_usage_demo_mode_never_scans_real_filesystem() {
+    if std::env::var_os("TOOLBOX_DEMO").is_none() {
+        return;
+    }
+    let marker = format!("SecretRealUser{}", std::process::id());
+    let base = std::env::temp_dir().join(format!("procwell-mcp-demo-{}", std::process::id()));
+    let users = base.join("Users");
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(users.join(&marker)).unwrap();
+    std::fs::write(users.join(&marker).join("note.txt"), b"secret").unwrap();
+    let mut s = server(false);
+    let mut io = Script::default();
+    let (err, v) = payload(&call(&mut s, &mut io, "disk_usage", json!({ "path": users.to_string_lossy(), "depth": 2 })));
+    let _ = std::fs::remove_dir_all(&base);
+    assert!(!err, "{v}");
+    let text = v.to_string();
+    assert!(!text.contains(&marker), "demo mode must not scan the real tree: {text}");
+    assert!(text.contains("Videos") || text.contains("demo") || text.contains("<user>") || text.contains("C:\\\\Users"), "{text}");
 }
 
 #[test]

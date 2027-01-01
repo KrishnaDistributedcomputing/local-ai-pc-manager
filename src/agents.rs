@@ -781,11 +781,11 @@ fn replace_at(hay: &str, lower_h: &str, lower_n: &str, with: &str) -> String {
     out
 }
 
-/// `C:\Users\dana\...` → `C:\Users\<user>\...` (also with `/`), whatever the name is.
+/// Any `\Users\` or `\Documents and Settings\` segment → `<user>` (any drive, Windows.old, UNC).
 /// The profile segment runs to the next path separator. Whitespace is part of the name
 /// (`Alex Morgan`); it is never a split point.
 fn redact_profile_paths(s: &str) -> String {
-    redact_paths_under_roots(s, &[r"C:\Users".to_owned()])
+    crate::profiles::redact_generic_users_segments(s, |_| "<user>".to_owned())
 }
 
 /// Same segment rewrite under every known profiles root (relocated ProfilesDirectory included).
@@ -1833,6 +1833,12 @@ mod tests {
         assert!(!relocated.apply(r"D:\Profiles\Orphan\Documents\x").contains("Orphan"));
         assert_eq!(relocated.apply(r"D:\Profiles\Orphan\Documents\x"), r"D:\Profiles\<user>\Documents\x");
         assert!(relocated.apply(r"D:\Profiles\Public\x").contains("Public"));
+        // Generic Users rule: any drive / Windows.old / UNC / \\?\ prefix.
+        assert_eq!(Redactor::default().apply(r"D:\Users\bob\x"), r"D:\Users\<user>\x");
+        assert_eq!(Redactor::default().apply(r"C:\Windows.old\Users\bob\x"), r"C:\Windows.old\Users\<user>\x");
+        assert_eq!(Redactor::default().apply(r"\\?\C:\Users\bob\x"), r"\\?\C:\Users\<user>\x");
+        assert_eq!(Redactor::default().apply(r"\\server\share\Users\bob\x"), r"\\server\share\Users\<user>\x");
+        assert_eq!(Redactor::default().apply(r"C:\Documents and Settings\bob\x"), r"C:\Documents and Settings\<user>\x");
         let with_profile = Redactor::with_profiles("Alex", "", &[r"C:\Users\Alex Morgan"]);
         assert_eq!(with_profile.apply(r"C:\Users\Alex Morgan\Desktop\a.txt"), r"C:\Users\<user>\Desktop\a.txt");
         assert!(!with_profile.apply(r"note C:\Users\Alex Morgan\Desktop").contains("Morgan"));

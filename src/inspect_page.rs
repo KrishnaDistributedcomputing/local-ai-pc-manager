@@ -238,7 +238,8 @@ impl App {
             .clicked()
         {
             let pids: Vec<u32> = self.sampler.rows.iter().map(|r| r.pid).collect();
-            let desc = inspect::descendants(pid, &pids, &self.sampler.parents, &HashMap::new());
+            // Creation-time-verified parent links: a stale ppid after PID reuse is dropped.
+            let desc = inspect::descendants(pid, &pids, &self.sampler.parents, &self.sampler.started);
             // Freeze identity (pid, image, creation) now; confirm lists and ends only these.
             let members: Vec<procs::TreeMember> = desc
                 .iter()
@@ -519,7 +520,7 @@ impl App {
         } else {
             Some(pids.iter().copied().filter(|p| inspect::matches_query(&by_pid[p].name, *p, &self.insp.filter)).collect())
         };
-        let lines = inspect::build_tree(&pids, &self.sampler.parents, &HashMap::new(), keep.as_ref());
+        let lines = inspect::build_tree(&pids, &self.sampler.parents, &self.sampler.started, keep.as_ref());
         let selected_pid = self.selected.as_ref().map(|s| s.pid);
         let mut clicked = None;
         let sigs: HashMap<u32, SigInfo> = lines.iter().map(|l| (l.pid, self.sig_of(l.pid))).collect();
