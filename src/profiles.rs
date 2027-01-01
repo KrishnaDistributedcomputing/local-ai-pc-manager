@@ -400,24 +400,36 @@ fn redact_roots_in_path(path: &str, roots: &[String], mut placeholder: impl FnMu
     out
 }
 
-/// Generic rule: redact the segment after any `Users` or `Documents and Settings` path segment
-/// (any drive, `Windows.old`, UNC, `\\?\` prefix). Operates on segments of an already-canonical
-/// `\` path (callers that may see `/` should run `canonicalize_for_redaction` first — `ExportMap::redact_path` does).
+fn is_profile_marker(seg: &str) -> bool {
+    seg.eq_ignore_ascii_case("Users") || seg.eq_ignore_ascii_case("Documents and Settings")
+}
+
+/// Generic rule: after any run of consecutive marker segments (`Users` / `Documents and Settings`,
+/// case-insensitive), redact the first non-marker segment. Markers are never treated as names.
+/// Applies at every occurrence along the path. Operates on segments of an already-canonical `\`
+/// path (`ExportMap::redact_path` canonicalizes first).
 pub fn redact_generic_users_segments(path: &str, mut placeholder: impl FnMut(&str) -> String) -> String {
     let canon = if path.contains('/') { canonicalize_for_redaction(path) } else { path.to_owned() };
     let (prefix, body) = split_device_prefix(&canon);
     let mut segs: Vec<String> = body.split('\\').filter(|s| !s.is_empty()).map(|s| s.to_owned()).collect();
     let mut i = 0;
-    while i + 1 < segs.len() {
-        let marker = segs[i].eq_ignore_ascii_case("Users") || segs[i].eq_ignore_ascii_case("Documents and Settings");
-        if marker {
-            let name = segs[i + 1].as_str();
-            if !name.is_empty() && !well_known_profile_folder(name) && !keep_export_placeholder(name) {
-                segs[i + 1] = placeholder(name);
-            }
-            i += 2;
-        } else {
+    while i < segs.len() {
+        if !is_profile_marker(&segs[i]) {
             i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        while j < segs.len() && is_profile_marker(&segs[j]) {
+            j += 1;
+        }
+        if j < segs.len() {
+            let name = segs[j].as_str();
+            if !name.is_empty() && !well_known_profile_folder(name) && !keep_export_placeholder(name) {
+                segs[j] = placeholder(name);
+            }
+            i = j + 1;
+        } else {
+            break;
         }
     }
     join_device_prefix(prefix, &segs)
@@ -641,6 +653,10 @@ mod tests {
             (r"D:/Users\\alex/Documents", r"D:\Users\<profile>\Documents"),
             (r"//?/C:/Users/alex/x", r"\\?\C:\Users\<profile>\x"),
             (r"//?/UNC/server/share/Users/alex/y", r"\\?\UNC\server\share\Users\<profile>\y"),
+            // Nested markers: redact the first non-marker after the run, never the marker itself.
+            (r"D:\Backup\Users\Documents and Settings\Alex Morgan", r"D:\Backup\Users\Documents and Settings\<profile>"),
+            (r"D:\Users\Documents and Settings\Alex\Desktop", r"D:\Users\Documents and Settings\<profile>\Desktop"),
+            (r"C:\Users\alex\Users\bob", r"C:\Users\<profile>\Users\<profile>"),
         ];
         for (input, want) in cases {
             assert_eq!(map.redact_path(input), want, "input={input}");
@@ -770,6 +786,81 @@ mod tests {
             );
             prop_assert_eq!(profile_node.name.as_str(), last_path_segment(&profile_node.path));
             prop_assert!(!profile_node.path.contains('/'), "export must use backslash: {}", profile_node.path);
+        }
+
+        /// Nested / repeated marker runs: after consecutive Users / Documents and Settings, the
+        /// first non-marker is redacted; markers are never treated as names.
+        #[test]
+        fn property_nested_markers_redact_first_non_marker(
+            prefix in prop_oneof![
+                Just(r"D:\Backup\".to_owned()),
+                Just(r"C:\Windows.old\".to_owned()),
+                Just(r"\\?\E:\".to_owned()),
+                Just(r"\\server\share\".to_owned()),
+            ],
+            markers in prop::collection::vec(
+                prop_oneof![Just("Users".to_owned()), Just("Documents and Settings".to_owned())],
+                1..=3,
+            ),
+            profile in prop_oneof![
+                Just("Alex Morgan".to_owned()),
+                Just("dana".to_owned()),
+                Just("Pat Admin".to_owned()),
+                "[A-Za-z][A-Za-z0-9 '.-]{2,14}",
+            ],
+            more_markers in prop::collection::vec(
+                prop_oneof![Just("Users".to_owned()), Just("Documents and Settings".to_owned())],
+                0..=2,
+            ),
+            second in prop_oneof![
+                Just("Jordan Lee".to_owned()),
+                Just("sam".to_owned()),
+                "[A-Za-z][A-Za-z0-9 '.-]{2,14}",
+            ],
+            sep_pat in any::<u8>(),
+        ) {
+            let profile = profile.trim().to_owned();
+            let second = second.trim().to_owned();
+            prop_assume!(!profile.is_empty() && !second.is_empty());
+            prop_assume!(!well_known_profile_folder(&profile) && !is_profile_marker(&profile));
+            prop_assume!(!well_known_profile_folder(&second) && !is_profile_marker(&second));
+            prop_assume!(!second.eq_ignore_ascii_case(&profile));
+            let has_second_marker_run = !more_markers.is_empty();
+            let mut segs: Vec<String> = Vec::new();
+            segs.extend(markers);
+            segs.push(profile.clone());
+            segs.extend(more_markers);
+            segs.push(second.clone());
+            let joined = format!("{}{}", prefix.trim_end_matches(['\\', '/']), segs.iter().fold(String::new(), |acc, s| format!("{acc}\\{s}")));
+            let mixed = mix_seps(&joined, sep_pat);
+            let out = ExportMap::default().redact_path(&mixed);
+            let out_segs: Vec<&str> = out.split('\\').filter(|s| !s.is_empty()).collect();
+            prop_assert!(
+                !out_segs.iter().any(|s| s.eq_ignore_ascii_case(&profile)),
+                "profile leaked in {out} from {mixed}"
+            );
+            // Second name is redacted only when another marker run precedes it.
+            let second_present = out_segs.iter().any(|s| s.eq_ignore_ascii_case(&second));
+            if has_second_marker_run {
+                prop_assert!(!second_present, "second profile leaked in {out} from {mixed}");
+            } else {
+                prop_assert!(second_present, "non-marker after a name must stay when no new marker run: {out} from {mixed}");
+            }
+            prop_assert!(out.contains('<'), "expected placeholder in {out}");
+            // Markers must remain as path segments (not replaced with placeholders).
+            for m in ["Users", "Documents and Settings"] {
+                if joined.to_ascii_lowercase().contains(&m.to_ascii_lowercase()) {
+                    prop_assert!(
+                        out.to_ascii_lowercase().contains(&m.to_ascii_lowercase()),
+                        "marker {m} must stay in {out}"
+                    );
+                }
+            }
+            let tree = dir("leaf", &mixed, vec![]);
+            let mut exported = tree;
+            redact_disk_tree(&mut exported, &ExportMap::default());
+            assert_names_match_redacted_paths(&exported);
+            prop_assert_eq!(exported.name.as_str(), last_path_segment(&exported.path));
         }
     }
 

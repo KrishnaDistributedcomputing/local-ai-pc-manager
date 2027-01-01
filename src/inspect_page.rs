@@ -238,11 +238,17 @@ impl App {
             .clicked()
         {
             let pids: Vec<u32> = self.sampler.rows.iter().map(|r| r.pid).collect();
-            // One identity read per pid (image + FILETIME from one handle); membership and the
-            // confirm list both use that immutable snapshot — never re-read between them.
-            let (root_snap, members) = procs::snapshot_end_tree(pid, &pids, &self.sampler.parents, procs::process_identity);
-            let (name, created) = root_snap.map(|r| (r.name, r.created)).unwrap_or((name.to_owned(), created));
-            self.insp.pending = Some(Pending::EndTree { pid, name, created, members });
+            // Root identity stays the selection; children are snapshotted once. If the PID was
+            // reused since the click, abort — nothing is listed or ended.
+            let selected = procs::TreeMember { pid, name: name.to_owned(), created };
+            match procs::snapshot_end_tree(&selected, &pids, &self.sampler.parents, procs::process_identity) {
+                Ok((root, members)) => {
+                    self.insp.pending = Some(Pending::EndTree { pid: root.pid, name: root.name, created: root.created, members });
+                }
+                Err(e) => {
+                    self.status = e;
+                }
+            }
         }
     }
 

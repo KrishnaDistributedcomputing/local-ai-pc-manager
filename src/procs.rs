@@ -838,26 +838,38 @@ pub struct TreeMember {
     pub created: Option<u64>,
 }
 
-/// Single snapshot pass for end-process-tree: read each pid's image + FILETIME exactly once via
-/// `read_identity`, derive membership from those stamps, and return immutable records for the
-/// dialog list and execute-time comparison. `read_identity` must not be called again for listing.
+/// Single snapshot pass for end-process-tree.
+///
+/// `selected` is the identity from the user's original selection (pid + image + FILETIME) and is
+/// never replaced. The root is opened once to verify that identity still matches; on mismatch the
+/// snapshot aborts with "the process has ended". Children are read once each; membership chains
+/// from the verified selected root record. Listing and execute use these immutable records.
 pub fn snapshot_end_tree(
-    root: u32,
+    selected: &TreeMember,
     pids: &[u32],
     parents: &HashMap<u32, u32>,
     mut read_identity: impl FnMut(u32) -> Option<(String, Option<u64>)>,
-) -> (Option<TreeMember>, Vec<TreeMember>) {
+) -> Result<(TreeMember, Vec<TreeMember>), String> {
+    match read_identity(selected.pid) {
+        Some((name, created)) if identity_matches(&selected.name, selected.created, &name, created).is_ok() => {}
+        _ => return Err("the process has ended".to_owned()),
+    }
+    // Root stays the selection — never refresh name/creation from the live handle.
+    let root = selected.clone();
     let mut records: HashMap<u32, TreeMember> = HashMap::new();
+    records.insert(root.pid, root.clone());
     for &pid in pids {
+        if pid == root.pid {
+            continue;
+        }
         if let Some((name, created)) = read_identity(pid) {
             records.insert(pid, TreeMember { pid, name, created });
         }
     }
     let started: HashMap<u32, u64> = records.iter().filter_map(|(&p, m)| m.created.map(|t| (p, t))).collect();
     let members: Vec<TreeMember> =
-        crate::inspect::descendants(root, pids, parents, &started).into_iter().filter_map(|d| records.get(&d).cloned()).collect();
-    let root_member = records.get(&root).cloned();
-    (root_member, members)
+        crate::inspect::descendants(root.pid, pids, parents, &started).into_iter().filter_map(|d| records.get(&d).cloned()).collect();
+    Ok((root, members))
 }
 
 #[cfg(test)]
@@ -963,30 +975,31 @@ mod tests {
     #[test]
     fn end_tree_snapshot_reads_identity_once_and_ignores_later_change() {
         // Mock source whose creation time for pid 201 changes between calls. Snapshot must read
-        // each pid once, freeze the first stamp, and refuse terminate when live differs.
+        // each child once, keep the selected root stamp, and refuse terminate when live differs.
         use std::cell::RefCell;
         use std::collections::HashMap as Map;
         let per_pid_calls: RefCell<Map<u32, u32>> = RefCell::new(Map::new());
         let parents: HashMap<u32, u32> = [(201, 200)].into_iter().collect();
         let pids = [200u32, 201];
-        let (root, members) = snapshot_end_tree(200, &pids, &parents, |pid| {
+        let selected = TreeMember { pid: 200, name: "chrome.exe".into(), created: Some(2000) };
+        let (root, members) = snapshot_end_tree(&selected, &pids, &parents, |pid| {
             let mut counts = per_pid_calls.borrow_mut();
             let n = counts.entry(pid).or_insert(0);
             *n += 1;
             let call = *n;
             drop(counts);
             let created = match (pid, call) {
-                (200, 1) => Some(2000),
+                (200, 1) => Some(2000), // verify selection
                 (201, 1) => Some(2010),
                 (201, _) => Some(9999), // second+ read — must not be used for the snapshot
                 _ => Some(0),
             };
             Some(("chrome.exe".to_owned(), created))
-        });
+        })
+        .expect("selected root still live");
         assert_eq!(*per_pid_calls.borrow().get(&200).unwrap_or(&0), 1);
         assert_eq!(*per_pid_calls.borrow().get(&201).unwrap_or(&0), 1);
-        let root = root.expect("root");
-        assert_eq!(root.created, Some(2000));
+        assert_eq!(root, selected, "root identity must stay the selection");
         assert_eq!(members, vec![TreeMember { pid: 201, name: "chrome.exe".into(), created: Some(2010) }]);
 
         // Live process at execute now reports a different creation for 201.
@@ -996,5 +1009,23 @@ mod tests {
         assert!(ok.is_empty(), "changed creation must never be terminated");
         assert_eq!(skipped.len(), 1);
         assert!(skipped[0].contains("started later") || skipped[0].contains("201"), "{}", skipped[0]);
+    }
+
+    #[test]
+    fn end_tree_aborts_when_root_pid_reused_between_selection_and_dialog() {
+        // Selection remembered creation 2000; the pid was reused and now reports 9999.
+        let selected = TreeMember { pid: 200, name: "chrome.exe".into(), created: Some(2000) };
+        let parents: HashMap<u32, u32> = [(201, 200)].into_iter().collect();
+        let pids = [200u32, 201];
+        let err = snapshot_end_tree(&selected, &pids, &parents, |pid| match pid {
+            200 => Some(("chrome.exe".into(), Some(9999))),
+            201 => Some(("chrome.exe".into(), Some(9999))),
+            _ => None,
+        })
+        .expect_err("reused root must abort");
+        assert!(err.contains("the process has ended"), "{err}");
+        // Nothing listed or terminated: empty plan from an empty snapshot.
+        let (ok, skipped) = plan_end_tree(&[], &HashMap::new());
+        assert!(ok.is_empty() && skipped.is_empty());
     }
 }

@@ -374,12 +374,17 @@ fn target(srv: &Server, args: &Value, act: ProcAction) -> Result<Target, String>
     if act == ProcAction::EndTree {
         let parents: std::collections::HashMap<u32, u32> = meta.iter().filter_map(|m| m.parent.map(|p| (m.pid, p))).collect();
         let pids: Vec<u32> = stats.rows.iter().map(|r| r.pid).collect();
-        // One identity read per pid (image + FILETIME); membership and confirm list share it.
-        let (root_snap, tree) = procs::snapshot_end_tree(pid, &pids, &parents, |p| srv.host.process_identity(p));
-        if let Some(r) = root_snap {
-            root_created = r.created;
-            root_name = r.name;
+        // Selection identity from one open; snapshot verifies it and freezes children from it.
+        let Some((img, created)) = srv.host.process_identity(pid) else {
+            return Err("the process has ended".to_owned());
+        };
+        if !img.eq_ignore_ascii_case(name) {
+            return Err("the process has ended".to_owned());
         }
+        let selected = procs::TreeMember { pid, name: name.to_owned(), created };
+        let (root, tree) = procs::snapshot_end_tree(&selected, &pids, &parents, |p| srv.host.process_identity(p))?;
+        root_created = root.created;
+        root_name = root.name;
         members = tree;
     }
     Ok((pid, root_name, name.to_ascii_lowercase(), members, root_created))
