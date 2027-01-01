@@ -90,6 +90,16 @@ impl<T: Send + 'static> Job<T> {
         }
     }
 
+    /// Drops an in-flight receiver without writing `data`. A late worker result is ignored.
+    pub fn abandon(&mut self) {
+        self.rx = None;
+    }
+
+    /// Monotonic counter bumped whenever `data` is replaced. Used to bind Disk selections to a scan.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     pub fn loading(&self) -> bool {
         self.rx.is_some()
     }

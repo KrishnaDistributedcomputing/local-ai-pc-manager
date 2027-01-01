@@ -5,14 +5,13 @@ GitHub releases page.
 
 ## [Unreleased] — v0.16.0 preview
 
-- **Process command line (local only):** the Processes details panel fetches a command line only after Reveal, keeps it in `LocalCommandLine` (never on process details), and clears it on Hide. It is never exported to MCP, snapshots, agent or cloud prompts, reports or logs. A process that ends during the read shows "the process has ended".
-- **Disk usage actions:** selection is path-bound. Drill-in, Back and Top clear selection; **This folder** selects the breadcrumb path. Open in Explorer and Move to Recycle Bin (Preview) use the confirmed path and re-check it at execution. Summary rows are not selectable. Recycle uses Windows recycle-only flags and requires per-item Recycle Bin confirmation before claiming success. File reveal uses `%WINDIR%\explorer.exe`.
-- **Sunburst fix:** clicking a Disk usage sunburst segment opens the folder that was hit, not always the first child; outer-ring summaries do not select the parent.
-- **AI and Know my PC:** flagged-task prompts and Know my PC system index lines include the program path only, including for unquoted `cmd /c …` actions.
-- **MCP:** `disk_usage` / `who_uses_file` path arguments honour maxLength 260 and reject longer input instead of truncating at 64.
-- **Docs:** removed GPU Trainer advertising from the README; aligned help-guide credential names; feature-map disk caps match the code (30 children, 6 levels); `tools/check_docs.py` runs in CI and checks the Disk usage guide safety text.
-- **Lessons register:** `docs/LESSONS.md`. Windows owner smoke checklist: `docs/WINDOWS_SMOKE.md`. Optional local helper: `--smoke-cmdline <pid>` (not MCP).
-- Deferred: eframe AccessKit (zbus unmaintained on the Linux deny graph), per-user Startup toggles, tray mode, universal GPU counters, trusted signing / winget, PDF parsing. Reveal / Open / Recycle keep Narrator labels.
+- **Process command line (local only):** Reveal results are keyed by PID and process start time; a late fetch cannot show under another process. Hide clears the local value. Never exported to MCP, snapshots, agents, reports or logs.
+- **Disk usage actions:** path-bound selection stamped with the scan generation; rescans and in-flight scans clear it. Only the inner sunburst ring is actionable. Open in Explorer stays on. **Move to Recycle Bin is off by default** (Settings → Disk actions preview); when on, a modal confirms and Windows file identity is re-checked at execute time.
+- **AI and Know my PC:** task and startup program extraction is a whitelist (program path only; ambiguous commands omitted). Existing indexes drop legacy `system://startup` chunks on load.
+- **MCP:** path arguments honour maxLength 260 and reject longer input.
+- **Docs / CI:** docs drift checker; AccessKit backend deferred (unmaintained zbus on Linux deny graph); Narrator widget labels kept.
+- **Lessons register:** `docs/LESSONS.md`. Windows smoke: `docs/WINDOWS_SMOKE.md`. Optional `--smoke-cmdline <pid>`.
+- Deferred: AccessKit backend, per-user Startup toggles, tray mode, universal GPU counters, trusted signing / winget, PDF parsing.
 
 ## v0.15.0 — Illustrations on every page and a new app icon
 

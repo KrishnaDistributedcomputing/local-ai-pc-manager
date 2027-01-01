@@ -90,6 +90,14 @@ pub fn read(pid: u32, name: &str) -> LocalCommandLine {
     imp::read(pid, name)
 }
 
+/// Selection key for a Reveal fetch: process id and the creation FILETIME taken at selection.
+pub type CmdlineKey = (u32, Option<u64>);
+
+/// True when a finished Reveal result still belongs to the process the user has selected.
+pub fn cmdline_result_matches(selected: CmdlineKey, result: CmdlineKey) -> bool {
+    selected.0 == result.0 && selected.1 == result.1
+}
+
 /// True when a blob of text looks like it contains a raw command-line field we must never export.
 /// Used by regression tests that scan MCP/snapshot/agent output.
 #[cfg(test)]
@@ -101,6 +109,18 @@ pub fn looks_like_exported_cmdline_field(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delayed_reveal_for_other_process_is_rejected() {
+        let selected_b = (200u32, Some(99u64));
+        let result_a = (100u32, Some(11u64));
+        assert!(!cmdline_result_matches(selected_b, result_a));
+        // Same PID reused by a later process (different creation time).
+        assert!(!cmdline_result_matches((100, Some(22)), (100, Some(11))));
+        assert!(cmdline_result_matches((100, Some(11)), (100, Some(11))));
+        assert!(cmdline_result_matches((100, None), (100, None)));
+        assert!(!cmdline_result_matches((100, None), (100, Some(1))));
+    }
 
     #[test]
     fn terminating_process_status_maps_to_gone() {

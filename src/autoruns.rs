@@ -53,9 +53,12 @@ pub struct Entry {
 /// Program path from a Run-key command or a task action, without arguments. Handles quotes,
 /// environment variables are left as written except the common %windir%/%SystemRoot%.
 ///
-/// Unquoted commands that do not start with a path (`C:\…` or `\…`) take only the first token
-/// (the launcher). Scanning later tokens for `.exe` would keep argument markers such as
-/// `cmd /c echo ARG C:\Temp\helper.exe`.
+/// Whitelist: emit only the resolved program path, never any remainder.
+/// - Quoted: the quoted segment only.
+/// - Non-path launcher (`cmd /c …`): the first whitespace token only.
+/// - Path-prefixed (`C:\…` or `\…`): the leftmost known extension ending at whitespace/EOS, and
+///   only when no earlier whitespace token begins with `-` or `/`. Ambiguous forms (for example
+///   `C:\Tools\runner --label X C:\Temp\helper.exe`) return empty so callers omit them.
 pub fn program_from_command(cmd: &str) -> String {
     let cmd = cmd.trim();
     let exe = if let Some(rest) = cmd.strip_prefix('"') {
@@ -66,27 +69,50 @@ pub fn program_from_command(cmd: &str) -> String {
             // Launcher or bare name: never scan later arguments for another .exe.
             cmd.split_whitespace().next().unwrap_or("").to_owned()
         } else {
-            let lower = cmd.to_ascii_lowercase();
-            // Unquoted path: ends at the first extension that is followed by a space or the end.
-            let mut end = None;
-            for ext in [".exe", ".com", ".bat", ".cmd", ".lnk"] {
-                let mut from = 0;
-                while let Some(i) = lower[from..].find(ext) {
-                    let at = from + i + ext.len();
-                    if at == lower.len() || lower[at..].starts_with(' ') {
-                        end = Some(end.map_or(at, |e: usize| e.min(at)));
-                        break;
-                    }
-                    from = from + i + 1;
-                }
-            }
-            match end {
+            match end_of_whitelisted_program_path(cmd) {
                 Some(e) => cmd[..e].to_owned(),
-                None => cmd.split_whitespace().next().unwrap_or("").to_owned(),
+                None => String::new(),
             }
         }
     };
     expand_windows_vars(exe.trim())
+}
+
+/// Leftmost known program extension at a token boundary, with no flag-like token before it.
+fn end_of_whitelisted_program_path(cmd: &str) -> Option<usize> {
+    let lower = cmd.to_ascii_lowercase();
+    let mut best: Option<(usize, usize)> = None; // (ext_start, end)
+    for ext in [".exe", ".com", ".bat", ".cmd", ".lnk", ".sys"] {
+        let mut from = 0;
+        while let Some(i) = lower[from..].find(ext) {
+            let start = from + i;
+            let at = start + ext.len();
+            if at == lower.len() || lower.as_bytes().get(at).is_some_and(|b| b.is_ascii_whitespace()) {
+                best = Some(match best {
+                    Some((bs, be)) if start < bs || (start == bs && at < be) => (start, at),
+                    Some(prev) => prev,
+                    None => (start, at),
+                });
+                break;
+            }
+            from = start + 1;
+        }
+    }
+    let (ext_start, end) = best?;
+    if has_flag_token_before(cmd, ext_start) {
+        return None;
+    }
+    Some(end)
+}
+
+fn has_flag_token_before(cmd: &str, before: usize) -> bool {
+    for tok in cmd[..before].split_whitespace() {
+        let t = tok.as_bytes();
+        if t.first().is_some_and(|b| *b == b'-' || *b == b'/') {
+            return true;
+        }
+    }
+    false
 }
 
 fn expand_windows_vars(p: &str) -> String {
@@ -190,6 +216,15 @@ mod tests {
         let program = program_from_command(spaced);
         assert_eq!(program, r"C:\Program Files\Vendor\app.exe");
         assert!(!program.contains("UNIQUE_ARG_MARKER_99"));
+    }
+
+    #[test]
+    fn path_prefixed_command_with_args_does_not_keep_later_exe_or_markers() {
+        let cmd = r"C:\Tools\runner --label ARG_MARKER C:\Temp\helper.exe";
+        let program = program_from_command(cmd);
+        assert!(program.is_empty(), "ambiguous path-prefixed command must be omitted, got {program:?}");
+        assert!(!program.contains("ARG_MARKER"));
+        assert!(!program.to_ascii_lowercase().contains("helper.exe"));
     }
 
     #[test]

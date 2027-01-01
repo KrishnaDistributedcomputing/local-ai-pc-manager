@@ -184,17 +184,9 @@ fn expand_env(s: &str) -> String {
     safety::expand_vars(s, &crate::cmd::trusted_var)
 }
 
-/// Extracts the executable path from a Run-key command line.
+/// Extracts the executable path from a Run-key command line (program only, never arguments).
 fn command_exe(cmd: &str) -> String {
-    let cmd = expand_env(cmd.trim());
-    if let Some(rest) = cmd.strip_prefix('"') {
-        return rest.split('"').next().unwrap_or("").to_owned();
-    }
-    let lower = cmd.to_ascii_lowercase();
-    if let Some(i) = lower.find(".exe") {
-        return cmd[..i + 4].to_owned();
-    }
-    cmd.split_whitespace().next().unwrap_or("").to_owned()
+    crate::autoruns::program_from_command(&expand_env(cmd.trim()))
 }
 
 fn risky_location(pl: &str) -> Option<&'static str> {
@@ -689,7 +681,9 @@ fn check_startup(ctx: &Ctx) -> Check {
             Sev::Bad => bad += 1,
             Sev::Info => {}
         }
-        c = c.detail(sev, format!("[{}] {} - {} ({note})", it.source, it.name, if exe.is_empty() { &it.command } else { &exe }));
+        // Never fall back to the raw command (arguments). Empty program → show the entry name only.
+        let shown = if exe.is_empty() { it.name.as_str() } else { exe.as_str() };
+        c = c.detail(sev, format!("[{}] {} - {} ({note})", it.source, it.name, shown));
     }
     c.details.sort_by_key(|d| std::cmp::Reverse(d.sev as u8));
     if bad > 0 {

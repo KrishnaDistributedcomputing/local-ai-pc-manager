@@ -12,14 +12,18 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use windows::core::{implement, Ref, HRESULT, PCWSTR};
-use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetFileAttributesW, FILE_ATTRIBUTE_REPARSE_POINT};
+use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, HANDLE};
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, GetDriveTypeW, GetFileAttributesW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Shell::{
     FileOperation, IFileOperation, IFileOperationProgressSink, IFileOperationProgressSink_Impl, IShellItem, SHCreateItemFromParsingName,
     FILEOPERATION_FLAGS, FOFX_RECYCLEONDELETE, FOF_ALLOWUNDO, FOF_NO_UI,
 };
 
-use crate::disk_actions::{interpret_recycle_outcome, PostDeleteEvidence, Refuse};
+use crate::disk_actions::{interpret_recycle_outcome, PathIdentity, PostDeleteEvidence, Refuse};
 
 // Win32 GetDriveTypeW return values (not always re-exported as named constants).
 const DRIVE_REMOVABLE: u32 = 2;
@@ -42,6 +46,57 @@ fn drive_root(path: &Path) -> Option<String> {
         }
     }
     None
+}
+
+/// Refuse when any ancestor (including the path itself) is a reparse point / junction.
+pub fn refuse_if_ancestor_reparse(path: &Path) -> Result<(), Refuse> {
+    let mut cur = Some(path);
+    while let Some(p) = cur {
+        let w = wide(p);
+        // SAFETY: NUL-terminated path; INVALID returns u32::MAX.
+        let attrs = unsafe { GetFileAttributesW(PCWSTR(w.as_ptr())) };
+        if attrs != u32::MAX && attrs & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+            return Err(Refuse::ReparsePoint);
+        }
+        cur = p.parent().filter(|parent| parent.as_os_str().len() < p.as_os_str().len());
+    }
+    Ok(())
+}
+
+/// Capture volume serial + file index for TOCTOU checks. Opens with backup semantics so folders work.
+pub fn capture_identity(path: &Path) -> Result<PathIdentity, Refuse> {
+    refuse_if_ancestor_reparse(path)?;
+    let w = wide(path);
+    // SAFETY: open for metadata only; share read/write/delete so we do not block the owner.
+    let handle = unsafe {
+        CreateFileW(
+            PCWSTR(w.as_ptr()),
+            GENERIC_READ.0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            None,
+        )
+    }
+    .map_err(|_| Refuse::Missing)?;
+    struct HandleGuard(HANDLE);
+    impl Drop for HandleGuard {
+        fn drop(&mut self) {
+            // SAFETY: handle from CreateFileW above.
+            let _ = unsafe { CloseHandle(self.0) };
+        }
+    }
+    let guard = HandleGuard(handle);
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: valid open handle; info is a real out-parameter.
+    unsafe { GetFileInformationByHandle(guard.0, &mut info) }.map_err(|_| Refuse::Missing)?;
+    Ok(PathIdentity {
+        volume_serial: info.dwVolumeSerialNumber,
+        file_index_high: info.nFileIndexHigh,
+        file_index_low: info.nFileIndexLow,
+        is_dir: info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0,
+    })
 }
 
 pub fn volume_allows_recycle(path: &Path) -> Result<(), Refuse> {
@@ -204,9 +259,10 @@ pub fn move_to_recycle_bin(path: &Path) -> Result<String, String> {
         let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
         let flags = FILEOPERATION_FLAGS(FOF_ALLOWUNDO.0 | FOF_NO_UI.0 | FOFX_RECYCLEONDELETE.0);
         op.SetOperationFlags(flags).map_err(|e| e.to_string())?;
+        // Advise once; DeleteItem's sink must be NULL when Advise is used (Microsoft docs).
         let _cookie = op.Advise(&sink_if).map_err(|e| e.to_string())?;
         let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(wide_path.as_ptr()), None).map_err(|e| e.to_string())?;
-        op.DeleteItem(&item, &sink_if).map_err(|e| e.to_string())?;
+        op.DeleteItem(&item, None).map_err(|e| e.to_string())?;
         let perform_err = op.PerformOperations().err().map(|e| e.message().to_string());
         // Query abort even when PerformOperations failed.
         let aborted = match op.GetAnyOperationsAborted() {

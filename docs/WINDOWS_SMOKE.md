@@ -20,6 +20,7 @@ Backend harness results (same functions the UI calls) may supplement this list. 
 | --- | --- | --- |
 | A1 | Start two copies of the same program with different args, for example `powershell -NoProfile -Command "Start-Sleep 300"` and another with a unique marker in the arguments | Both appear under Processes |
 | A2 | Select each process → details → Reveal command line | Markers differ; access-denied text for protected processes such as `csrss` |
+| A2b | Start Reveal on A, quickly select B before A finishes | B never shows A's command line |
 | A3 | Processes → Export snapshot; open the JSON and Markdown | No command-line fields; markers absent |
 | A4 | If MCP is configured, call `snapshot_processes` / process detail tools | Markers absent |
 | A5 | Chat or Agents → Preview what will be sent (with a flagged-task fixture if you have one) | No raw task arguments |
@@ -31,15 +32,19 @@ Backend harness results (same functions the UI calls) may supplement this list. 
 | --- | --- | --- |
 | B1 | Disk usage → scan your user folder → select a normal subfolder (or **This folder**) → Open in Explorer | Explorer opens that folder |
 | B2 | In sunburst view, click the **second** large segment | Breadcrumb matches that folder, not the first |
-| B3 | Select an "N files" or "Other (N items)" row or outer-ring summary | No parent folder becomes the action target; status explains it is a summary |
+| B3 | Select an "N files" or "Other (N items)" row or outer-ring folder segment | No parent folder becomes the action target |
 | B4 | Open folder B that has children, then check the action bar | Selection is cleared after drill-in; **This folder** selects B's path (not a child such as B\\Y). Back/Top clear selection |
-| B5 | Open / select a **file** node → Open in Explorer | Explorer selects the file (`%WINDIR%\explorer.exe /select,…`) |
+| B5 | Start a rescan, try to select while it runs, then wait for it to finish | Actions stay disabled while scanning; old selection is not actionable on the new tree |
+| B6 | File reveal: real scans aggregate files into "N files" rows. Use a disposable **folder** for Open tests, or a demo build that still shows a file node | Explorer opens/selects the confirmed path (`%WINDIR%\explorer.exe`) |
 
 ## C. Move to Recycle Bin (Preview)
 
+Recycle is **off by default**. Enable **Settings → Disk actions → Move to Recycle Bin (Preview)** before this section.
+
 | # | Steps | Expected |
 | --- | --- | --- |
-| C1 | Create a disposable folder with a unique name under your user profile; scan; select it (or This folder); Move to Recycle Bin (Preview) | Confirmation shows the **exact** path |
+| C0 | With Preview off, open Disk usage action bar | No Recycle button (or a note that Preview is off) |
+| C1 | Enable Preview; create a disposable folder; scan; select it (or This folder); Move to Recycle Bin (Preview) | Modal confirmation shows the **exact** path; Cancel is available; background clicks do not change the target |
 | C2 | Confirm the move | Status says Windows confirmed Recycle Bin placement; folder restores from Explorer |
 | C3 | Cancel a confirmation | Nothing moves |
 | C4 | Point at a junction or link if you have one | Refused with a clear message (scanner skips junctions; use a path that later becomes a junction if testing identity change) |

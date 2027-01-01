@@ -45,6 +45,9 @@ pub struct SysxUi {
     pub disk_selected: Option<ActionTarget>,
     /// Confirmed Recycle Bin move waiting for Yes (exact path shown and re-checked at execution).
     pub disk_recycle: Option<ActionTarget>,
+    /// Bumped when a scan starts and when a new scan result arrives; selections must match.
+    pub disk_scan_gen: u64,
+    pub disk_last_seen_gen: u64,
     pub disk_action_status: String,
     pub disk_ops: Job<String>,
     /// Folder chosen with the picker, delivered from the worker thread.
@@ -85,6 +88,8 @@ impl Default for SysxUi {
             disk_nav: Vec::new(),
             disk_selected: None,
             disk_recycle: None,
+            disk_scan_gen: 0,
+            disk_last_seen_gen: 0,
             disk_action_status: String::new(),
             disk_ops: Job::new(),
             pick_rx: None,
@@ -597,10 +602,11 @@ impl App {
             return;
         }
         self.sysx.disk_nav.clear();
+        self.sysx.disk_scan_gen = self.sysx.disk_scan_gen.wrapping_add(1);
         self.sysx.disk_selected = disk_actions::clear_selection_on_navigate();
         self.sysx.disk_recycle = None;
         let text = self.sysx.disk_path_text.clone();
-        // Keep showing the last result while the new scan runs.
+        // Keep showing the last result while the new scan runs; selection stays cleared.
         if demo() {
             let root = if text.trim().is_empty() { "C:\\Users\\demo".to_owned() } else { text };
             self.sysx.disk.start(ctx, move || Ok(diskuse::demo(&root)));
@@ -634,7 +640,15 @@ impl App {
             "Which folders use the space; open a folder in Explorer or move one to the Recycle Bin (preview)",
         );
         self.poll_pick(ui.ctx());
+        let gen_before = self.sysx.disk.generation();
         self.sysx.disk.poll();
+        if self.sysx.disk.generation() != gen_before {
+            // New scan result arrived: bump identity and drop selections bound to the old tree.
+            self.sysx.disk_scan_gen = self.sysx.disk_scan_gen.wrapping_add(1);
+            self.sysx.disk_selected = None;
+            self.sysx.disk_recycle = None;
+        }
+        self.sysx.disk_last_seen_gen = self.sysx.disk.generation();
         let before_gen = self.sysx.disk_ops.loaded_at.clone();
         self.sysx.disk_ops.poll();
         if self.sysx.disk_ops.loaded_at != before_gen {
@@ -790,7 +804,7 @@ impl App {
                     self.sysx.disk_recycle = None;
                     self.sysx.disk_action_status.clear();
                 }
-                TileClick::Select(i) => match disk_actions::select_child(cur, i) {
+                TileClick::Select(i) => match disk_actions::select_child_gen(cur, i, self.sysx.disk_scan_gen) {
                     Ok(t) => {
                         self.sysx.disk_selected = Some(t);
                         self.sysx.disk_action_status.clear();
@@ -882,7 +896,7 @@ impl App {
                             if c.is_dir && !c.children.is_empty() {
                                 open = Some(i);
                             } else {
-                                match disk_actions::select_child(cur, i) {
+                                match disk_actions::select_child_gen(cur, i, self.sysx.disk_scan_gen) {
                                     Ok(t) => {
                                         self.sysx.disk_selected = Some(t);
                                         self.sysx.disk_action_status.clear();
@@ -908,12 +922,24 @@ impl App {
     }
 
     fn disk_action_bar(&mut self, ui: &mut Ui, cur: &Node) {
+        if self.sysx.disk.loading() {
+            ui.label(caption("Scan in progress — Open and Recycle wait until it finishes."));
+            self.sysx.disk_selected = None;
+            self.sysx.disk_recycle = None;
+            return;
+        }
+        if let Some(sel) = self.sysx.disk_selected.as_ref() {
+            if !disk_actions::selection_valid_for_scan(sel, self.sysx.disk_scan_gen) {
+                self.sysx.disk_selected = None;
+                self.sysx.disk_recycle = None;
+            }
+        }
         ui.horizontal_wrapped(|ui| {
             let this_label = format!("{}  This folder", icon::FOLDER);
             let this_resp = ui.button(&this_label);
             this_resp.clone().widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Act on this folder"));
             if this_resp.on_hover_text("Select the folder shown in the breadcrumb for Open / Recycle.").clicked() {
-                match disk_actions::target_for(cur) {
+                match disk_actions::target_for_gen(cur, self.sysx.disk_scan_gen) {
                     Ok(t) => {
                         self.sysx.disk_selected = Some(t);
                         self.sysx.disk_action_status.clear();
@@ -944,21 +970,20 @@ impl App {
             if open_resp.clicked() {
                 let t = target.clone();
                 self.sysx.disk_ops.data = None;
-                // Re-resolve the exact confirmation path at execution time.
                 self.sysx.disk_ops.start(ui.ctx(), move || disk_actions::open_in_explorer(&t));
             }
-            let recycle_label = if disk_actions::RECYCLE_PREVIEW {
-                format!("{}  Move to Recycle Bin (Preview)", icon::TRASH)
-            } else {
-                format!("{}  Move to Recycle Bin", icon::TRASH)
-            };
-            let recycle_resp = crate::theme::danger_button(ui, !self.sysx.disk_ops.loading(), &recycle_label);
-            recycle_resp.clone().widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &recycle_label));
-            if recycle_resp.clicked() {
-                match disk_actions::recycle_plan(&target) {
-                    Ok(()) => self.sysx.disk_recycle = Some(target),
-                    Err(r) => self.sysx.disk_action_status = r.message(),
+            if disk_actions::recycle_preview_enabled() {
+                let recycle_label = format!("{}  Move to Recycle Bin (Preview)", icon::TRASH);
+                let recycle_resp = crate::theme::danger_button(ui, !self.sysx.disk_ops.loading(), &recycle_label);
+                recycle_resp.clone().widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &recycle_label));
+                if recycle_resp.clicked() {
+                    match disk_actions::recycle_plan(&target) {
+                        Ok(()) => self.sysx.disk_recycle = Some(target),
+                        Err(r) => self.sysx.disk_action_status = r.message(),
+                    }
                 }
+            } else {
+                ui.label(caption("Recycle Bin preview is off (Settings)."));
             }
         });
         if !self.sysx.disk_action_status.is_empty() {
@@ -967,37 +992,42 @@ impl App {
     }
 
     fn disk_recycle_modal(&mut self, ui: &mut Ui) {
+        if !disk_actions::recycle_preview_enabled() {
+            self.sysx.disk_recycle = None;
+            return;
+        }
         let Some(target) = self.sysx.disk_recycle.clone() else { return };
         let mut close = false;
         let mut go = false;
-        egui::Window::new("Move to Recycle Bin?")
-            .collapsible(false)
-            .resizable(true)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ui.ctx(), |ui| {
-                ui.set_min_width(420.0);
-                ui.set_max_width(560.0);
-                for line in disk_actions::confirmation_lines(&target, "Move to Recycle Bin") {
-                    ui.add(egui::Label::new(caption(line)).wrap());
+        let modal = egui::Modal::new(egui::Id::unique(egui::IdSalt::new("disk_recycle_modal"))).show(ui.ctx(), |ui| {
+            ui.set_min_width(420.0);
+            ui.set_max_width(560.0);
+            ui.heading("Move to Recycle Bin?");
+            for line in disk_actions::confirmation_lines(&target, "Move to Recycle Bin") {
+                ui.add(egui::Label::new(caption(line)).wrap());
+            }
+            ui.add(
+                egui::Label::new(muted(
+                    "Preview: refused when Windows cannot place the item in the Recycle Bin. Success needs per-item confirmation.",
+                ))
+                .wrap(),
+            );
+            ui.horizontal(|ui| {
+                // Cancel first so it is the natural initial focus.
+                if ui.button("Cancel").clicked() {
+                    close = true;
                 }
-                if disk_actions::RECYCLE_PREVIEW {
-                    ui.add(egui::Label::new(muted(
-                        "Preview: the move is refused when Windows cannot place the item in the Recycle Bin. Success is confirmed per item; otherwise Procwell reports failure.",
-                    )).wrap());
+                if crate::theme::danger_button(ui, true, "Move to Recycle Bin").clicked() {
+                    go = true;
+                    close = true;
                 }
-                ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
-                        close = true;
-                    }
-                    if crate::theme::danger_button(ui, true, "Move to Recycle Bin").clicked() {
-                        go = true;
-                        close = true;
-                    }
-                });
             });
+        });
+        if modal.should_close() {
+            close = true;
+        }
         if go {
             let t = target;
-            // Execution revalidates the same exact path shown in the confirmation.
             self.sysx.disk_ops.start(ui.ctx(), move || disk_actions::move_to_recycle_bin(&t));
         }
         if close {

@@ -1581,8 +1581,12 @@ pub struct SysDoc {
 }
 
 /// One scheduled-task line for the Know my PC system index: program path only, never raw arguments.
+/// Returns empty when the action is ambiguous so callers omit the line.
 pub fn format_task_index_line(path: &str, action: &str, enabled: bool, flag: Option<&str>) -> String {
     let program = crate::autoruns::program_from_command(action);
+    if program.is_empty() {
+        return String::new();
+    }
     format!(
         "{} | {} | {}{}",
         crate::safety::clip_text(path, 100),
@@ -1763,7 +1767,10 @@ pub fn collect_system() -> (Vec<SysDoc>, Vec<String>) {
             if let Ok(tasks) = imp::load_tasks() {
                 let _ = writeln!(t, "Scheduled tasks: {} (path | program | enabled)", tasks.len());
                 for x in tasks.iter().filter(|x| !x.path.starts_with("\\Microsoft\\")).take(120) {
-                    let _ = writeln!(t, "{}", format_task_index_line(&x.path, &x.action, x.enabled, x.flag));
+                    let line = format_task_index_line(&x.path, &x.action, x.enabled, x.flag);
+                    if !line.is_empty() {
+                        let _ = writeln!(t, "{line}");
+                    }
                 }
             }
             Ok(Some(SysDoc { path: "system://startup", title: "Startup items and scheduled tasks", text: t }))

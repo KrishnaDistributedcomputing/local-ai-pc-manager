@@ -35,8 +35,9 @@ pub struct InspectUi {
     pub detail: Job<Detail>,
     pub detail_pid: Option<u32>,
     /// Local-only command line (never shared with MCP / Detail / snapshots).
-    pub cmdline: Job<LocalCommandLine>,
-    pub cmdline_pid: Option<u32>,
+    /// The job payload includes the (pid, creation) key so a late result cannot attach to another process.
+    pub cmdline: Job<(crate::cmdline::CmdlineKey, LocalCommandLine)>,
+    pub cmdline_key: Option<crate::cmdline::CmdlineKey>,
     pub cmdline_reveal: bool,
     pub sigs: Job<HashMap<u32, SigInfo>>,
     pub sig_cache: HashMap<u32, SigInfo>,
@@ -60,7 +61,7 @@ impl Default for InspectUi {
             detail: Job::new(),
             detail_pid: None,
             cmdline: Job::new(),
-            cmdline_pid: None,
+            cmdline_key: None,
             cmdline_reveal: false,
             sigs: Job::new(),
             sig_cache: HashMap::new(),
@@ -327,18 +328,27 @@ impl App {
         }
     }
 
-    /// Details of the selected process.
-    pub(crate) fn detail_panel(&mut self, ui: &mut Ui, pid: u32, name: &str) {
+    /// Details of the selected process. `created` is the FILETIME taken at selection (identity).
+    pub(crate) fn detail_panel(&mut self, ui: &mut Ui, pid: u32, name: &str, created: Option<u64>) {
         self.insp.detail.poll();
         self.insp.cmdline.poll();
+        // Drop a late Reveal that belongs to a different process (or a reused PID).
+        if let Some(Ok((key, _))) = self.insp.cmdline.data.as_ref() {
+            if !crate::cmdline::cmdline_result_matches((pid, created), *key) {
+                self.insp.cmdline.data = None;
+                self.insp.cmdline_reveal = false;
+            }
+        }
         if self.insp.detail_pid != Some(pid) && !self.insp.detail.loading() {
             self.insp.detail_pid = Some(pid);
             self.insp.detail.data = None;
             let n = name.to_owned();
             self.insp.detail.start(ui.ctx(), move || Ok(inspect::detail(pid, &n)));
         }
-        if self.insp.cmdline_pid != Some(pid) {
-            self.insp.cmdline_pid = Some(pid);
+        let want = Some((pid, created));
+        if self.insp.cmdline_key != want {
+            self.insp.cmdline.abandon();
+            self.insp.cmdline_key = want;
             self.insp.cmdline.data = None;
             self.insp.cmdline_reveal = false;
         }
@@ -393,15 +403,16 @@ impl App {
                         if reveal.clicked() && !self.insp.cmdline.loading() {
                             self.insp.cmdline_reveal = true;
                             let n = name.to_owned();
+                            let key = (pid, created);
                             // Fetch only on Reveal: LocalCommandLine never enters Detail or MCP.
-                            self.insp.cmdline.start(ui.ctx(), move || Ok(cmdline::read(pid, &n)));
+                            self.insp.cmdline.start(ui.ctx(), move || Ok((key, cmdline::read(pid, &n))));
                         }
                     });
                 }
                 Some(Err(e)) => {
                     ui.label(RichText::new(e).color(RED()));
                 }
-                Some(Ok(LocalCommandLine::Available { text, truncated })) => {
+                Some(Ok((_, LocalCommandLine::Available { text, truncated }))) => {
                     let truncated = *truncated;
                     let shown = if self.insp.cmdline_reveal {
                         text.clone()
@@ -437,7 +448,7 @@ impl App {
                         ui.label(muted("The command line was truncated for display."));
                     }
                 }
-                Some(Ok(other)) => {
+                Some(Ok((_, other))) => {
                     ui.label(caption(other.label()));
                 }
             }

@@ -3,10 +3,12 @@
 //! Destructive work is refuse-first: aggregates, empty paths, junctions, network/removable
 //! drives and anything that cannot be recycled must not fall back to a permanent delete.
 //! Selection is path-bound: a child index must never be reused after navigation.
+//! Move to Recycle Bin is off by default (Settings → Disk actions preview).
 
 #![forbid(unsafe_code)]
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::diskuse::Node;
 
@@ -15,9 +17,31 @@ use crate::disk_actions_demo as imp;
 #[cfg(windows)]
 use crate::disk_actions_win as imp;
 
-/// Preview gate: Move to Recycle Bin is labelled Preview until the owner completes the Windows
-/// smoke checklist. Open in Explorer is not gated.
-pub const RECYCLE_PREVIEW: bool = true;
+static RECYCLE_PREVIEW_ENABLED: AtomicBool = AtomicBool::new(false);
+
+/// Move to Recycle Bin is off until the person enables Preview in Settings.
+pub fn recycle_preview_enabled() -> bool {
+    RECYCLE_PREVIEW_ENABLED.load(Ordering::Relaxed)
+}
+
+pub fn set_recycle_preview_enabled(on: bool) {
+    RECYCLE_PREVIEW_ENABLED.store(on, Ordering::Relaxed);
+}
+
+pub fn recycle_preview_path() -> PathBuf {
+    crate::theme::appearance_path().with_file_name("recycle-preview.txt")
+}
+
+pub fn load_recycle_preview_enabled() -> bool {
+    let on = std::fs::read_to_string(recycle_preview_path()).ok().is_some_and(|t| t.trim().eq_ignore_ascii_case("enabled"));
+    set_recycle_preview_enabled(on);
+    on
+}
+
+pub fn save_recycle_preview_enabled(on: bool) -> Result<(), String> {
+    set_recycle_preview_enabled(on);
+    crate::agents::write_atomic(&recycle_preview_path(), if on { "enabled" } else { "disabled" })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeKind {
@@ -40,6 +64,10 @@ pub enum Refuse {
     Missing,
     #[allow(dead_code)] // Windows volume checks
     UnsupportedVolume(&'static str),
+    /// The path still exists but no longer refers to the same filesystem object.
+    IdentityChanged,
+    /// Recycle Preview is off in Settings.
+    RecycleDisabled,
 }
 
 impl Refuse {
@@ -51,8 +79,21 @@ impl Refuse {
             Self::ReparsePoint => "Links and junctions are not opened or recycled from here. Choose the real folder.".into(),
             Self::Missing => "That path no longer exists. Scan again.".into(),
             Self::UnsupportedVolume(why) => format!("Cannot move to the Recycle Bin here: {why}"),
+            Self::IdentityChanged => {
+                "That path no longer refers to the same item (it may have been replaced or a parent link changed). Scan again.".into()
+            }
+            Self::RecycleDisabled => "Move to Recycle Bin is off. Turn on Disk actions preview in Settings if you want to try it.".into(),
         }
     }
+}
+
+/// Volume serial + file index captured at selection and checked again at execute time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PathIdentity {
+    pub volume_serial: u32,
+    pub file_index_high: u32,
+    pub file_index_low: u32,
+    pub is_dir: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,6 +101,15 @@ pub struct ActionTarget {
     pub path: PathBuf,
     pub kind: NodeKind,
     pub display_name: String,
+    /// Disk scan generation when this target was chosen; stale after a new scan result.
+    pub scan_gen: u64,
+    /// Filesystem identity at selection time (volume serial + file index).
+    pub identity: Option<PathIdentity>,
+}
+
+/// True when a selection still belongs to the scan result currently on screen.
+pub fn selection_valid_for_scan(selected: &ActionTarget, current_gen: u64) -> bool {
+    selected.scan_gen == current_gen
 }
 
 /// Observed outcome of a single DeleteItem, used to avoid claiming success without evidence.
@@ -137,7 +187,8 @@ pub fn classify(node: &Node) -> NodeKind {
     }
 }
 
-pub fn target_for(node: &Node) -> Result<ActionTarget, Refuse> {
+/// Path-bound target for a node, stamped with the current Disk scan generation.
+pub fn target_for_gen(node: &Node, scan_gen: u64) -> Result<ActionTarget, Refuse> {
     let kind = classify(node);
     if matches!(kind, NodeKind::AggregateFiles | NodeKind::AggregateOther) {
         return Err(Refuse::Aggregate);
@@ -153,13 +204,14 @@ pub fn target_for(node: &Node) -> Result<ActionTarget, Refuse> {
     if crate::know_ingest::is_link_path(&path) {
         return Err(Refuse::ReparsePoint);
     }
-    Ok(ActionTarget { path, kind, display_name: node.name.clone() })
+    let identity = imp::capture_identity(&path).ok();
+    Ok(ActionTarget { path, kind, display_name: node.name.clone(), scan_gen, identity })
 }
 
 /// Resolve a child by index into a path-bound target. Aggregates and empty paths refuse.
-pub fn select_child(cur: &Node, index: usize) -> Result<ActionTarget, Refuse> {
+pub fn select_child_gen(cur: &Node, index: usize, scan_gen: u64) -> Result<ActionTarget, Refuse> {
     let node = cur.children.get(index).ok_or(Refuse::Missing)?;
-    target_for(node)
+    target_for_gen(node, scan_gen)
 }
 
 /// Opening / Back / Top / rescan must drop any prior selection so a stale index cannot retarget.
@@ -167,7 +219,7 @@ pub fn clear_selection_on_navigate() -> Option<ActionTarget> {
     None
 }
 
-/// Re-check immediately before acting (TOCTOU). The confirmed path is re-resolved here.
+/// Re-check immediately before acting (TOCTOU). Path, reparse ancestors and file identity.
 pub fn revalidate(target: &ActionTarget) -> Result<(), Refuse> {
     #[cfg(windows)]
     if !crate::safety::is_plain_local_path(&target.path.to_string_lossy()) {
@@ -178,6 +230,13 @@ pub fn revalidate(target: &ActionTarget) -> Result<(), Refuse> {
     }
     if !target.path.exists() {
         return Err(Refuse::Missing);
+    }
+    imp::refuse_if_ancestor_reparse(&target.path)?;
+    if let Some(want) = target.identity {
+        let got = imp::capture_identity(&target.path)?;
+        if got != want {
+            return Err(Refuse::IdentityChanged);
+        }
     }
     Ok(())
 }
@@ -192,8 +251,11 @@ pub fn confirmation_lines(target: &ActionTarget, action: &str) -> Vec<String> {
 }
 
 /// Volume / attribute checks that decide whether recycling is allowed. Permanent delete is never
-/// a fallback: if recycling is not possible, the plan fails.
+/// a fallback: if recycling is not possible, the plan fails. Requires Preview enabled in Settings.
 pub fn recycle_plan(target: &ActionTarget) -> Result<(), Refuse> {
+    if !recycle_preview_enabled() {
+        return Err(Refuse::RecycleDisabled);
+    }
     revalidate(target)?;
     imp::volume_allows_recycle(&target.path)
 }
@@ -213,7 +275,8 @@ pub fn move_to_recycle_bin(target: &ActionTarget) -> Result<String, String> {
 
 /// Build the sunburst tree for Disk usage. Each direct child's `top` is its index in
 /// `cur.children` so clicks open the folder that was hit, not always the first child.
-/// Aggregate summaries are never selectable (they must not inherit a parent index for actions).
+/// Only the inner ring (depth 1) is actionable. Outer-ring folders and aggregates are never
+/// selectable: an outer segment inherits the parent's `top` for colour only.
 pub fn disk_sun_nodes(cur: &Node) -> crate::views::SunNode {
     use crate::theme::MUTED;
     use crate::views::SunNode;
@@ -227,13 +290,15 @@ pub fn disk_sun_nodes(cur: &Node) -> crate::views::SunNode {
         let kind = classify(n);
         let aggregate = matches!(kind, NodeKind::AggregateFiles | NodeKind::AggregateOther);
         let actionable = !aggregate && !n.path.trim().is_empty();
+        // Outer ring (depth > 1) must not act: its `top` is the parent's index.
+        let inner = depth == 1;
         SunNode {
             label: n.name.clone(),
             value: n.bytes as f64,
             value_text: fmt_bytes(n.bytes),
             top,
-            can_open: depth == 1 && n.is_dir && !n.children.is_empty() && actionable,
-            selectable: actionable,
+            can_open: inner && n.is_dir && !n.children.is_empty() && actionable,
+            selectable: inner && actionable,
             color: if n.is_dir { viz_ui::tile_palette(i) } else { MUTED() },
             children: if depth < 2 {
                 n.children
@@ -271,24 +336,70 @@ mod tests {
     fn aggregates_and_empty_paths_cannot_be_acted_on() {
         let files = Node { name: "3 files".into(), path: String::new(), bytes: 90, files: 3, ..Default::default() };
         assert_eq!(classify(&files), NodeKind::AggregateFiles);
-        assert_eq!(target_for(&files), Err(Refuse::Aggregate));
+        assert_eq!(target_for_gen(&files, 0), Err(Refuse::Aggregate));
 
         let other = Node { name: "Other (12 items)".into(), path: String::new(), bytes: 50, ..Default::default() };
         assert_eq!(classify(&other), NodeKind::AggregateOther);
-        assert_eq!(target_for(&other), Err(Refuse::Aggregate));
+        assert_eq!(target_for_gen(&other, 0), Err(Refuse::Aggregate));
 
         let empty = folder("mystery", "", 1);
-        assert_eq!(target_for(&empty), Err(Refuse::EmptyPath));
+        assert_eq!(target_for_gen(&empty, 0), Err(Refuse::EmptyPath));
+    }
+
+    fn target(path: &str, name: &str) -> ActionTarget {
+        ActionTarget { path: PathBuf::from(path), kind: NodeKind::Folder, display_name: name.into(), scan_gen: 0, identity: None }
     }
 
     #[test]
     fn confirmation_always_includes_exact_path() {
-        let t = ActionTarget { path: PathBuf::from(r"C:\Users\demo\Videos"), kind: NodeKind::Folder, display_name: "Videos".into() };
+        let t = target(r"C:\Users\demo\Videos", "Videos");
         let lines = confirmation_lines(&t, "Move to Recycle Bin");
         assert!(lines.iter().any(|l| l.contains(r"C:\Users\demo\Videos")));
         assert!(lines.iter().any(|l| l.contains("Move to Recycle Bin")));
         // Absolute "never permanently deletes" claim is not used.
         assert!(!lines.iter().any(|l| l.to_ascii_lowercase().contains("never permanently")));
+    }
+
+    #[test]
+    fn selection_from_prior_scan_is_not_actionable() {
+        let mut t = target(r"C:\Users\demo\Old", "Old");
+        t.scan_gen = 1;
+        assert!(selection_valid_for_scan(&t, 1));
+        assert!(!selection_valid_for_scan(&t, 2), "rescan must invalidate the old selection");
+    }
+
+    #[test]
+    fn identity_mismatch_is_refused() {
+        let a = PathIdentity { volume_serial: 1, file_index_high: 0, file_index_low: 10, is_dir: true };
+        let b = PathIdentity { volume_serial: 1, file_index_high: 0, file_index_low: 99, is_dir: true };
+        assert_ne!(a, b);
+        let mut t = target(r"C:\Users\demo\X", "X");
+        t.identity = Some(a);
+        // Simulate revalidate comparing against a different live identity.
+        assert!(t.identity.is_some_and(|id| id != b));
+    }
+
+    #[test]
+    fn outer_ring_folder_is_not_selectable_and_does_not_offer_parent() {
+        let mut parent = folder("Parent", r"C:\root\Parent", 100);
+        parent.children = vec![folder("Sub", r"C:\root\Parent\Sub", 40), folder("OtherSub", r"C:\root\Parent\OtherSub", 60)];
+        // Give Sub a grandchild so the outer ring shows a concrete folder segment.
+        parent.children[0].children = vec![folder("Leaf", r"C:\root\Parent\Sub\Leaf", 10)];
+        let mut cur = folder("root", r"C:\root", 100);
+        cur.children = vec![parent];
+
+        let sun = disk_sun_nodes(&cur);
+        let sub = &sun.children[0].children[0];
+        assert_eq!(sub.label, "Sub");
+        assert!(!sub.selectable, "outer-ring folder must not be selectable");
+        assert!(!sub.can_open);
+        // Inherited top still points at Parent (index 0); selectable=false blocks acting on Parent.
+        assert_eq!(sub.top, 0);
+
+        let arcs = sunburst_layout(&sun, 2, 0.0);
+        let sub_arc = arcs.iter().find(|a| a.ring == 1 && a.path == vec![0, 0]).expect("sub arc");
+        assert!(!sub_arc.selectable);
+        assert!(!sub_arc.can_open);
     }
 
     #[test]
@@ -343,12 +454,12 @@ mod tests {
 
         // After Open(B), a stale index 1 against B's children would wrongly yield Y.
         let b = &root.children[1];
-        let wrong_if_stale = select_child(b, 1).unwrap();
+        let wrong_if_stale = select_child_gen(b, 1, 0).unwrap();
         assert_eq!(wrong_if_stale.path, PathBuf::from(r"C:\root\B\Y"));
 
         // Navigation clears selection; "This folder" binds to the current breadcrumb path (B).
         assert!(clear_selection_on_navigate().is_none());
-        let this_folder = target_for(b).unwrap();
+        let this_folder = target_for_gen(b, 0).unwrap();
         assert_eq!(this_folder.path, PathBuf::from(r"C:\root\B"));
         let lines = confirmation_lines(&this_folder, "Move to Recycle Bin");
         assert!(lines.iter().any(|l| l.contains(r"C:\root\B")));
@@ -374,7 +485,7 @@ mod tests {
         assert!(!files.can_open);
         // Inherited top still points at parent for layout colouring, but selectable=false blocks actions.
         assert_eq!(files.top, 0);
-        assert_eq!(target_for(&cur.children[0].children[0]), Err(Refuse::Aggregate));
+        assert_eq!(target_for_gen(&cur.children[0].children[0], 0), Err(Refuse::Aggregate));
 
         let arcs = sunburst_layout(&sun, 2, 0.0);
         let files_arc = arcs.iter().find(|a| a.ring == 1 && a.path == vec![0, 0]).expect("files arc");

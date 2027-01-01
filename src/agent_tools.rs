@@ -350,6 +350,9 @@ fn tasks_text() -> Result<String, String> {
     for x in flagged.iter().take(20) {
         // Program path only — never the full action string (arguments can hold secrets).
         let program = crate::autoruns::program_from_command(&x.action);
+        if program.is_empty() {
+            continue;
+        }
         let _ = writeln!(
             t,
             "  {} — {} — program: {} — enabled: {}",
