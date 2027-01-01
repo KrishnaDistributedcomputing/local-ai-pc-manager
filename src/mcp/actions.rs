@@ -370,8 +370,9 @@ fn target(srv: &Server, args: &Value, act: ProcAction) -> Result<Target, String>
     let mut members = Vec::new();
     if act == ProcAction::EndTree {
         let parents: std::collections::HashMap<u32, u32> = meta.iter().filter_map(|m| m.parent.map(|p| (m.pid, p))).collect();
-        let started: std::collections::HashMap<u32, u64> = meta.iter().map(|m| (m.pid, m.start_unix)).collect();
         let pids: Vec<u32> = stats.rows.iter().map(|r| r.pid).collect();
+        // Full-precision FILETIME (or host stand-in), not unix-second start_unix.
+        let started: std::collections::HashMap<u32, u64> = pids.iter().filter_map(|&p| srv.host.creation_time(p).map(|t| (p, t))).collect();
         for d in crate::inspect::descendants(pid, &pids, &parents, &started) {
             if let Some(r) = stats.rows.iter().find(|r| r.pid == d) {
                 members.push(procs::TreeMember { pid: d, name: r.name.clone(), created: srv.host.creation_time(d) });

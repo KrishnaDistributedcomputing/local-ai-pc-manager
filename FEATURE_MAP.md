@@ -119,7 +119,7 @@ All new pages are read-only and work as a standard user (no admin, no driver).
 
 ### MCP tools in 0.14.0
 - Read-only: memory_breakdown, disk_usage, who_uses_file, trust_check (24 read tools). Action tools unchanged and only with --allow-actions.
-- `disk_usage` exports (and every other path-bearing MCP / snapshot / AI rewrite) redact personal profile folders as the **union** of (1) the generic `\Users\` / `\Documents and Settings\` segment rule on every drive and prefix (including `Windows.old`, UNC and `\\?\`) and (2) one catalog from ProfileList `ProfilesDirectory`, every `ProfileImagePath`, `%USERPROFILE%`, and every direct child of each profiles root whether registered or not. Personal folders become `<current profile>`, `<profile-1>`, `<profile-2>`, and so on (AI/Redactor free text still uses `<user>`). Public, Default, All Users and Default User stay. Relocated roots such as `D:\Profiles\<name>` are rewritten too. The Disk usage page still shows real names on this PC. Under Linux `TOOLBOX_DEMO=1`, MCP `disk_usage` returns only the simulated sample tree and never scans the real filesystem.
+- `disk_usage` exports (and every other path-bearing MCP / snapshot / AI rewrite) redact personal profile folders as the **union** of (1) the generic `\Users\` / `\Documents and Settings\` segment rule on every drive and prefix (including `Windows.old`, UNC and `\\?\`) and (2) one catalog from ProfileList `ProfilesDirectory`, every `ProfileImagePath`, `%USERPROFILE%`, and every direct child of each profiles root whether registered or not. Personal folders become `<current profile>`, `<profile-1>`, `<profile-2>`, and so on (AI/Redactor free text still uses `<user>`). Public, Default, All Users and Default User stay. Relocated roots such as `D:\Profiles\<name>` are rewritten too. Every exported node **name** is taken from the last segment of that node's already-redacted path (names are never redacted separately). The Disk usage page still shows real names on this PC. Under Linux `TOOLBOX_DEMO=1`, MCP `disk_usage` returns only the simulated sample tree and never scans the real filesystem.
 - Snapshot: `memory_breakdown` object, listed in the schema's required fields (may be null).
 
 ## Changes in 0.12.0
@@ -170,11 +170,11 @@ Removed:
 - Purpose: see which process started which.
 - Entry point: Processes > Tree (List/Tree switch).
 - Journey: open Processes, choose Tree, optionally type a filter.
-- Expected behavior: parents followed by children, indented; a filter keeps matching processes and their ancestors; cycles and reused parent PIDs are shown as roots.
-- Dependencies: parent PIDs from sysinfo.
+- Expected behavior: parents followed by children, indented; a filter keeps matching processes and their ancestors; cycles and reused parent PIDs are shown as roots. Parent links require full-precision FILETIME creation stamps (child >= parent); missing stamps fail closed.
+- Dependencies: parent PIDs from sysinfo; creation times from `GetProcessTimes` (FILETIME) on Windows.
 - Errors: none specific; an empty list shows nothing.
-- Acceptance: tree order matches parent links; filtering keeps ancestors.
-- Verification: unit tests in inspect.rs (build_tree, descendants); runtime check on Windows.
+- Acceptance: tree order matches parent links; filtering keeps ancestors; same-second-but-earlier children and missing stamps are excluded.
+- Verification: unit tests in inspect.rs (build_tree, descendants, 100-ns / missing-stamp cases); runtime check on Windows.
 
 ### Process details and modules
 - Purpose: inspect one process like a process explorer.
@@ -211,7 +211,7 @@ Removed:
 ### Suspend, resume, end process tree
 - Entry point: Processes, with a process selected: Suspend, Resume, End process tree.
 - State: button > confirmation dialog > action on a worker thread > status message.
-- Expected behavior (end tree): tree membership uses creation-time-verified parent links (child creation >= parent creation, so a stale ppid after PID reuse cannot pull an older process in). At dialog open, each tree member is snapshotted as pid + image name + creation time (`GetProcessTimes`); the confirm dialog lists exactly that snapshot. On execute, each member is opened by pid, creation time is re-read on the same handle, and only matching image+creation processes are terminated. New children that appeared after the dialog opened are never auto-included; pid reuse, renamed images and other mismatches are skipped and reported.
+- Expected behavior (end tree): tree membership uses creation-time-verified parent links at full FILETIME (100-ns) precision from `GetProcessTimes` (child creation >= parent creation; missing or unreadable stamps fail closed), so a stale ppid after PID reuse cannot pull an older process in — including when both times fall in the same unix second. At dialog open, each tree member is snapshotted as pid + image name + creation time (`GetProcessTimes`); the confirm dialog lists exactly that snapshot. On execute, each member is opened by pid, creation time is re-read on the same handle, and only matching image+creation processes are terminated. New children that appeared after the dialog opened are never auto-included; pid reuse, renamed images and other mismatches are skipped and reported.
 - Errors: protected processes are refused; access denied shows "access denied (needs admin)"; a PID reused by another program is refused by the identity check; protected children in a tree are skipped.
 - MCP: suspend_process, resume_process, end_process_tree only with --allow-actions and confirmation; end_process_tree freezes the same identity snapshot on the confirmation token.
 - Verification: MCP tests v012_process_actions_*; `end_tree_skips_pid_reuse`, `end_tree_skips_mismatched_image`, `end_tree_never_auto_includes_a_new_child`; runtime check on Windows.

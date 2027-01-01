@@ -115,19 +115,19 @@ pub struct TreeLine {
     pub children: usize,
 }
 
-/// Parent of `pid`, only if that parent is alive, is not the process itself, and the child's
-/// creation time is >= the parent's (Windows reuses PIDs, so a "parent" that started later — or a
-/// child older than its claimed parent — is a stale link after reuse).
+/// Parent of `pid`, only if that parent is alive, is not the process itself, and both creation
+/// times are known at full FILETIME (100-ns) precision with child >= parent. Missing or zero times
+/// fail closed (Windows reuses PIDs; a coarse or unknown stamp is not enough to keep the link).
 fn valid_parent(pid: u32, parents: &HashMap<u32, u32>, alive: &HashSet<u32>, started: &HashMap<u32, u64>) -> Option<u32> {
     let p = *parents.get(&pid)?;
     if p == pid || !alive.contains(&p) {
         return None;
     }
-    if let (Some(&cs), Some(&ps)) = (started.get(&pid), started.get(&p)) {
-        // Child must not be older than parent; equal times are allowed.
-        if cs != 0 && ps != 0 && cs < ps {
-            return None;
-        }
+    let (Some(&cs), Some(&ps)) = (started.get(&pid), started.get(&p)) else {
+        return None;
+    };
+    if cs == 0 || ps == 0 || cs < ps {
+        return None;
     }
     Some(p)
 }
@@ -241,11 +241,21 @@ mod tests {
         v.iter().copied().collect()
     }
 
+    /// FILETIME-scale stamps: one second = 10_000_000 ticks. Values grow with pid so parent < child
+    /// when pids increase down the tree.
+    fn ft(pid: u32) -> u64 {
+        u64::from(pid).saturating_mul(10_000_000)
+    }
+
+    fn started_for(pids: &[u32]) -> HashMap<u32, u64> {
+        pids.iter().map(|&p| (p, ft(p))).collect()
+    }
+
     #[test]
     fn tree_nests_children_under_parents() {
         let pids = [1, 10, 11, 12, 20];
         let parents = map(&[(10, 1), (11, 10), (12, 10), (20, 1)]);
-        let t = build_tree(&pids, &parents, &HashMap::new(), None);
+        let t = build_tree(&pids, &parents, &started_for(&pids), None);
         let got: Vec<(u32, usize)> = t.iter().map(|l| (l.pid, l.depth)).collect();
         assert_eq!(got, vec![(1, 0), (10, 1), (11, 2), (12, 2), (20, 1)]);
         assert_eq!(t[1].children, 2);
@@ -255,7 +265,7 @@ mod tests {
     fn orphans_and_self_parents_are_roots() {
         let pids = [5, 6];
         let parents = map(&[(5, 999), (6, 6)]);
-        let t = build_tree(&pids, &parents, &HashMap::new(), None);
+        let t = build_tree(&pids, &parents, &started_for(&pids), None);
         assert!(t.iter().all(|l| l.depth == 0));
         assert_eq!(t.len(), 2);
     }
@@ -264,6 +274,7 @@ mod tests {
     fn cycles_do_not_hang_and_show_every_process() {
         let pids = [1, 2, 3];
         let parents = map(&[(1, 2), (2, 3), (3, 1)]);
+        // Missing stamps fail closed → every process is a root (still listed).
         let t = build_tree(&pids, &parents, &HashMap::new(), None);
         let mut ids: Vec<u32> = t.iter().map(|l| l.pid).collect();
         ids.sort_unstable();
@@ -294,11 +305,44 @@ mod tests {
     }
 
     #[test]
+    fn same_unix_second_but_child_earlier_at_100ns_is_excluded() {
+        // Truncated to unix seconds these look equal (or the child looks fine); at FILETIME
+        // precision the child is older and must be detached.
+        let second = 1_700_000_000u64;
+        let parent_ft = second * 10_000_000 + 5_000;
+        let child_ft = second * 10_000_000 + 100; // same second, earlier by 4_900 ticks
+        let pids = [10, 20];
+        let parents = map(&[(20, 10)]);
+        let started: HashMap<u32, u64> = [(10, parent_ft), (20, child_ft)].into_iter().collect();
+        assert!(descendants(10, &pids, &parents, &started).is_empty());
+        let t = build_tree(&pids, &parents, &started, None);
+        assert!(t.iter().all(|l| l.depth == 0));
+    }
+
+    #[test]
+    fn missing_child_creation_time_excludes_the_child() {
+        let pids = [10, 20];
+        let parents = map(&[(20, 10)]);
+        let started: HashMap<u32, u64> = [(10, ft(10))].into_iter().collect();
+        assert!(descendants(10, &pids, &parents, &started).is_empty());
+    }
+
+    #[test]
+    fn missing_parent_creation_time_excludes_children() {
+        let pids = [10, 20, 30];
+        let parents = map(&[(20, 10), (30, 10)]);
+        let started: HashMap<u32, u64> = [(20, ft(20)), (30, ft(30))].into_iter().collect();
+        assert!(descendants(10, &pids, &parents, &started).is_empty());
+        let t = build_tree(&pids, &parents, &started, None);
+        assert!(t.iter().all(|l| l.depth == 0));
+    }
+
+    #[test]
     fn filter_keeps_ancestors_of_matches() {
         let pids = [1, 10, 11, 20];
         let parents = map(&[(10, 1), (11, 10), (20, 1)]);
         let keep: HashSet<u32> = [11].into_iter().collect();
-        let t = build_tree(&pids, &parents, &HashMap::new(), Some(&keep));
+        let t = build_tree(&pids, &parents, &started_for(&pids), Some(&keep));
         assert_eq!(t.iter().map(|l| l.pid).collect::<Vec<_>>(), vec![1, 10, 11]);
     }
 
@@ -306,16 +350,18 @@ mod tests {
     fn descendants_lists_the_whole_subtree() {
         let pids = [1, 10, 11, 12, 20];
         let parents = map(&[(10, 1), (11, 10), (12, 11), (20, 1)]);
-        assert_eq!(descendants(10, &pids, &parents, &HashMap::new()), vec![11, 12]);
-        assert!(descendants(20, &pids, &parents, &HashMap::new()).is_empty());
-        assert_eq!(descendants(1, &pids, &parents, &HashMap::new()).len(), 4);
+        let started = started_for(&pids);
+        assert_eq!(descendants(10, &pids, &parents, &started), vec![11, 12]);
+        assert!(descendants(20, &pids, &parents, &started).is_empty());
+        assert_eq!(descendants(1, &pids, &parents, &started).len(), 4);
     }
 
     #[test]
     fn deep_tree_does_not_overflow_the_stack() {
         let pids: Vec<u32> = (1..=20_000).collect();
         let parents: HashMap<u32, u32> = (2..=20_000).map(|p| (p, p - 1)).collect();
-        let t = build_tree(&pids, &parents, &HashMap::new(), None);
+        let started = started_for(&pids);
+        let t = build_tree(&pids, &parents, &started, None);
         assert_eq!(t.len(), 20_000);
         assert_eq!(t.last().unwrap().depth, 19_999);
     }

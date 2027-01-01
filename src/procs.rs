@@ -183,7 +183,9 @@ pub struct Stats {
     pub rows: Vec<ProcRow>,
     /// Parent PID of each process (v0.12.0, for the process tree). Missing when unknown.
     pub parents: HashMap<u32, u32>,
-    /// Process start times (unix seconds). Used to drop stale parent links after PID reuse.
+    /// Process creation times as Windows FILETIME ticks (100-ns since 1601), from
+    /// `GetProcessTimes` on Windows. Used to drop stale parent links after PID reuse. Missing when
+    /// the stamp cannot be read (tree links then fail closed).
     pub started: HashMap<u32, u64>,
     pub total_cpu: f32,
     pub per_core: Vec<f32>,
@@ -422,14 +424,9 @@ impl Engine {
             })
             .collect();
         self.s.parents = sys.processes().iter().filter_map(|(pid, p)| p.parent().map(|pp| (pid.as_u32(), pp.as_u32()))).collect();
-        self.s.started = sys
-            .processes()
-            .iter()
-            .filter_map(|(pid, p)| {
-                let t = p.start_time();
-                (t > 0).then_some((pid.as_u32(), t))
-            })
-            .collect();
+        // Full-precision creation times for tree links. On Windows this is GetProcessTimes
+        // (FILETIME). On the Linux preview, native::creation_time supplies a stand-in per PID.
+        self.s.started = self.s.rows.iter().filter_map(|r| creation_time(r.pid).map(|t| (r.pid, t))).collect();
         self.s.total_cpu = sys.global_cpu_usage();
         self.s.per_core = sys.cpus().iter().map(|c| c.usage().min(100.0)).collect();
         self.s.mem_used = sys.used_memory();

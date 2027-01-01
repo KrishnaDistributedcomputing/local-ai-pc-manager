@@ -207,18 +207,6 @@ impl ExportMap {
         self.by_path.iter().map(|(p, _)| p.as_str())
     }
 
-    fn placeholder_for_name(&self, name: &str) -> Option<&str> {
-        self.by_name.get(&name.to_ascii_lowercase()).map(String::as_str)
-    }
-
-    fn is_profile_root(&self, path: &str) -> bool {
-        let n = normalize_path(path).to_ascii_lowercase();
-        if self.roots.contains(&n) {
-            return true;
-        }
-        is_users_root(&n)
-    }
-
     /// Rewrites a disk-usage path so personal profile folders become placeholders.
     ///
     /// Union of: known full profile paths, known profile roots (relocated ProfilesDirectory),
@@ -241,26 +229,6 @@ impl ExportMap {
             by_name.get(&name.to_ascii_lowercase()).cloned().unwrap_or_else(|| "<profile>".to_owned())
         })
     }
-
-    fn redact_node_name(&self, node: &Node) -> String {
-        if keep_export_placeholder(&node.name) || well_known_profile_folder(&node.name) {
-            return node.name.clone();
-        }
-        if let Some(parent) = parent_path(&node.path) {
-            if self.is_profile_root(&parent) {
-                if let Some(ph) = self.placeholder_for_name(&node.name) {
-                    return ph.to_owned();
-                }
-                return "<profile>".to_owned();
-            }
-        }
-        if self.by_path.iter().any(|(p, _)| normalize_path(&node.path).eq_ignore_ascii_case(p)) {
-            if let Some(ph) = self.placeholder_for_name(&node.name) {
-                return ph.to_owned();
-            }
-        }
-        node.name.clone()
-    }
 }
 
 fn keep_export_placeholder(name: &str) -> bool {
@@ -271,12 +239,34 @@ fn keep_export_placeholder(name: &str) -> bool {
         || lower == "<profile>"
 }
 
+/// Last path segment of a Windows-style path (after trimming trailing separators).
+pub fn last_path_segment(path: &str) -> &str {
+    file_name(path).unwrap_or(path)
+}
+
 /// Replaces personal profile-folder names and paths in a disk-usage tree for export.
+///
+/// Every exported node name is the last segment of that node's already-redacted path. Names are
+/// never redacted on their own, so a rewritten path cannot leave a raw personal name on the node.
 pub fn redact_disk_tree(node: &mut Node, map: &ExportMap) {
-    node.name = map.redact_node_name(node);
     node.path = map.redact_path(&node.path);
+    node.name = last_path_segment(&node.path).to_owned();
+    debug_assert_eq!(
+        node.name.as_str(),
+        last_path_segment(&node.path),
+        "exported node name must equal the last segment of the redacted path"
+    );
     for child in &mut node.children {
         redact_disk_tree(child, map);
+    }
+}
+
+/// Asserts every node name equals the last segment of its path (used by tests and fuzz).
+#[cfg(test)]
+fn assert_names_match_redacted_paths(node: &Node) {
+    assert_eq!(node.name, last_path_segment(&node.path), "name {:?} must equal last segment of path {:?}", node.name, node.path);
+    for child in &node.children {
+        assert_names_match_redacted_paths(child);
     }
 }
 
@@ -442,6 +432,7 @@ fn redact_under_one_root(path: &str, root: &str, mut placeholder: impl FnMut(&st
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     fn dir(name: &str, path: &str, kids: Vec<Node>) -> Node {
         Node { name: name.into(), path: path.into(), is_dir: true, children: kids, ..Default::default() }
@@ -592,5 +583,114 @@ mod tests {
         for (input, want) in cases {
             assert_eq!(map.redact_path(input), want, "input={input}");
         }
+    }
+
+    #[test]
+    fn exported_node_name_comes_from_redacted_path_not_raw_name() {
+        // Path redacts, but a separate name field used to keep "Alex Morgan".
+        let tree = dir(
+            "Backup",
+            r"D:\Backup",
+            vec![dir(
+                "Documents and Settings",
+                r"D:\Backup\Documents and Settings",
+                vec![dir(
+                    "Alex Morgan",
+                    r"D:\Backup\Documents and Settings\Alex Morgan",
+                    vec![dir("Desktop", r"D:\Backup\Documents and Settings\Alex Morgan\Desktop", vec![])],
+                )],
+            )],
+        );
+        let map = ExportMap::default();
+        let mut exported = tree;
+        redact_disk_tree(&mut exported, &map);
+        assert_names_match_redacted_paths(&exported);
+        let profile = &exported.children[0].children[0];
+        assert_eq!(profile.path, r"D:\Backup\Documents and Settings\<profile>");
+        assert_eq!(profile.name, "<profile>");
+        assert!(!format!("{exported:?}").contains("Alex") && !format!("{exported:?}").contains("Morgan"));
+    }
+
+    // Random trees with Users / Documents and Settings at any depth; every exported name equals
+    // the last segment of that node's already-redacted path.
+    proptest::proptest! {
+        #[test]
+        fn property_exported_names_match_redacted_path_segments(
+            prefix in prop_oneof![
+                Just(r"C:\".to_owned()),
+                Just(r"D:\Backup\".to_owned()),
+                Just(r"C:\Windows.old\".to_owned()),
+                Just(r"\\?\E:\".to_owned()),
+                Just(r"\\server\share\".to_owned()),
+                Just(r"F:\Archive\2024\".to_owned()),
+            ],
+            nest in prop::collection::vec("[A-Za-z]{3,8}", 0..=2),
+            marker in prop_oneof![Just("Users".to_owned()), Just("Documents and Settings".to_owned())],
+            profile in prop_oneof![
+                Just("Alex Morgan".to_owned()),
+                Just("Alex O'Connor".to_owned()),
+                Just("Pat Admin".to_owned()),
+                Just("dana".to_owned()),
+                Just("José María".to_owned()),
+                "[A-Za-z][A-Za-z0-9 '.-]{0,16}",
+            ],
+            child in prop_oneof![
+                Just("Documents".to_owned()),
+                Just("Desktop".to_owned()),
+                Just("Projects".to_owned()),
+                Just("AppData".to_owned()),
+                "[A-Za-z][A-Za-z0-9 ]{0,12}",
+            ],
+            grand in prop_oneof![
+                Just("Documents".to_owned()),
+                Just("Desktop".to_owned()),
+                Just("Projects".to_owned()),
+                Just("AppData".to_owned()),
+                "[A-Za-z][A-Za-z0-9 ]{0,12}",
+            ],
+        ) {
+            prop_assume!(!well_known_profile_folder(&profile));
+            prop_assume!(!profile.eq_ignore_ascii_case("Users"));
+            prop_assume!(!profile.eq_ignore_ascii_case("Documents and Settings"));
+            prop_assume!(!child.eq_ignore_ascii_case(&profile) && !grand.eq_ignore_ascii_case(&profile));
+            prop_assume!(nest.iter().all(|s| !s.eq_ignore_ascii_case(&profile)));
+            let mut path = prefix.trim_end_matches('\\').to_owned();
+            for seg in &nest {
+                path = format!(r"{path}\{seg}");
+            }
+            let marker_path = format!(r"{path}\{marker}");
+            let profile_path = format!(r"{marker_path}\{profile}");
+            let child_path = format!(r"{profile_path}\{child}");
+            let grand_path = format!(r"{child_path}\{grand}");
+            let tree = dir(
+                &marker,
+                &marker_path,
+                vec![dir(&profile, &profile_path, vec![dir(&child, &child_path, vec![dir(&grand, &grand_path, vec![])])])],
+            );
+            let map = ExportMap::build(std::slice::from_ref(&profile_path), Some(profile_path.as_str()), &tree);
+            let mut exported = tree;
+            redact_disk_tree(&mut exported, &map);
+            assert_names_match_redacted_paths(&exported);
+            prop_assert!(!tree_contains_segment(&exported, &profile), "profile segment {profile:?} leaked in {exported:?}");
+            let profile_node = &exported.children[0];
+            prop_assert!(
+                profile_node.name.starts_with('<') && profile_node.name.ends_with('>'),
+                "expected placeholder, got {} ({})",
+                profile_node.name,
+                profile_node.path
+            );
+            prop_assert_eq!(profile_node.name.as_str(), last_path_segment(&profile_node.path));
+        }
+    }
+
+    fn tree_contains_segment(node: &Node, segment: &str) -> bool {
+        let want = segment.to_ascii_lowercase();
+        if node.name.eq_ignore_ascii_case(segment) {
+            return true;
+        }
+        if node.path.split(['\\', '/']).filter(|s| !s.is_empty()).any(|s| s.eq_ignore_ascii_case(&want)) {
+            return true;
+        }
+        node.children.iter().any(|c| tree_contains_segment(c, segment))
     }
 }

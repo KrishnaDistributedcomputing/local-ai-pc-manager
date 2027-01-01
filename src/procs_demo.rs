@@ -103,9 +103,9 @@ pub fn fill(s: &mut Stats) {
     ]
     .into_iter()
     .collect();
-    // Start times: parents before children so creation-time-verified links stay intact.
-    let base = 1_700_000_000u64;
-    s.started = s.rows.iter().map(|r| (r.pid, base + u64::from(r.pid))).collect();
+    // FILETIME-scale creation times (100-ns ticks): parents before children so verified links stay intact.
+    let base = 1_700_000_000u64 * 10_000_000;
+    s.started = s.rows.iter().map(|r| (r.pid, base + u64::from(r.pid) * 10_000_000)).collect();
     for (&child, &parent) in &s.parents {
         if let (Some(cs), Some(ps)) = (s.started.get(&child).copied(), s.started.get(&parent).copied()) {
             if cs < ps {
