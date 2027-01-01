@@ -11,7 +11,7 @@
 use std::path::Path;
 
 use crate::inspect::{Sig, SigInfo};
-use crate::safety::is_command_separator;
+use crate::safety::{has_path_tricks, is_command_separator};
 
 #[cfg(not(windows))]
 use crate::autoruns_demo as imp;
@@ -133,6 +133,9 @@ impl From<SanitizedProgram> for String {
 pub trait ProgramResolver {
     /// True when `path` names an existing local file (after env-var expansion).
     fn file_exists(&self, path: &str) -> bool;
+    /// Canonical / normalized path when the file exists (access-denied still counts).
+    /// [`SanitizedProgram`] is built only from this return value, never from the raw command.
+    fn canonical_file(&self, path: &str) -> Option<String>;
     /// Resolve a bare program name (`cmd.exe`) via PATH / App Paths. Never used for paths with `\`.
     fn resolve_bare_name(&self, name: &str) -> Option<String>;
 }
@@ -144,6 +147,10 @@ pub struct FsProgramResolver;
 impl ProgramResolver for FsProgramResolver {
     fn file_exists(&self, path: &str) -> bool {
         fs_path_exists(path)
+    }
+
+    fn canonical_file(&self, path: &str) -> Option<String> {
+        fs_canonical_file(path)
     }
 
     fn resolve_bare_name(&self, name: &str) -> Option<String> {
@@ -196,9 +203,29 @@ impl ProgramResolver for MockProgramResolver {
         self.files.contains(&key) || self.access_denied.contains(&key)
     }
 
+    fn canonical_file(&self, path: &str) -> Option<String> {
+        self.file_exists(path).then(|| normalize_export_path(path))
+    }
+
     fn resolve_bare_name(&self, name: &str) -> Option<String> {
         self.bare.get(&name.to_ascii_lowercase()).cloned()
     }
+}
+
+/// Slash-normalized export form. Used by the mock; production prefers `canonicalize`.
+/// Windows drive paths use `\`; Linux preview / temp paths keep `/`.
+fn normalize_export_path(path: &str) -> String {
+    let expanded = expand_windows_vars(path);
+    if looks_windows_drive_path(&expanded) {
+        expanded.replace('/', "\\")
+    } else {
+        expanded
+    }
+}
+
+fn looks_windows_drive_path(path: &str) -> bool {
+    let b = path.as_bytes();
+    b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
 }
 
 #[cfg(test)]
@@ -248,9 +275,11 @@ const PROGRAM_EXTS: &[&str] = &[".exe", ".com", ".bat", ".cmd", ".lnk", ".sys"];
 /// 1. COM handlers / `N/A` are not commands ([`SanitizedProgram::com_handler`] / empty).
 /// 2. Pull candidate prefixes (quoted interior / shortest extension-ending and spaced prefixes /
 ///    first token), with `%…%` env vars expanded first.
-/// 3. Export a candidate **in full** only when [`ProgramResolver`] says it exists as a local file
-///    (access-denied still counts; PATH / App Paths only for bare names; WOW64 path pairs tried).
-/// 4. Otherwise export [`MISSING_PROGRAM`] + safe basename when the candidate was a single path,
+/// 3. Reject candidates with `.` / `..` segments (including trailing dots or spaces) or a
+///    whitespace-then-`-`/`/`/`=` argument pattern, even if a resolver would follow them.
+/// 4. Export **only** the path [`ProgramResolver::canonical_file`] returns (access-denied still
+///    counts; PATH / App Paths only for bare names; WOW64 path pairs tried). Never the input text.
+/// 5. Otherwise export [`MISSING_PROGRAM`] + safe basename when the candidate was a single path,
 ///    else [`UNRESOLVED_PROGRAM`]. Never export raw unresolved text.
 ///
 /// Separators are every Unicode whitespace / control / bidi / zero-width space
@@ -417,18 +446,65 @@ fn clip_glued_args(token: &str) -> &str {
     }
 }
 
+/// True when a candidate must be redacted even if a filesystem lookup would succeed.
+fn candidate_must_redact(candidate: &str) -> bool {
+    if candidate.is_empty() {
+        return true;
+    }
+    if has_path_tricks(candidate) || has_dot_or_dotdot_segment(candidate) {
+        return true;
+    }
+    has_whitespace_arg_pattern(candidate)
+}
+
+/// `.` / `..` path segments, including Windows trailing-dot / trailing-space variants (`.. `, `...`).
+fn has_dot_or_dotdot_segment(path: &str) -> bool {
+    path.split(['\\', '/']).any(|seg| {
+        let trimmed = seg.trim_end_matches([' ', '.']);
+        (trimmed.is_empty() && !seg.is_empty()) || trimmed == "." || trimmed == ".." || seg == "." || seg == ".."
+    })
+}
+
+/// Whitespace (or other command separator) followed by `-`, `/`, or `=` before the program ends.
+fn has_whitespace_arg_pattern(s: &str) -> bool {
+    let mut after_sep = false;
+    for c in s.chars() {
+        if is_command_separator(c) {
+            after_sep = true;
+            continue;
+        }
+        if after_sep && matches!(c, '-' | '/' | '=') {
+            return true;
+        }
+        after_sep = false;
+    }
+    false
+}
+
+fn canonical_from_resolver(path: &str, resolver: &dyn ProgramResolver) -> Option<String> {
+    let canon = resolver.canonical_file(path)?;
+    if canon.is_empty() || looks_unc(&canon) || candidate_must_redact(&canon) {
+        return None;
+    }
+    Some(canon)
+}
+
 fn try_resolve(candidate: &str, resolver: &dyn ProgramResolver) -> Option<String> {
+    if candidate_must_redact(candidate) {
+        return None;
+    }
     let path = normalize_nt_path(&expand_windows_vars(candidate));
-    if path.is_empty() || looks_unc(&path) {
+    if path.is_empty() || looks_unc(&path) || candidate_must_redact(&path) {
         return None;
     }
     let is_bare = !path.contains('\\') && !path.contains('/');
     if is_bare {
-        if resolver.file_exists(&path) {
-            return Some(path);
+        if let Some(canon) = canonical_from_resolver(&path, resolver) {
+            return Some(canon);
         }
         if let Some(p) = resolver.resolve_bare_name(&path) {
-            return Some(p);
+            return canonical_from_resolver(&p, resolver)
+                .or_else(|| (!candidate_must_redact(&p) && !looks_unc(&p)).then(|| normalize_export_path(&p)));
         }
         // PATHEXT-style: `cmd` → `cmd.exe` via bare-name lookup only (never for paths with `\`).
         let lower = path.to_ascii_lowercase();
@@ -436,13 +512,14 @@ fn try_resolve(candidate: &str, resolver: &dyn ProgramResolver) -> Option<String
             for ext in PROGRAM_EXTS {
                 let with_ext = format!("{path}{ext}");
                 if let Some(p) = resolver.resolve_bare_name(&with_ext) {
-                    return Some(p);
+                    return canonical_from_resolver(&p, resolver)
+                        .or_else(|| (!candidate_must_redact(&p) && !looks_unc(&p)).then(|| normalize_export_path(&p)));
                 }
             }
         }
         return None;
     }
-    wow64_path_alternates(&path).into_iter().find(|alt| resolver.file_exists(alt))
+    wow64_path_alternates(&path).into_iter().find_map(|alt| canonical_from_resolver(&alt, resolver))
 }
 
 /// System32↔SysWOW64 and Program Files↔Program Files (x86) pairs for 32/64-bit layout.
@@ -526,19 +603,7 @@ fn looks_unc(path: &str) -> bool {
 }
 
 fn expand_windows_vars(p: &str) -> String {
-    let lower = p.to_ascii_lowercase();
-    if !lower.starts_with('%') {
-        return p.to_owned();
-    }
-    let Some(close) = lower[1..].find('%') else {
-        return p.to_owned();
-    };
-    let name = &lower[1..1 + close];
-    let rest = &p[2 + close..];
-    if let Some(val) = expand_env_var_name(name) {
-        return format!("{val}{rest}");
-    }
-    p.to_owned()
+    crate::safety::expand_vars(p, &|name| expand_env_var_name(name))
 }
 
 fn expand_env_var_name(name: &str) -> Option<String> {
@@ -546,7 +611,7 @@ fn expand_env_var_name(name: &str) -> Option<String> {
         return Some(v);
     }
     // Fallbacks so Linux tests and incomplete environments still expand the common forms.
-    match name {
+    match name.to_ascii_lowercase().as_str() {
         "windir" | "systemroot" => Some(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned())),
         "programfiles" | "programw6432" => Some(r"C:\Program Files".to_owned()),
         "programfiles(x86)" => Some(r"C:\Program Files (x86)".to_owned()),
@@ -571,6 +636,22 @@ fn fs_path_exists(path: &str) -> bool {
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => true,
         Err(_) => false,
     }
+}
+
+/// Canonical path for export. On access-denied, return a slash-normalized path (never `..` text).
+fn fs_canonical_file(path: &str) -> Option<String> {
+    if !fs_path_exists(path) || candidate_must_redact(path) {
+        return None;
+    }
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        let displayed = path_buf_display(&canon);
+        let stripped = displayed.strip_prefix(r"\\?\").unwrap_or(&displayed);
+        if stripped.is_empty() || looks_unc(stripped) || candidate_must_redact(stripped) {
+            return None;
+        }
+        return Some(normalize_export_path(stripped));
+    }
+    Some(normalize_export_path(path))
 }
 
 /// Expand `\SystemRoot\` / `\??\` so the resolver can see a real path.
@@ -657,8 +738,8 @@ pub fn service_program_with(image_path: &str, resolver: &dyn ProgramResolver) ->
     if !p.contains('\\') && !p.contains('/') && !p.is_empty() {
         let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
         let under = format!(r"{root}\System32\{p}");
-        if resolver.file_exists(&under) {
-            return SanitizedProgram::from_value(under);
+        if let Some(canon) = canonical_from_resolver(&under, resolver) {
+            return SanitizedProgram::from_value(canon);
         }
     }
     p
@@ -686,10 +767,16 @@ pub fn task_command(xml: &str) -> Option<SanitizedProgram> {
 }
 
 /// Same as [`task_command`] with an injectable resolver.
+/// COM-handler actions are not commands and never go through the program resolver.
 pub fn task_command_with(xml: &str, resolver: &dyn ProgramResolver) -> Option<SanitizedProgram> {
     let doc = roxmltree::Document::parse(xml).ok()?;
-    let cmd = doc.descendants().find(|n| n.is_element() && n.tag_name().name() == "Command")?.text()?.trim().to_owned();
-    Some(program_from_command_with(&cmd, resolver))
+    if let Some(cmd) = doc.descendants().find(|n| n.is_element() && n.tag_name().name() == "Command").and_then(|n| n.text()) {
+        return Some(program_from_command_with(cmd.trim(), resolver));
+    }
+    if doc.descendants().any(|n| n.is_element() && n.tag_name().name() == "ComHandler") {
+        return Some(SanitizedProgram::com_handler());
+    }
+    None
 }
 
 pub fn task_enabled(xml: &str) -> bool {
@@ -1108,6 +1195,9 @@ mod tests {
         assert_eq!(service_program_with(r"\SystemRoot\System32\drivers\x.sys", &r), r"C:\Windows\System32\drivers\x.sys");
         assert_eq!(service_program_with(r#""C:\Program Files\S\svc.exe" -k netsvcs"#, &r), r"C:\Program Files\S\svc.exe");
         assert_eq!(service_program_with(r"C:\Windows\system32\svchost.exe -k netsvcs -p", &r), r"C:\Windows\system32\svchost.exe");
+        let denied = r"C:\Program Files\Windows Defender Advanced Threat Protection\MsSense.exe";
+        let acl = MockProgramResolver::new().with_access_denied(&[denied]);
+        assert_eq!(service_program_with(&format!(r#""{denied}""#), &acl).as_str(), denied);
     }
 
     const TASK: &str = r#"<?xml version="1.0"?>
@@ -1128,17 +1218,56 @@ mod tests {
         let time = TASK.replace("LogonTrigger", "TimeTrigger");
         assert_eq!(task_trigger_kind(&time), None);
         assert_eq!(task_trigger_kind("not xml"), None);
+        let com = r#"<?xml version="1.0"?>
+<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>
+  <Actions><ComHandler><ClassId>{00000000-0000-0000-0000-000000000000}</ClassId></ComHandler></Actions>
+</Task>"#;
+        assert_eq!(task_command_with(com, &empty_resolver()).as_deref(), Some(COM_PROGRAM));
+        assert!(!task_command_with(com, &empty_resolver()).unwrap().contains(UNRESOLVED_PROGRAM));
+    }
+
+    fn assert_env_resolves(cmd: &str, env_file: &str, suffix: &str) {
+        let r = MockProgramResolver::new().with_files(&[env_file]);
+        let program = program_from_command_with(cmd, &r);
+        assert!(!is_unresolved(&program), "{cmd:?} → {program:?}");
+        assert!(!program.contains('%'), "unexpanded var from {cmd:?} → {program:?}");
+        assert!(
+            program.to_ascii_lowercase().replace('/', "\\").ends_with(&suffix.to_ascii_lowercase()),
+            "{cmd:?} → {program:?}, expected suffix {suffix:?}"
+        );
+        assert!(!program.contains("PRIVATE_MARKER"), "{program}");
+        assert!(!program.contains("/args"), "{program}");
+        assert!(!program.contains("--token"), "{program}");
     }
 
     #[test]
     fn env_vars_expand_before_resolve() {
-        let path = r"C:\Program Files\Common Files\Microsoft Shared\ClickToRun\OfficeC2RClient.exe";
-        let r = MockProgramResolver::new().with_files(&[path]);
-        let program = program_from_command_with(r#"%CommonProgramFiles%\Microsoft Shared\ClickToRun\OfficeC2RClient.exe /args"#, &r);
-        assert_eq!(program.as_str(), path);
-        let local = r"C:\Users\demo\AppData\Local\Programs\app.exe";
-        let r = MockProgramResolver::new().with_files(&[local]);
-        assert_eq!(program_from_command_with(r"%LOCALAPPDATA%\Programs\app.exe --token=PRIVATE_MARKER", &r).as_str(), local);
+        // Register the env-form path: the mock expands with the same trusted folders as
+        // production, so Linux fallbacks and a real Windows LOCALAPPDATA both match.
+        assert_env_resolves(
+            r"%CommonProgramFiles%\Microsoft Shared\ClickToRun\OfficeC2RClient.exe /args",
+            r"%CommonProgramFiles%\Microsoft Shared\ClickToRun\OfficeC2RClient.exe",
+            r"\microsoft shared\clicktorun\officec2rclient.exe",
+        );
+        assert_env_resolves(r"%ProgramFiles%\Vendor\app.exe --token=PRIVATE_MARKER", r"%ProgramFiles%\Vendor\app.exe", r"\vendor\app.exe");
+        assert_env_resolves(
+            r"%ProgramFiles(x86)%\Teams\current\Teams.exe --token=PRIVATE_MARKER",
+            r"%ProgramFiles(x86)%\Teams\current\Teams.exe",
+            r"\teams\current\teams.exe",
+        );
+        assert_env_resolves(
+            r"%SystemRoot%\System32\cmd.exe /c C:\Temp\PRIVATE_MARKER.cmd",
+            r"%SystemRoot%\System32\cmd.exe",
+            r"\system32\cmd.exe",
+        );
+        assert_env_resolves(r"%windir%\system32\defrag.exe -c", r"%windir%\system32\defrag.exe", r"\system32\defrag.exe");
+        assert_env_resolves(
+            r"%LOCALAPPDATA%\Programs\app.exe --token=PRIVATE_MARKER",
+            r"%LOCALAPPDATA%\Programs\app.exe",
+            r"\programs\app.exe",
+        );
+        assert_env_resolves(r"%ProgramData%\Vendor\svc.exe /quiet", r"%ProgramData%\Vendor\svc.exe", r"\vendor\svc.exe");
     }
 
     #[test]
@@ -1165,6 +1294,19 @@ mod tests {
         let r = MockProgramResolver::new().with_files(&[wow]);
         // Candidate under System32 is tried; alternate SysWOW64 hits.
         assert_eq!(program_from_command_with(r"C:\Windows\System32\helper.exe --x", &r).as_str(), wow);
+        let sys32 = r"C:\Windows\System32\helper.exe";
+        let r = MockProgramResolver::new().with_files(&[sys32]);
+        assert_eq!(program_from_command_with(r"C:\Windows\SysWOW64\helper.exe --x", &r).as_str(), sys32);
+    }
+
+    #[test]
+    fn wow64_program_files_x86_alternate_resolves() {
+        let x86 = r"C:\Program Files (x86)\Teams\current\Teams.exe";
+        let r = MockProgramResolver::new().with_files(&[x86]);
+        assert_eq!(program_from_command_with(r"C:\Program Files\Teams\current\Teams.exe --x", &r).as_str(), x86);
+        let pf = r"C:\Program Files\Teams\current\Teams.exe";
+        let r = MockProgramResolver::new().with_files(&[pf]);
+        assert_eq!(program_from_command_with(r"C:\Program Files (x86)\Teams\current\Teams.exe --x", &r).as_str(), pf);
     }
 
     #[test]
@@ -1183,5 +1325,38 @@ mod tests {
         assert!(is_missing(&program), "{program}");
         assert_eq!(program.as_str(), format!("{MISSING_PROGRAM} Granola.exe"));
         assert!(!program.contains(UNRESOLVED_PROGRAM));
+    }
+
+    #[test]
+    fn traversal_and_arg_shaped_candidates_are_redacted_even_if_resolver_confirms() {
+        const MARKER: &str = "PRIVATE_MARKER";
+        let traversal = format!(r"C:\Tools\x --token={MARKER}\..\..\Windows\notepad.exe");
+        let slash = format!(r"C:/Tools/x --token={MARKER}/../../Windows/notepad.exe");
+        let mixed = format!(r"C:\Tools\x --token={MARKER}\..\..\WINDOWS\NOTEPAD.EXE");
+        let trail = format!(r"C:\Tools\x --token={MARKER}\..\Windows\notepad.exe. ");
+        let spaced_dots = format!(r"C:\Tools\x --token={MARKER}\.. \Windows\notepad.exe");
+        // A hostile mock that claims the raw traversal text exists must still not export it.
+        let mock = MockProgramResolver::new().with_files(&[
+            &traversal,
+            &slash,
+            &mixed,
+            &trail,
+            &spaced_dots,
+            r"C:\Windows\notepad.exe",
+            r"C:\Windows\NOTEPAD.EXE",
+        ]);
+        for cmd in [&traversal, &slash, &mixed, &trail, &spaced_dots] {
+            let program = program_from_command_with(cmd, &mock);
+            assert!(!program.contains(MARKER), "leaked from {cmd:?} → {program:?}");
+            assert!(!program.contains("--token"), "args leaked from {cmd:?} → {program:?}");
+            assert!(!program.contains(".."), "traversal leaked from {cmd:?} → {program:?}");
+            assert!(is_unresolved(&program), "{cmd:?} → {program:?}");
+        }
+        // Resolver-confirmed clean path is exported from the canonical return, not a dotted alias.
+        let dotted = r"C:\Windows\.\notepad.exe";
+        let clean = MockProgramResolver::new().with_files(&[dotted, r"C:\Windows\notepad.exe"]);
+        let program = program_from_command_with(dotted, &clean);
+        assert!(is_unresolved(&program) || program.as_str() == r"C:\Windows\notepad.exe", "{program}");
+        assert!(!program.contains(r"\.\"));
     }
 }

@@ -580,10 +580,17 @@ pub struct ToolOutput {
 #[derive(Clone, Debug, Default)]
 pub struct Redactor {
     names: Vec<(String, &'static str)>,
+    /// Known profile folder prefixes (USERPROFILE and ProfileList paths), longest first.
+    profiles: Vec<String>,
 }
 
 impl Redactor {
     pub fn new(user: &str, computer: &str) -> Self {
+        Self::with_profiles(user, computer, &[])
+    }
+
+    /// Same as [`Self::new`], plus exact profile-folder prefixes to redact as a whole.
+    pub fn with_profiles(user: &str, computer: &str, profiles: &[&str]) -> Self {
         let mut names = Vec::new();
         for (v, label) in [(user, "<user>"), (computer, "<pc>")] {
             let v = v.trim();
@@ -594,25 +601,77 @@ impl Redactor {
         }
         // Longest first so "DANA-LAPTOP" is replaced before "DANA".
         names.sort_by_key(|(n, _)| std::cmp::Reverse(n.len()));
-        Self { names }
+        let mut profiles: Vec<String> =
+            profiles.iter().map(|p| p.trim().trim_end_matches(['\\', '/']).to_owned()).filter(|p| p.len() >= 3).collect();
+        profiles.sort_by_key(|p| std::cmp::Reverse(p.len()));
+        profiles.dedup();
+        Self { names, profiles }
     }
 
     /// The names of this PC and account, from the environment the app runs in.
     pub fn for_this_pc() -> Self {
         let user = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default();
         let pc = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_default();
-        Self::new(&user, &pc)
+        let mut profiles = known_profile_prefixes();
+        if let Ok(p) = std::env::var("USERPROFILE") {
+            if !p.trim().is_empty() {
+                profiles.push(p);
+            }
+        }
+        let refs: Vec<&str> = profiles.iter().map(String::as_str).collect();
+        Self::with_profiles(&user, &pc, &refs)
     }
 
     pub fn apply(&self, s: &str) -> String {
+        // Profile folders first so a spaced name such as "Alex Morgan" cannot leak "Morgan".
+        let mut out = redact_userprofile_token(s);
+        out = redact_known_profile_prefixes(&out, &self.profiles);
+        out = redact_profile_paths(&out);
         // E-mail first: a name inside an address would otherwise break the address apart.
-        let mut out = redact_emails(&redact_profile_paths(s));
+        out = redact_emails(&out);
         for (n, label) in &self.names {
             out = replace_ci(&out, n, label);
         }
         let out = redact_macs(&out);
         redact_ipv4(&redact_ipv6(&out))
     }
+}
+
+/// `%USERPROFILE%` (any ASCII case) → `C:\Users\<user>`.
+fn redact_userprofile_token(s: &str) -> String {
+    replace_ci(s, "%USERPROFILE%", r"C:\Users\<user>")
+}
+
+fn redact_known_profile_prefixes(s: &str, profiles: &[String]) -> String {
+    let mut out = s.to_owned();
+    for profile in profiles {
+        let replacement = r"C:\Users\<user>";
+        out = replace_ci(&out, profile, replacement);
+        let flipped = profile.replace('\\', "/");
+        if flipped != *profile {
+            out = replace_ci(&out, &flipped, replacement);
+        }
+    }
+    out
+}
+
+/// Profile folder prefixes from the environment / known folders. Empty on a preview host.
+fn known_profile_prefixes() -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(local) = crate::cmd::trusted_var("localappdata") {
+        // `...\AppData\Local` → profile root.
+        let norm = local.replace('/', "\\");
+        if let Some(idx) = norm.to_ascii_lowercase().rfind(r"\appdata\local") {
+            out.push(norm[..idx].to_owned());
+        }
+    }
+    if let Some(roaming) = crate::cmd::trusted_var("appdata") {
+        let norm = roaming.replace('/', "\\");
+        if let Some(idx) = norm.to_ascii_lowercase().rfind(r"\appdata\roaming") {
+            out.push(norm[..idx].to_owned());
+        }
+    }
+    out
 }
 
 /// Replaces IPv6 addresses (which can carry the adapter's hardware id, and global ones identify
@@ -692,6 +751,8 @@ fn replace_at(hay: &str, lower_h: &str, lower_n: &str, with: &str) -> String {
 }
 
 /// `C:\Users\dana\...` → `C:\Users\<user>\...` (also with `/`), whatever the name is.
+/// The profile segment runs to the next path separator. Whitespace is part of the name
+/// (`Alex Morgan`); it is never a split point.
 fn redact_profile_paths(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
@@ -706,7 +767,7 @@ fn redact_profile_paths(s: &str) -> String {
         out.push_str(&rest[..after]);
         let tail = &rest[after..];
         let end =
-            tail.find(|c: char| matches!(c, '\\' | '/' | '"' | '\'' | ';' | ',' | '>' | '<') || c.is_whitespace()).unwrap_or(tail.len());
+            tail.char_indices().find(|(_, c)| matches!(c, '\\' | '/' | '"' | '\'') || c.is_control()).map(|(i, _)| i).unwrap_or(tail.len());
         let name = &tail[..end];
         let keep = ["public", "default", "all users", "default user"];
         if name.is_empty() || keep.iter().any(|k| name.eq_ignore_ascii_case(k)) {
@@ -1694,6 +1755,16 @@ mod tests {
         assert_eq!(Redactor::default().apply("version 10.0.26100.2314"), "version 10.0.26100.2314");
         assert_eq!(Redactor::new("al", "").apply("all calls"), "all calls");
         assert_eq!(Redactor::new("josé", "").apply("JOSÉ josé José"), "JOSÉ <user> <user>");
+        // Profile folder names with spaces, dots, unicode and parentheses stay one segment.
+        assert_eq!(Redactor::default().apply(r"C:\Users\Alex Morgan\AppData\Local\x.exe"), r"C:\Users\<user>\AppData\Local\x.exe");
+        assert!(!Redactor::default().apply(r"C:\Users\Alex Morgan\x").contains("Morgan"));
+        assert_eq!(Redactor::default().apply(r"C:\Users\Ann.Marie\Documents\a.txt"), r"C:\Users\<user>\Documents\a.txt");
+        assert_eq!(Redactor::default().apply(r"C:\Users\José María\x"), r"C:\Users\<user>\x");
+        assert_eq!(Redactor::default().apply(r"C:\Users\Pat (Admin)\x"), r"C:\Users\<user>\x");
+        assert_eq!(Redactor::default().apply(r"%USERPROFILE%\AppData\Local\x.exe"), r"C:\Users\<user>\AppData\Local\x.exe");
+        let with_profile = Redactor::with_profiles("Alex", "", &[r"C:\Users\Alex Morgan"]);
+        assert_eq!(with_profile.apply(r"C:\Users\Alex Morgan\Desktop\a.txt"), r"C:\Users\<user>\Desktop\a.txt");
+        assert!(!with_profile.apply(r"note C:\Users\Alex Morgan\Desktop").contains("Morgan"));
     }
 
     #[test]

@@ -524,6 +524,19 @@ fn private_marker_seed_commands() -> Vec<String> {
         format!(r#"rundll32.exe x.dll,Entry {P}"#),
         format!(r#""C:\Tools\runner /c C:\Temp\{P}\backup.cmd""#),
         format!(r#""C:\Tools\runner DOMAIN\{P} scripts\helper.exe""#),
+        // Round 12: `..` lets Windows resolve a real file while the text still carries args.
+        format!(r"C:\Tools\x --token={P}\..\..\Windows\notepad.exe"),
+        format!(r"C:/Tools/x --token={P}/../../Windows/notepad.exe"),
+        format!(r"C:\Tools\x --token={P}\..\..\WINDOWS\NOTEPAD.EXE"),
+        format!(r"C:\Tools\x --token={P}\..\Windows\notepad.exe."),
+        format!(r"C:\Tools\x --token={P}\..\Windows\notepad.exe "),
+        format!(r"C:\Tools\x --token={P}\.. \Windows\notepad.exe"),
+        format!(r#""C:\Tools\x --token={P}\..\..\Windows\notepad.exe""#),
+        format!(r"C:\Users\Alex Morgan\App\app.exe --token={P}"),
+        format!(r"C:\Users\Ann.Marie\App\app.exe --token={P}"),
+        format!(r"C:\Users\José María\App\app.exe --token={P}"),
+        format!(r"C:\Users\Pat (Admin)\App\app.exe --token={P}"),
+        format!(r"%USERPROFILE%\App\app.exe --token={P}"),
     ]
 }
 
@@ -565,6 +578,17 @@ proptest! {
         let allowed = crate::autoruns::program_from_command_with(&allowed_cmd, &mock);
         prop_assert_eq!(allowed.as_str(), confirmed.as_str());
         prop_assert!(allowed.contains(PRIVATE));
+
+        // Traversal / arg-shaped text stays redacted even when a mock claims that exact string exists.
+        for seed in private_marker_seed_commands() {
+            if seed.contains("..") || seed.contains("--token") && seed.contains("notepad") {
+                let hostile = crate::autoruns::MockProgramResolver::new()
+                    .with_files(&[&seed, r"C:\Windows\notepad.exe", r"C:\Windows\NOTEPAD.EXE"]);
+                let leaked = crate::autoruns::program_from_command_with(&seed, &hostile);
+                prop_assert!(!leaked.contains(PRIVATE), "hostile resolver leaked from {seed:?} → {leaked:?}");
+                prop_assert!(!leaked.contains("--token"), "hostile resolver kept args from {seed:?} → {leaked:?}");
+            }
+        }
     }
 
     /// Resolve-or-redact sanitiser: program + separator + marker args must never leak the marker
@@ -626,6 +650,24 @@ proptest! {
             );
             prop_assert!(!explained.text.contains(MARKER), "Explain this service leaked from {cmd:?}");
             prop_assert!(!explained.text.contains(PRIVATE), "Explain this service PRIVATE leaked from {cmd:?}");
+
+            // Profile folder names with spaces, dots, unicode or parentheses must redact as one segment.
+            for profile in ["Alex Morgan", "Ann.Marie", "José María", "Pat (Admin)"] {
+                let profile_cmd = format!(r"C:\Users\{profile}\App\app.exe --token={MARKER}");
+                let profile_program = crate::autoruns::program_from_command_with(&profile_cmd, &empty);
+                prop_assert!(!profile_program.contains(MARKER), "profile command leaked marker: {profile_program}");
+                let redacted = crate::agents::Redactor::default().apply(profile_program.as_str());
+                for piece in profile.split_whitespace() {
+                    let piece = piece.trim_matches(|c| c == '(' || c == ')');
+                    if piece.chars().count() >= 3 {
+                        prop_assert!(
+                            !redacted.contains(piece),
+                            "profile piece {piece:?} leaked from {profile_cmd:?} → {redacted:?}"
+                        );
+                    }
+                }
+                prop_assert!(!redacted.contains(profile), "profile name leaked: {redacted}");
+            }
         }
 
         let action_cell = clip_text(&raw, 2000).replace('"', "\"\"");
@@ -796,15 +838,33 @@ mod agents_fuzz {
         }
 
         #[test]
-        fn fuzz_redaction(user in "[A-Za-z]{3,12}", text in any::<String>()) {
+        fn fuzz_redaction(
+            user in prop_oneof![
+                "[A-Za-z]{3,12}".prop_map(|s| s.to_owned()),
+                Just("Alex Morgan".to_owned()),
+                Just("Ann.Marie".to_owned()),
+                Just("José María".to_owned()),
+                Just("Pat (Admin)".to_owned()),
+            ],
+            text in any::<String>(),
+        ) {
             let r = Redactor::new(&user, "");
-            let input = format!("{text} C:\\Users\\{user}\\x {user}@corp.example 10.1.2.3 {text}");
+            let input = format!("{text} C:\\Users\\{user}\\x {user}@corp.example 10.1.2.3 {text} %USERPROFILE%\\AppData");
             let out = r.apply(&input);
             prop_assert!(!out.contains("10.1.2.3"));
             let path = format!("\\Users\\{user}\\");
             let mail = format!("{}@corp", user.to_ascii_lowercase());
-            prop_assert!(!out.contains(&path));
+            prop_assert!(!out.contains(&path), "profile path leaked: {out}");
+            prop_assert!(!out.contains("%USERPROFILE%"), "USERPROFILE token leaked: {out}");
             prop_assert!(!out.to_ascii_lowercase().contains(&mail));
+            if user.contains(' ') {
+                if let Some(last) = user.split_whitespace().last() {
+                    let last = last.trim_matches(|c| c == '(' || c == ')');
+                    if last.chars().count() >= 3 {
+                        prop_assert!(!out.contains(&format!("\\Users\\{user}")), "spaced profile leaked: {out}");
+                    }
+                }
+            }
         }
 
         #[test]
