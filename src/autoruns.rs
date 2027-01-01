@@ -63,10 +63,11 @@ const RESOLVABLE_EXTS: &[&str] = &[".exe", ".com", ".bat", ".cmd", ".lnk", ".sys
 /// Fail closed — nothing after the executable is ever kept:
 /// - (a) Quoted: the quoted segment only (unmatched quotes → [`COMMAND_HIDDEN`]).
 /// - (b) Unquoted: the longest prefix ending in a known program extension that resolves to an
-///   existing file or a known system binary.
+///   existing local file or a known system binary (never a multi-token "exe + args" string).
 /// - Otherwise: the file name of the first whitespace token, or [`COMMAND_HIDDEN`].
 ///
-/// Relative backslash arguments (`sub\dir\file.cfg`) are never treated as part of the program.
+/// Relative backslash arguments (`sub\dir\file.cfg`) and system-launcher arguments
+/// (`cmd.exe /c …`, `rundll32.exe …`, `powershell.exe -File …`) are never exported.
 pub fn program_from_command(cmd: &str) -> String {
     let cmd = cmd.trim();
     if cmd.is_empty() {
@@ -99,6 +100,8 @@ fn first_token_file_name(cmd: &str) -> Option<String> {
 }
 
 /// Longest `cmd` prefix that ends with a program extension at a token boundary and resolves.
+/// Candidates that still contain whitespace after the path are never trusted as "known system"
+/// binaries — that is how `cmd.exe /c …\secret.cmd` used to leak the whole string.
 fn longest_resolvable_exe_prefix(cmd: &str) -> Option<String> {
     let lower = cmd.to_ascii_lowercase();
     let mut ends: Vec<usize> = Vec::new();
@@ -128,17 +131,30 @@ fn resolves_as_program(path: &str) -> bool {
     if path.is_empty() {
         return false;
     }
-    // Reject candidates that still look like "exe + argument" glued with spaces beyond a real path.
-    // Existence / known-binary is the authority — a multi-token string only wins if it is a real file
-    // (e.g. `C:\Program Files\App\app.exe`).
-    if Path::new(path).is_file() {
+    // Known system / NT paths first — never hit the filesystem for those.
+    if is_known_system_binary(path) {
         return true;
     }
-    is_known_system_binary(path)
+    // Never touch the filesystem for UNC shares (remote lookup risk).
+    if looks_unc(path) {
+        return false;
+    }
+    // A real on-disk path may contain spaces (`C:\Program Files\…\app.exe`).
+    Path::new(path).is_file()
 }
 
-/// Paths under the Windows directory (or `\SystemRoot\` / `\??\`) with a program extension.
+fn looks_unc(path: &str) -> bool {
+    let lower = path.trim().replace('/', "\\").to_ascii_lowercase();
+    lower.starts_with(r"\\?\unc\") || (lower.starts_with(r"\\") && !lower.starts_with(r"\\?\"))
+}
+
+/// Single-token paths under the Windows directory (or `\SystemRoot\` / `\??\`) with a program
+/// extension. Multi-token strings are never "known" — arguments after a launcher must not hitch a
+/// ride on Windows-directory trust.
 fn is_known_system_binary(path: &str) -> bool {
+    if path.chars().any(char::is_whitespace) {
+        return false;
+    }
     let lower = path.to_ascii_lowercase().replace('/', "\\");
     if !RESOLVABLE_EXTS.iter().any(|ext| lower.ends_with(ext)) {
         return false;
@@ -296,6 +312,27 @@ mod tests {
     }
 
     #[test]
+    fn system_launcher_arguments_are_never_kept() {
+        std::env::set_var("SystemRoot", r"C:\Windows");
+        // Longest extension used to be `.cmd` under Windows-directory trust → leaked the secret path.
+        let program = program_from_command(r"C:\Windows\System32\cmd.exe /c C:\Temp\PRIVATE_MARKER\backup.cmd");
+        assert_eq!(program, r"C:\Windows\System32\cmd.exe");
+        assert!(!program.contains("PRIVATE_MARKER"));
+        assert!(!program.contains("backup.cmd"));
+        assert!(!program.contains("/c"));
+
+        let program = program_from_command(r"rundll32.exe x.dll,Entry SECRET_ARG");
+        assert_eq!(program.to_ascii_lowercase(), "rundll32.exe");
+        assert!(!program.contains("SECRET_ARG"));
+        assert!(!program.contains("x.dll"));
+
+        let program = program_from_command(r"powershell.exe -File C:\x.ps1 -Token abc");
+        assert_eq!(program.to_ascii_lowercase(), "powershell.exe");
+        assert!(!program.contains("Token"));
+        assert!(!program.contains(r"C:\x.ps1"));
+    }
+
+    #[test]
     fn relative_backslash_arguments_never_leak() {
         let program = program_from_command(r"prog.exe sub\dir\file.cfg");
         assert_eq!(program, "prog.exe");
@@ -376,11 +413,19 @@ mod tests {
             format!(r#"tool sub\{MARKER}"#),
             format!(r#"C:\Windows\System32\rundll32.exe C:\Temp\{MARKER}\foo.dll,Entry"#),
             format!(r#"powershell.exe -File C:\Temp\{MARKER}.ps1"#),
+            format!(r#"C:\Windows\System32\cmd.exe /c C:\Temp\{MARKER}\backup.cmd"#),
+            format!(r#"rundll32.exe x.dll,Entry {MARKER}"#),
+            format!(r#"powershell.exe -File C:\x.ps1 -Token {MARKER}"#),
+            format!(r#"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -File C:\Temp\{MARKER}.ps1"#),
         ];
+        std::env::set_var("SystemRoot", r"C:\Windows");
         for cmd in &dirty {
             let program = program_from_command(cmd);
             assert!(!program.contains(MARKER), "program_from_command leaked marker from {cmd:?} → {program:?}");
             assert!(!program.contains(r"sub\"), "relative arg leaked from {cmd:?} → {program:?}");
+            assert!(!program.contains("/c "), "launcher args leaked from {cmd:?} → {program:?}");
+            assert!(!program.contains("-File"), "launcher args leaked from {cmd:?} → {program:?}");
+            assert!(!program.contains("-Token"), "launcher args leaked from {cmd:?} → {program:?}");
 
             let line = crate::know_ingest::format_task_index_line(r"\Test\Export", cmd, true, Some("Runs from a Temp folder"));
             assert!(!line.contains(MARKER), "Know my PC task line leaked marker: {line}");

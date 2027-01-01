@@ -4,8 +4,9 @@
 //! `FOF_ALLOWUNDO` + `FOFX_RECYCLEONDELETE` (refuse permanent delete) + `FOF_NO_CONNECTED_ELEMENTS`
 //! (do not also touch HTML companion folders). `FOF_NOCONFIRMATION` / `FOF_NO_UI` are never set.
 //! Before `PerformOperations`, the volume is checked with `GetDriveTypeW` and `SHQueryRecycleBinW`.
-//! `PreDeleteItem` aborts unless `TSF_DELETE_RECYCLE_IF_POSSIBLE` is set. Success requires
-//! `PostDeleteItem` with `COPYENGINE_S_RECYCLED` or `S_OK` plus a recycled item.
+//! `PreDeleteItem` aborts unless `TSF_DELETE_RECYCLE_IF_POSSIBLE` (`0x80`) is set. Success requires
+//! `PostDeleteItem` with `hrDelete == S_OK` and a non-null recycled item (`psiNewlyCreated`).
+//! There is no `COPYENGINE_S_RECYCLED` in the SDK; `0x0027000A` is `COPYENGINE_S_ALREADY_DONE`.
 
 // Unsafe is needed here: these Win32 / COM calls have no safe wrappers. Every block has a SAFETY comment.
 #![allow(unsafe_code)]
@@ -18,7 +19,8 @@ use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetFileAttributesW, FIL
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Shell::{
     FileOperation, IFileOperation, IFileOperationProgressSink, IFileOperationProgressSink_Impl, IShellItem, SHCreateItemFromParsingName,
-    SHQueryRecycleBinW, FILEOPERATION_FLAGS, SHQUERYRBINFO,
+    SHQueryRecycleBinW, FOFX_RECYCLEONDELETE, FOF_ALLOWUNDO, FOF_NOERRORUI, FOF_NO_CONNECTED_ELEMENTS, FOF_SILENT, SHQUERYRBINFO,
+    TSF_DELETE_RECYCLE_IF_POSSIBLE,
 };
 
 use crate::disk_actions::{interpret_recycle_outcome, recycle_operation_flags, PostDeleteEvidence, Refuse};
@@ -28,9 +30,6 @@ const DRIVE_REMOVABLE: u32 = 2;
 const DRIVE_FIXED: u32 = 3;
 const DRIVE_REMOTE: u32 = 4;
 const DRIVE_CDROM: u32 = 5;
-
-/// `TRANSFER_SOURCE_FLAGS::TSF_DELETE_RECYCLE_IF_POSSIBLE` — recycle rather than permanent delete.
-const TSF_DELETE_RECYCLE_IF_POSSIBLE: u32 = 0x0000_1000;
 
 fn wide(path: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
@@ -163,7 +162,8 @@ impl IFileOperationProgressSink_Impl for RecycleSink_Impl {
     }
     fn PreDeleteItem(&self, dwflags: u32, _: Ref<IShellItem>) -> windows::core::Result<()> {
         // Abort permanent-delete paths: only continue when Windows will try to recycle.
-        if dwflags & TSF_DELETE_RECYCLE_IF_POSSIBLE == 0 {
+        // TSF_DELETE_RECYCLE_IF_POSSIBLE is 0x80 (shobjidl_core.h / windows crate) — not 0x1000.
+        if dwflags & (TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32) == 0 {
             return Err(windows::core::Error::from(windows::Win32::Foundation::E_ABORT));
         }
         Ok(())
@@ -234,7 +234,9 @@ pub fn move_to_recycle_bin(path: &Path) -> Result<String, String> {
     // NUL-terminated path; DeleteItem with recycle-only flags; Advise/PostDeleteItem records evidence.
     let (perform_err, aborted) = unsafe {
         let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
-        let flags = FILEOPERATION_FLAGS(recycle_operation_flags());
+        // Prefer the windows crate's named FILEOPERATION_FLAGS; builder is cross-checked in tests.
+        let flags = FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE | FOF_NO_CONNECTED_ELEMENTS | FOF_SILENT | FOF_NOERRORUI;
+        debug_assert_eq!(flags.0, recycle_operation_flags());
         op.SetOperationFlags(flags).map_err(|e| e.to_string())?;
         // Advise once; DeleteItem's sink must be NULL when Advise is used (Microsoft docs).
         let _cookie = op.Advise(&sink_if).map_err(|e| e.to_string())?;
@@ -248,6 +250,31 @@ pub fn move_to_recycle_bin(path: &Path) -> Result<String, String> {
         (perform_err, aborted)
     };
     let post = evidence.lock().ok().and_then(|g| *g);
-    // Success HRESULTs: COPYENGINE_S_RECYCLED, or S_OK with a recycled item (see interpret_recycle_outcome).
+    // Recycled only with S_OK + non-null psiNewlyCreated (see interpret_recycle_outcome).
     interpret_recycle_outcome(perform_err, aborted, post).into_result(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::UI::Shell::{COPYENGINE_S_ALREADY_DONE, FOF_NOCONFIRMATION, FOF_NO_UI};
+
+    #[test]
+    fn recycle_sdk_constants_match_windows_crate() {
+        // shellapi.h / shobjidl_core.h values via the windows crate.
+        assert_eq!(FOF_ALLOWUNDO.0, crate::disk_actions::FOF_ALLOWUNDO);
+        assert_eq!(FOFX_RECYCLEONDELETE.0, crate::disk_actions::FOFX_RECYCLEONDELETE);
+        assert_eq!(FOF_NO_CONNECTED_ELEMENTS.0, crate::disk_actions::FOF_NO_CONNECTED_ELEMENTS);
+        assert_eq!(FOF_NOCONFIRMATION.0, crate::disk_actions::FOF_NOCONFIRMATION);
+        assert_eq!(FOF_SILENT.0, crate::disk_actions::FOF_SILENT);
+        assert_eq!(FOF_NOERRORUI.0, crate::disk_actions::FOF_NOERRORUI);
+        assert_eq!(TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32, crate::disk_actions::TSF_DELETE_RECYCLE_IF_POSSIBLE);
+        assert_eq!(TSF_DELETE_RECYCLE_IF_POSSIBLE.0, 0x80);
+        assert_eq!(COPYENGINE_S_ALREADY_DONE.0, crate::disk_actions::COPYENGINE_S_ALREADY_DONE);
+        // Builder must equal the named-constant OR expression and must not include FOF_NO_UI / NOCONFIRMATION.
+        let named = (FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE | FOF_NO_CONNECTED_ELEMENTS | FOF_SILENT | FOF_NOERRORUI).0;
+        assert_eq!(recycle_operation_flags(), named);
+        assert_eq!(recycle_operation_flags() & FOF_NOCONFIRMATION.0, 0);
+        assert_ne!(recycle_operation_flags() & FOF_NO_UI.0, FOF_NO_UI.0);
+    }
 }

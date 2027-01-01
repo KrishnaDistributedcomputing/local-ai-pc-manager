@@ -142,12 +142,18 @@ impl RecycleReport {
     }
 }
 
-/// `COPYENGINE_S_RECYCLED` — item was placed in the Recycle Bin (shell copy engine).
-pub const COPYENGINE_S_RECYCLED: i32 = 0x0027_000A;
-/// `S_OK`.
+/// `S_OK` — documented PostDeleteItem proof when paired with a non-null recycled item.
+///
+/// There is no `COPYENGINE_S_RECYCLED` in `sherrors.h` / the `windows` crate. `0x0027000A` is
+/// `COPYENGINE_S_ALREADY_DONE` and must never be treated as recycle proof by itself.
 pub const S_OK: i32 = 0;
 
+/// `COPYENGINE_S_ALREADY_DONE` (`sherrors.h`) — not recycle proof.
+#[allow(dead_code)]
+pub const COPYENGINE_S_ALREADY_DONE: i32 = 0x0027_000A;
+
 /// Shell `IFileOperation` flags for Move to Recycle Bin (numeric so Linux tests can check them).
+/// Values must match `windows::Win32::UI::Shell` / `shellapi.h` (see Windows unit test).
 ///
 /// Included:
 /// - `FOF_ALLOWUNDO` (0x40) — prefer undo / Recycle Bin
@@ -161,20 +167,30 @@ pub const S_OK: i32 = 0;
 /// - `FOF_NO_UI` (composite that includes `FOF_NOCONFIRMATION`)
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn recycle_operation_flags() -> u32 {
-    const FOF_SILENT: u32 = 0x0004;
-    const FOF_ALLOWUNDO: u32 = 0x0040;
-    const FOF_NOERRORUI: u32 = 0x0400;
-    const FOF_NO_CONNECTED_ELEMENTS: u32 = 0x2000;
-    const FOFX_RECYCLEONDELETE: u32 = 0x0008_0000;
     FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE | FOF_NO_CONNECTED_ELEMENTS | FOF_SILENT | FOF_NOERRORUI
 }
 
+/// `shellapi.h` / `windows::Win32::UI::Shell` numeric mirrors (kept for Linux tests).
+pub const FOF_SILENT: u32 = 0x0004;
+pub const FOF_ALLOWUNDO: u32 = 0x0040;
+pub const FOF_NOERRORUI: u32 = 0x0400;
+pub const FOF_NO_CONNECTED_ELEMENTS: u32 = 0x2000;
+pub const FOFX_RECYCLEONDELETE: u32 = 0x0008_0000;
+
 /// `FOF_NOCONFIRMATION` must never be set for recycle (see [`recycle_operation_flags`]).
-/// Exported for the flag-builder test and documentation; production recycle never reads it.
 #[allow(dead_code)]
 pub const FOF_NOCONFIRMATION: u32 = 0x0010;
 
+/// `TSF_DELETE_RECYCLE_IF_POSSIBLE` from `shobjidl_core.h` / the `windows` crate (`0x80`).
+/// Used by `PreDeleteItem` on Windows; numeric here so Linux can pin the SDK value.
+#[allow(dead_code)]
+pub const TSF_DELETE_RECYCLE_IF_POSSIBLE: u32 = 0x80;
+
 /// Combine PerformOperations / abort / PostDeleteItem evidence into an honest report.
+///
+/// Recycled is claimed only with documented proof: PostDeleteItem `hrDelete == S_OK` **and** a
+/// non-null recycled item (`psiNewlyCreated`). Any other HRESULT — including
+/// `COPYENGINE_S_ALREADY_DONE` — is Unconfirmed or Failed.
 pub fn interpret_recycle_outcome(perform_err: Option<String>, aborted: Option<bool>, post: Option<PostDeleteEvidence>) -> RecycleReport {
     if let Some(true) = aborted {
         return RecycleReport::Aborted;
@@ -191,11 +207,9 @@ pub fn interpret_recycle_outcome(perform_err: Option<String>, aborted: Option<bo
         );
     }
     match post {
-        // COPYENGINE_S_RECYCLED means Windows reported a recycle.
-        Some(p) if p.hr == COPYENGINE_S_RECYCLED => RecycleReport::Recycled,
-        // S_OK only counts when a Recycle Bin item was created.
+        // Documented equivalent of recycle proof: S_OK + Recycle Bin item (psiNewlyCreated).
         Some(p) if p.hr == S_OK && p.recycled_item_created => RecycleReport::Recycled,
-        Some(p) if p.hr >= 0 && !p.recycled_item_created => RecycleReport::Unconfirmed(
+        Some(p) if p.hr >= 0 => RecycleReport::Unconfirmed(
             "Windows removed the item but did not confirm Recycle Bin placement. Check Explorer; do not assume it is restorable.".into(),
         ),
         Some(p) => RecycleReport::Failed(format!(
@@ -590,18 +604,28 @@ mod tests {
 
     #[test]
     fn recycle_outcome_requires_post_delete_recycle_proof() {
+        // Only S_OK + recycled item is proof (documented PostDeleteItem equivalent).
         assert_eq!(
             interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: true, flags: 0 })),
             RecycleReport::Recycled
         );
-        assert_eq!(
+        // COPYENGINE_S_ALREADY_DONE (formerly mislabeled COPYENGINE_S_RECYCLED) is not proof.
+        assert!(matches!(
             interpret_recycle_outcome(
                 None,
                 Some(false),
-                Some(PostDeleteEvidence { hr: COPYENGINE_S_RECYCLED, recycled_item_created: false, flags: 0 })
+                Some(PostDeleteEvidence { hr: COPYENGINE_S_ALREADY_DONE, recycled_item_created: false, flags: 0 })
             ),
-            RecycleReport::Recycled
-        );
+            RecycleReport::Unconfirmed(_)
+        ));
+        assert!(matches!(
+            interpret_recycle_outcome(
+                None,
+                Some(false),
+                Some(PostDeleteEvidence { hr: COPYENGINE_S_ALREADY_DONE, recycled_item_created: true, flags: 0 })
+            ),
+            RecycleReport::Unconfirmed(_)
+        ));
         assert!(matches!(
             interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: false, flags: 0 })),
             RecycleReport::Unconfirmed(_)
@@ -613,9 +637,13 @@ mod tests {
             interpret_recycle_outcome(None, None, Some(PostDeleteEvidence { hr: S_OK, recycled_item_created: true, flags: 0 })),
             RecycleReport::Unconfirmed(_)
         ));
-        // A generic success HRESULT without a recycled item or COPYENGINE_S_RECYCLED is not enough.
+        // Non-S_OK success HRESULT even with a recycled item is not enough.
         assert!(matches!(
             interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence { hr: 1, recycled_item_created: true, flags: 0 })),
+            RecycleReport::Unconfirmed(_)
+        ));
+        assert!(matches!(
+            interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence { hr: -1, recycled_item_created: true, flags: 0 })),
             RecycleReport::Failed(_)
         ));
     }
@@ -623,12 +651,15 @@ mod tests {
     #[test]
     fn recycle_operation_flags_require_recycle_and_block_connected_and_noconfirm() {
         let f = recycle_operation_flags();
-        assert_eq!(f & 0x0040, 0x0040, "FOF_ALLOWUNDO");
-        assert_eq!(f & 0x0008_0000, 0x0008_0000, "FOFX_RECYCLEONDELETE");
-        assert_eq!(f & 0x2000, 0x2000, "FOF_NO_CONNECTED_ELEMENTS");
+        assert_eq!(f & FOF_ALLOWUNDO, FOF_ALLOWUNDO, "FOF_ALLOWUNDO");
+        assert_eq!(f & FOFX_RECYCLEONDELETE, FOFX_RECYCLEONDELETE, "FOFX_RECYCLEONDELETE");
+        assert_eq!(f & FOF_NO_CONNECTED_ELEMENTS, FOF_NO_CONNECTED_ELEMENTS, "FOF_NO_CONNECTED_ELEMENTS");
         assert_eq!(f & FOF_NOCONFIRMATION, 0, "must not set FOF_NOCONFIRMATION");
         // FOF_NO_UI is SILENT|NOCONFIRMATION|NOERRORUI|NOCONFIRMMKDIR — our builder must not equal that composite.
         const FOF_NO_UI: u32 = 0x0004 | 0x0010 | 0x0400 | 0x0200;
         assert_ne!(f & FOF_NO_UI, FOF_NO_UI, "must not use full FOF_NO_UI (includes NOCONFIRMATION)");
+        // Pin SDK numeric values used by PreDeleteItem.
+        assert_eq!(TSF_DELETE_RECYCLE_IF_POSSIBLE, 0x80, "shobjidl_core.h TSF_DELETE_RECYCLE_IF_POSSIBLE");
+        assert_eq!(COPYENGINE_S_ALREADY_DONE, 0x0027_000A, "sherrors.h COPYENGINE_S_ALREADY_DONE");
     }
 }
