@@ -653,18 +653,17 @@ fn check_startup(ctx: &Ctx) -> Check {
             }
         }
         let pl = exe.to_ascii_lowercase();
-        let is_lnk = pl.ends_with(".lnk");
         // Only plain local paths are ever touched; a UNC path would contact a remote server.
         let plain = safety::is_plain_local_path(exe.as_str());
         let exists = plain && std::path::Path::new(exe.as_str()).exists();
-        let (sev, note) = if exe.is_empty() {
+        let (sev, note) = if exe.is_empty() || exe.as_str() == crate::autoruns::UNRESOLVED_PROGRAM {
             (Sev::Warn, "could not parse command".to_owned())
+        } else if exe.as_str().starts_with(crate::autoruns::MISSING_PROGRAM) {
+            (Sev::Warn, "file not found".to_owned())
         } else if !plain {
             (Sev::Warn, "not a plain local path (network, relative or special path); not checked".to_owned())
         } else if !exists {
             (Sev::Warn, "file not found".to_owned())
-        } else if is_lnk {
-            (Sev::Info, "shortcut (target not resolved)".to_owned())
         } else if ctx.in_windows(&pl) {
             (Sev::Info, "Windows component".to_owned())
         } else {

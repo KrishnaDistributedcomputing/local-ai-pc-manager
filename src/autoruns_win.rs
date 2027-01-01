@@ -1,12 +1,60 @@
 //! Windows side of the startup entries list (v0.12.0). Read-only.
+//!
+//! Shortcut targets use `IShellLinkW` (unsafe Win32 / COM). Every unsafe block has a SAFETY comment.
 
-#![forbid(unsafe_code)]
+#![allow(unsafe_code)]
 
 use std::path::{Path, PathBuf};
+
+use windows::core::{Interface, PCWSTR};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READ,
+};
+use windows::Win32::UI::Shell::{IShellLinkW, ShellLink, SLGP_RAWPATH};
 
 use crate::autoruns::{program_from_command, service_program, task_command, task_enabled, task_trigger_kind, Entry, Kind};
 use crate::inspect::signature_of;
 use crate::winreg::{self, Root};
+
+/// Target path of a `.lnk` shortcut (arguments are ignored). Empty / None when the shortcut cannot
+/// be read or has no filesystem target.
+pub fn shortcut_target(lnk_path: &str) -> Option<String> {
+    if lnk_path.is_empty() || !crate::safety::is_plain_local_path(lnk_path) {
+        return None;
+    }
+    let wide: Vec<u16> = lnk_path.encode_utf16().chain([0]).collect();
+    // SAFETY: COM init for this call; matched with CoUninitialize below. Nested inits are refcounted.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
+    struct ComGuard;
+    impl Drop for ComGuard {
+        fn drop(&mut self) {
+            // SAFETY: balances CoInitializeEx on this thread.
+            unsafe {
+                CoUninitialize();
+            }
+        }
+    }
+    let _com = ComGuard;
+
+    // SAFETY: CoCreateInstance of ShellLink; IPersistFile::Load on a NUL-terminated path; GetPath
+    // writes into a caller-owned buffer. Arguments are never read.
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        let persist: IPersistFile = link.cast().ok()?;
+        persist.Load(PCWSTR(wide.as_ptr()), STGM_READ).ok()?;
+        let mut buf = [0u16; 260];
+        link.GetPath(&mut buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32).ok()?;
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let target = String::from_utf16_lossy(&buf[..end]);
+        let target = target.trim();
+        if target.is_empty() || !crate::safety::is_plain_local_path(target) {
+            return None;
+        }
+        Some(target.to_owned())
+    }
+}
 
 fn run_keys() -> Vec<Entry> {
     let run = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
@@ -53,11 +101,14 @@ fn startup_folders() -> Vec<Entry> {
             if name.eq_ignore_ascii_case("desktop.ini") || !e.path().is_file() {
                 continue;
             }
+            // Resolve .lnk targets through the shared sanitizer; never export the shortcut file name
+            // or its arguments field.
+            let path = e.path().display().to_string();
             out.push(Entry {
                 kind: Kind::StartupFolder,
                 location: label.to_owned(),
                 name,
-                program: crate::autoruns::SanitizedProgram::from_existing_file(e.path().display().to_string()),
+                program: program_from_command(&path),
                 enabled: true,
                 signature: Default::default(),
             });

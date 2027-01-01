@@ -138,6 +138,8 @@ pub trait ProgramResolver {
     fn canonical_file(&self, path: &str) -> Option<String>;
     /// Resolve a bare program name (`cmd.exe`) via PATH / App Paths. Never used for paths with `\`.
     fn resolve_bare_name(&self, name: &str) -> Option<String>;
+    /// Target path of a `.lnk` shortcut (arguments ignored). None when it cannot be read.
+    fn shortcut_target(&self, lnk_path: &str) -> Option<String>;
 }
 
 /// Production resolver: `Path::is_file`, plus PATH (and on Windows, App Paths) for bare names.
@@ -156,6 +158,18 @@ impl ProgramResolver for FsProgramResolver {
     fn resolve_bare_name(&self, name: &str) -> Option<String> {
         resolve_bare_name_on_path(name)
     }
+
+    fn shortcut_target(&self, lnk_path: &str) -> Option<String> {
+        #[cfg(windows)]
+        {
+            crate::autoruns_win::shortcut_target(lnk_path)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = lnk_path;
+            None
+        }
+    }
 }
 
 /// Test / fuzz mock: only paths and bare names registered with the mock resolve.
@@ -166,6 +180,8 @@ pub struct MockProgramResolver {
     /// Present on disk but metadata/open is access-denied (still counts as resolved).
     access_denied: std::collections::HashSet<String>,
     bare: std::collections::HashMap<String, String>,
+    /// `.lnk` path → target path (arguments never stored).
+    shortcuts: std::collections::HashMap<String, String>,
 }
 
 #[cfg(test)]
@@ -194,6 +210,11 @@ impl MockProgramResolver {
         }
         self
     }
+
+    pub fn with_shortcut(mut self, lnk: &str, target: &str) -> Self {
+        self.shortcuts.insert(normalize_path_key(lnk), (*target).to_owned());
+        self
+    }
 }
 
 #[cfg(test)]
@@ -209,6 +230,10 @@ impl ProgramResolver for MockProgramResolver {
 
     fn resolve_bare_name(&self, name: &str) -> Option<String> {
         self.bare.get(&name.to_ascii_lowercase()).cloned()
+    }
+
+    fn shortcut_target(&self, lnk_path: &str) -> Option<String> {
+        self.shortcuts.get(&normalize_path_key(lnk_path)).cloned()
     }
 }
 
@@ -273,14 +298,18 @@ const PROGRAM_EXTS: &[&str] = &[".exe", ".com", ".bat", ".cmd", ".lnk", ".sys"];
 ///
 /// Fail-closed and structural — not shape heuristics:
 /// 1. COM handlers / `N/A` are not commands ([`SanitizedProgram::com_handler`] / empty).
-/// 2. Pull candidate prefixes (quoted interior / shortest extension-ending and spaced prefixes /
+/// 2. `.lnk` shortcuts: take the shortcut path (including spaces / ` - ` in the file name) without
+///    command-argument heuristics, read the target via [`ProgramResolver::shortcut_target`], then
+///    resolve that target canonically. Shortcut arguments are never exported.
+/// 3. Pull candidate prefixes (quoted interior / shortest extension-ending and spaced prefixes /
 ///    first token), with `%…%` env vars expanded first.
-/// 3. Reject candidates with `.` / `..` segments (including trailing dots or spaces) or a
+/// 4. Reject candidates with `.` / `..` segments (including trailing dots or spaces) or a
 ///    whitespace-then-`-`/`/`/`=` argument pattern, even if a resolver would follow them.
-/// 4. Export **only** the path [`ProgramResolver::canonical_file`] returns (access-denied still
+/// 5. Export **only** the path [`ProgramResolver::canonical_file`] returns (access-denied still
 ///    counts; PATH / App Paths only for bare names; WOW64 path pairs tried). Never the input text.
-/// 5. Otherwise export [`MISSING_PROGRAM`] + safe basename when the candidate was a single path,
-///    else [`UNRESOLVED_PROGRAM`]. Never export raw unresolved text.
+/// 6. Otherwise export [`MISSING_PROGRAM`] + safe basename only when a clean single path was not
+///    found on disk; traversal / arg-shaped failures are [`UNRESOLVED_PROGRAM`]. Never export raw
+///    unresolved text.
 ///
 /// Separators are every Unicode whitespace / control / bidi / zero-width space
 /// ([`is_command_separator`]). Normalisation never deletes them (see `clip_text` /
@@ -302,6 +331,19 @@ pub fn program_from_command_with(cmd: &str, resolver: &dyn ProgramResolver) -> S
         return SanitizedProgram::from_value(String::new());
     }
 
+    // Shortcuts first: never run the .lnk file name through whitespace-then-dash heuristics.
+    let lnks = lnk_candidates(cmd);
+    for lnk in &lnks {
+        if let Some(resolved) = try_resolve_lnk(lnk, resolver) {
+            return SanitizedProgram::from_value(resolved);
+        }
+    }
+    if !lnks.is_empty() {
+        // A .lnk entry whose target could not be resolved must not fall through to exporting the
+        // shortcut path or treating its name as a command with arguments.
+        return SanitizedProgram::from_value(UNRESOLVED_PROGRAM.to_owned());
+    }
+
     let candidates = program_candidates(cmd);
     for cand in &candidates {
         if let Some(resolved) = try_resolve(cand, resolver) {
@@ -311,6 +353,49 @@ pub fn program_from_command_with(cmd: &str, resolver: &dyn ProgramResolver) -> S
 
     let hint = candidates.first().map(String::as_str).unwrap_or(cmd);
     SanitizedProgram::from_value(redact_unresolved(hint))
+}
+
+fn is_lnk_path(p: &str) -> bool {
+    p.trim_end_matches([' ', '\t', '"']).to_ascii_lowercase().ends_with(".lnk")
+}
+
+/// Shortcut paths from a command / Startup-folder entry. The full `.lnk` path is kept intact —
+/// including spaces and ` - ` in the file name — and never split as arguments.
+fn lnk_candidates(cmd: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut push = |s: String| {
+        let t = trim_separators(&s).to_owned();
+        if is_lnk_path(&t) && !out.iter().any(|x: &String| x.eq_ignore_ascii_case(&t)) {
+            out.push(normalize_nt_path(&expand_windows_vars(&t)));
+        }
+    };
+    if let Some(rest) = cmd.strip_prefix('"') {
+        if let Some((interior, _)) = rest.split_once('"') {
+            push(trim_separators(interior).to_owned());
+            return out;
+        }
+    }
+    for prefix in spaced_path_prefixes(cmd) {
+        push(prefix);
+    }
+    if is_lnk_path(cmd) {
+        push(cmd.to_owned());
+    }
+    out
+}
+
+/// Resolve a `.lnk` to its target, then export the target's canonical path. Arguments are ignored.
+fn try_resolve_lnk(lnk: &str, resolver: &dyn ProgramResolver) -> Option<String> {
+    if lnk.is_empty() || looks_unc(lnk) || has_path_tricks(lnk) || has_dot_or_dotdot_segment(lnk) {
+        return None;
+    }
+    // Do not apply whitespace-then-dash heuristics to the shortcut file name.
+    let target = resolver.shortcut_target(lnk)?;
+    let target = trim_separators(&target);
+    if target.is_empty() || looks_unc(target) {
+        return None;
+    }
+    try_resolve(target, resolver)
 }
 
 /// True when schtasks reports a COM handler rather than an executable command.
@@ -483,18 +568,18 @@ fn has_whitespace_arg_pattern(s: &str) -> bool {
 
 fn canonical_from_resolver(path: &str, resolver: &dyn ProgramResolver) -> Option<String> {
     let canon = resolver.canonical_file(path)?;
-    if canon.is_empty() || looks_unc(&canon) || candidate_must_redact(&canon) {
+    if canon.is_empty() || looks_unc(&canon) || candidate_must_redact(&canon) || is_lnk_path(&canon) {
         return None;
     }
     Some(canon)
 }
 
 fn try_resolve(candidate: &str, resolver: &dyn ProgramResolver) -> Option<String> {
-    if candidate_must_redact(candidate) {
+    if candidate_must_redact(candidate) || is_lnk_path(candidate) {
         return None;
     }
     let path = normalize_nt_path(&expand_windows_vars(candidate));
-    if path.is_empty() || looks_unc(&path) || candidate_must_redact(&path) {
+    if path.is_empty() || looks_unc(&path) || candidate_must_redact(&path) || is_lnk_path(&path) {
         return None;
     }
     let is_bare = !path.contains('\\') && !path.contains('/');
@@ -551,14 +636,14 @@ fn wow64_path_alternates(path: &str) -> Vec<String> {
 }
 
 fn redact_unresolved(hint: &str) -> String {
-    // Single-path candidate that did not resolve → missing program (distinguish from unknown shape).
-    if !hint.chars().any(is_command_separator) {
-        if let Some(name) = safe_final_file_name(hint) {
-            return format!("{MISSING_PROGRAM} {name}");
-        }
+    // Traversal / arg-shaped / multi-token → unresolved. Missing is only for a clean single path
+    // that simply is not on disk.
+    if candidate_must_redact(hint) || hint.chars().any(is_command_separator) || is_lnk_path(hint) {
         return UNRESOLVED_PROGRAM.to_owned();
     }
-    // Multi-token hints: never take a basename from a later path-shaped arg.
+    if let Some(name) = safe_final_file_name(hint) {
+        return format!("{MISSING_PROGRAM} {name}");
+    }
     UNRESOLVED_PROGRAM.to_owned()
 }
 
@@ -826,9 +911,9 @@ mod tests {
                 r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
                 r"C:\Program Files\S\svc.exe",
                 r"C:\Program Files\X\x.exe",
-                r"C:\Users\demo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Helper.lnk",
-                r"C:\Startup\app.lnk",
                 r"C:\Tools\agent.exe",
+                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge_proxy.exe",
+                r"C:\Tools\helper_target.exe",
             ])
             .with_bare(&[
                 ("rundll32.exe", r"C:\Windows\System32\rundll32.exe"),
@@ -837,6 +922,11 @@ mod tests {
                 ("prog.exe", r"C:\Tools\prog.exe"),
             ])
             .with_files(&[r"C:\Tools\prog.exe"])
+            .with_shortcut(
+                r"C:\Users\demo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Helper.lnk",
+                r"C:\Tools\helper_target.exe",
+            )
+            .with_shortcut(r"C:\Startup\app.lnk", r"C:\Tools\helper_target.exe")
     }
 
     fn assert_no_marker(program: &str, cmd: &str) {
@@ -1028,13 +1118,30 @@ mod tests {
     }
 
     #[test]
-    fn shortcut_command_with_arguments_keeps_only_lnk_path() {
+    fn shortcut_command_with_arguments_exports_target_not_lnk_or_args() {
         let r = system_resolver();
         let cmd = r#""C:\Users\demo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Helper.lnk" /arg:LNK_ARG_MARKER"#;
         let program = program_from_command_with(cmd, &r);
-        assert!(program.to_ascii_lowercase().ends_with("helper.lnk"), "{program}");
+        assert_eq!(program.as_str(), r"C:\Tools\helper_target.exe");
+        assert!(!program.to_ascii_lowercase().contains(".lnk"));
         assert!(!program.contains("LNK_ARG_MARKER"));
         assert!(!program.contains("/arg"));
+    }
+
+    #[test]
+    fn startup_folder_lnk_with_dash_in_name_exports_resolved_target() {
+        let lnk = r"C:\Users\demo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Pronghorn - AI-Powered Enterprise Application Platform.lnk";
+        let target = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge_proxy.exe";
+        let r = MockProgramResolver::new().with_files(&[target]).with_shortcut(lnk, target);
+        let program = program_from_command_with(lnk, &r);
+        assert_eq!(program.as_str(), target);
+        assert!(!program.contains("Pronghorn"));
+        assert!(!program.to_ascii_lowercase().contains(".lnk"));
+        // Without a registered target, the spaced .lnk name must not become <missing program>.
+        let denied = program_from_command_with(lnk, &empty_resolver());
+        assert_eq!(denied.as_str(), UNRESOLVED_PROGRAM);
+        assert!(!denied.contains("Pronghorn"));
+        assert!(!denied.contains(MISSING_PROGRAM));
     }
 
     #[test]
@@ -1355,7 +1462,15 @@ mod tests {
             assert!(!program.contains("--token"), "args leaked from {cmd:?} → {program:?}");
             assert!(!program.contains(".."), "traversal leaked from {cmd:?} → {program:?}");
             assert!(is_unresolved(&program), "{cmd:?} → {program:?}");
+            assert!(!program.contains(MISSING_PROGRAM), "traversal must not look missing: {cmd:?} → {program:?}");
         }
+        // A clean single path with `..` that a hostile resolver would follow stays unresolved,
+        // never `<missing program> notepad.exe`.
+        let alone = r"C:\Tools\x\..\..\Windows\notepad.exe";
+        let alone_mock = MockProgramResolver::new().with_files(&[alone, r"C:\Windows\notepad.exe"]);
+        let program = program_from_command_with(alone, &alone_mock);
+        assert_eq!(program.as_str(), UNRESOLVED_PROGRAM);
+        assert!(!program.contains("notepad"));
         // Resolver-confirmed clean path is exported from the canonical return, not a dotted alias.
         let dotted = r"C:\Windows\.\notepad.exe";
         let clean = MockProgramResolver::new().with_files(&[dotted, r"C:\Windows\notepad.exe"]);
