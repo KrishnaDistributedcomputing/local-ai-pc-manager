@@ -98,7 +98,7 @@ All new pages are read-only and work as a standard user (no admin, no driver).
 ### Disk usage
 - Entry point: Sidebar > Manage > Disk usage. Type a path, Browse, or pick a drive, then Scan.
 - Expected behavior: treemap and list of children by size; click a folder to drill in; Back/Top; progress with Stop scan.
-- Rules: only plain local folders; links and junctions are never entered; at most 3,000,000 entries; at most 30 children per folder (rest as "Other"); 6 levels kept.
+- Rules: only plain local folders; links and junctions are never entered; at most 3,000,000 entries; at most 30 children per folder (rest as "Other"); 6 levels kept. The page shows real folder names locally. MCP `disk_usage` redacts personal profile-folder names.
 - Errors: missing or non-folder path, link as root.
 - Verification: diskuse.rs tests.
 
@@ -119,6 +119,7 @@ All new pages are read-only and work as a standard user (no admin, no driver).
 
 ### MCP tools in 0.14.0
 - Read-only: memory_breakdown, disk_usage, who_uses_file, trust_check (24 read tools). Action tools unchanged and only with --allow-actions.
+- `disk_usage` exports replace personal profile-folder names under `C:\Users` and under every ProfileList parent with `<current profile>`, `<profile-1>`, `<profile-2>`, and so on. Public, Default, All Users and Default User stay. The Disk usage page still shows real names on this PC.
 - Snapshot: `memory_breakdown` object, listed in the schema's required fields (may be null).
 
 ## Changes in 0.12.0

@@ -1086,7 +1086,11 @@ mod tests {
         std::fs::write(&exe, b"demo").unwrap();
         let cmd = format!("{} --secret=EXPORT_RAW_ARG_MARKER_ZZ9", exe.display());
         let program = program_from_command(&cmd);
-        assert_eq!(Path::new(program.as_str()), exe.as_path());
+        // Export is the canonical path (8.3 names such as RUNNER~1 expand), never the raw command.
+        let canon = std::fs::canonicalize(&exe).unwrap();
+        let expected = canon.to_string_lossy();
+        let expected = expected.strip_prefix(r"\\?\").unwrap_or(expected.as_ref());
+        assert_eq!(program.as_str().replace('/', "\\").to_ascii_lowercase(), expected.replace('/', "\\").to_ascii_lowercase());
         assert!(!program.contains("EXPORT_RAW_ARG_MARKER_ZZ9"));
         let _ = std::fs::remove_dir_all(&dir);
     }

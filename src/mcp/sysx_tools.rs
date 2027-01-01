@@ -52,6 +52,14 @@ pub fn memory_breakdown(_h: &dyn Host, a: &Value) -> Result<Value, String> {
     }))
 }
 
+/// Disk-usage JSON for MCP: profile-folder names become stable placeholders.
+fn exported_disk_tree(root: &Node) -> Node {
+    let mut tree = root.clone();
+    let map = crate::profiles::ExportMap::for_export(&tree);
+    crate::profiles::redact_disk_tree(&mut tree, &map);
+    tree
+}
+
 fn node_json(n: &Node, depth: usize, limit: usize) -> Value {
     let mut v = json!({
         "name": n.name,
@@ -79,7 +87,7 @@ pub fn disk_usage(_h: &dyn Host, a: &Value) -> Result<Value, String> {
     };
     let space = diskuse::drive_space(&folder);
     Ok(json!({
-        "folder": node_json(&r.root, depth + 1, limit),
+        "folder": node_json(&exported_disk_tree(&r.root), depth + 1, limit),
         "drive_total_mb": space.map(|s| mb(s.0)),
         "drive_free_mb": space.map(|s| mb(s.1)),
         "folders_not_readable": r.not_readable,
@@ -134,4 +142,13 @@ pub fn trust_check(_h: &dyn Host, a: &Value) -> Result<Value, String> {
         "running_programs_not_readable": r.unreadable,
         "note": "Unsigned does not mean harmful. Nothing is sent online.",
     }))
+}
+
+#[cfg(test)]
+pub(crate) fn export_disk_usage_for_test(root: &Node, depth: usize, limit: usize, paths: &[&str], current: Option<&str>) -> Value {
+    let mut tree = root.clone();
+    let owned: Vec<String> = paths.iter().map(|s| (*s).to_owned()).collect();
+    let map = crate::profiles::ExportMap::build(&owned, current, &tree);
+    crate::profiles::redact_disk_tree(&mut tree, &map);
+    node_json(&tree, depth, limit)
 }

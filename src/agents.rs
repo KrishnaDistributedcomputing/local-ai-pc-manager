@@ -618,6 +618,7 @@ impl Redactor {
                 profiles.push(p);
             }
         }
+        profiles.extend(crate::profiles::profile_image_paths());
         let refs: Vec<&str> = profiles.iter().map(String::as_str).collect();
         Self::with_profiles(&user, &pc, &refs)
     }
@@ -672,6 +673,15 @@ fn known_profile_prefixes() -> Vec<String> {
         }
     }
     out
+}
+
+fn keep_profile_segment(name: &str) -> bool {
+    let keep = ["public", "default", "all users", "default user", "<user>", "<current profile>"];
+    if keep.iter().any(|k| name.eq_ignore_ascii_case(k)) {
+        return true;
+    }
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("<profile-") && lower.ends_with('>') && lower[9..lower.len() - 1].bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Replaces IPv6 addresses (which can carry the adapter's hardware id, and global ones identify
@@ -766,11 +776,11 @@ fn redact_profile_paths(s: &str) -> String {
         let after = i + plen;
         out.push_str(&rest[..after]);
         let tail = &rest[after..];
-        let end =
-            tail.char_indices().find(|(_, c)| matches!(c, '\\' | '/' | '"' | '\'') || c.is_control()).map(|(i, _)| i).unwrap_or(tail.len());
+        // The profile segment runs to the next path separator only. Quotes, apostrophes and
+        // other punctuation stay inside the name so `Alex O'Connor` cannot leak `Connor`.
+        let end = tail.char_indices().find(|(_, c)| matches!(c, '\\' | '/')).map(|(i, _)| i).unwrap_or(tail.len());
         let name = &tail[..end];
-        let keep = ["public", "default", "all users", "default user"];
-        if name.is_empty() || keep.iter().any(|k| name.eq_ignore_ascii_case(k)) {
+        if name.is_empty() || keep_profile_segment(name) {
             out.push_str(name);
         } else {
             out.push_str("<user>");
@@ -1761,6 +1771,13 @@ mod tests {
         assert_eq!(Redactor::default().apply(r"C:\Users\Ann.Marie\Documents\a.txt"), r"C:\Users\<user>\Documents\a.txt");
         assert_eq!(Redactor::default().apply(r"C:\Users\José María\x"), r"C:\Users\<user>\x");
         assert_eq!(Redactor::default().apply(r"C:\Users\Pat (Admin)\x"), r"C:\Users\<user>\x");
+        // Apostrophes and quotes stay inside the Users segment; they never end it.
+        assert_eq!(Redactor::default().apply(r"C:\Users\Alex O'Connor\Documents\a.txt"), r"C:\Users\<user>\Documents\a.txt");
+        assert!(!Redactor::default().apply(r"C:\Users\Alex O'Connor\x").contains("Connor"));
+        assert_eq!(Redactor::default().apply(r#"C:\Users\Ann "Ace"\x"#), r"C:\Users\<user>\x");
+        assert_eq!(Redactor::default().apply(r"C:\Users\Pat`Admin\x"), r"C:\Users\<user>\x");
+        assert_eq!(Redactor::default().apply(r"C:\Users\<profile-1>\Documents\a.txt"), r"C:\Users\<profile-1>\Documents\a.txt");
+        assert_eq!(Redactor::default().apply(r"C:\Users\<current profile>\x"), r"C:\Users\<current profile>\x");
         assert_eq!(Redactor::default().apply(r"%USERPROFILE%\AppData\Local\x.exe"), r"C:\Users\<user>\AppData\Local\x.exe");
         let with_profile = Redactor::with_profiles("Alex", "", &[r"C:\Users\Alex Morgan"]);
         assert_eq!(with_profile.apply(r"C:\Users\Alex Morgan\Desktop\a.txt"), r"C:\Users\<user>\Desktop\a.txt");

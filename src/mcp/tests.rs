@@ -933,6 +933,98 @@ fn snapshot_v2_has_signatures_endpoints_and_startup_entries_redacted() {
     assert!(snap.processes.iter().all(|p| !p.signature.status.is_empty()));
 }
 
+fn disk_dir(name: &str, path: &str, kids: Vec<crate::diskuse::Node>) -> crate::diskuse::Node {
+    crate::diskuse::Node { name: name.into(), path: path.into(), is_dir: true, children: kids, ..Default::default() }
+}
+
+fn exported_text(v: &Value) -> String {
+    let mut v = v.clone();
+    crate::mcp::redact_value(&Redactor::new("dana", "DANA-PC"), &mut v);
+    v.to_string()
+}
+
+#[test]
+fn mcp_disk_usage_redacts_profile_names_at_drive_root() {
+    let tree = disk_dir(
+        "C:\\",
+        r"C:\",
+        vec![disk_dir(
+            "Users",
+            r"C:\Users",
+            vec![
+                disk_dir("Alex O'Connor", r"C:\Users\Alex O'Connor", vec![]),
+                disk_dir("dana", r"C:\Users\dana", vec![]),
+                disk_dir("Public", r"C:\Users\Public", vec![]),
+                disk_dir("Default User", r"C:\Users\Default User", vec![]),
+            ],
+        )],
+    );
+    let v =
+        super::sysx_tools::export_disk_usage_for_test(&tree, 3, 20, &[r"C:\Users\dana", r"C:\Users\Alex O'Connor"], Some(r"C:\Users\dana"));
+    let text = exported_text(&v);
+    assert!(!text.contains("Alex") && !text.contains("Connor") && !text.to_ascii_lowercase().contains("dana"), "{text}");
+    assert!(text.contains("<profile-1>") && text.contains("<current profile>"), "{text}");
+    assert!(text.contains("Public") && text.contains("Default User"), "{text}");
+}
+
+#[test]
+fn mcp_disk_usage_redacts_profile_names_under_users() {
+    let tree = disk_dir(
+        "Users",
+        r"C:\Users",
+        vec![
+            disk_dir("Alex O'Connor", r"C:\Users\Alex O'Connor", vec![]),
+            disk_dir("Pat `Admin`", r"C:\Users\Pat `Admin`", vec![]),
+            disk_dir("Public", r"C:\Users\Public", vec![]),
+            disk_dir("All Users", r"C:\Users\All Users", vec![]),
+        ],
+    );
+    let v = super::sysx_tools::export_disk_usage_for_test(
+        &tree,
+        2,
+        20,
+        &[r"C:\Users\Alex O'Connor", r"C:\Users\Pat `Admin`"],
+        Some(r"C:\Users\dana"),
+    );
+    let text = exported_text(&v);
+    assert!(!text.contains("Alex") && !text.contains("Connor") && !text.contains("Pat"), "{text}");
+    assert!(text.contains("<profile-1>") && text.contains("<profile-2>"), "{text}");
+    assert!(text.contains("Public") && text.contains("All Users"), "{text}");
+}
+
+#[test]
+fn mcp_disk_usage_redacts_nested_profile_paths() {
+    let tree = disk_dir(
+        "Documents",
+        r"C:\Users\Alex O'Connor\Documents",
+        vec![disk_dir("Projects", r"C:\Users\Alex O'Connor\Documents\Projects", vec![])],
+    );
+    let v = super::sysx_tools::export_disk_usage_for_test(&tree, 2, 20, &[r"C:\Users\Alex O'Connor"], Some(r"C:\Users\Alex O'Connor"));
+    let text = exported_text(&v);
+    assert!(!text.contains("Alex") && !text.contains("Connor"), "{text}");
+    assert!(text.contains(r"C:\\Users\\<current profile>\\Documents"), "{text}");
+    assert!(text.contains("Projects"), "{text}");
+}
+
+#[test]
+fn mcp_disk_usage_tool_redacts_a_users_folder_scan() {
+    let base = std::env::temp_dir().join(format!("procwell-mcp-disk-{}", std::process::id()));
+    let users = base.join("Users");
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(users.join("Alex O'Connor")).unwrap();
+    std::fs::create_dir_all(users.join("Public")).unwrap();
+    std::fs::write(users.join("Alex O'Connor").join("note.txt"), b"x").unwrap();
+    let mut s = server(false);
+    let mut io = Script::default();
+    let (err, v) = payload(&call(&mut s, &mut io, "disk_usage", json!({ "path": users.to_string_lossy(), "depth": 1 })));
+    let _ = std::fs::remove_dir_all(&base);
+    assert!(!err, "{v}");
+    let text = v.to_string();
+    assert!(!text.contains("Alex") && !text.contains("Connor"), "{text}");
+    assert!(text.contains("Public"), "{text}");
+    assert!(text.contains("<profile-") || text.contains("<current profile>"), "{text}");
+}
+
 #[test]
 fn snapshot_fit_also_shortens_endpoints_and_stays_valid_json() {
     let mut s = snap();

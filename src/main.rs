@@ -88,6 +88,9 @@ mod pages;
 mod perf;
 mod pick;
 mod procs;
+mod profiles;
+#[cfg(windows)]
+mod profiles_win;
 mod providers_page;
 mod report;
 mod safety;

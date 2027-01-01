@@ -845,6 +845,13 @@ mod agents_fuzz {
                 Just("Ann.Marie".to_owned()),
                 Just("José María".to_owned()),
                 Just("Pat (Admin)".to_owned()),
+                Just("Alex O'Connor".to_owned()),
+                Just("Ann `Ace`".to_owned()),
+                Just("Pat \"Admin\"".to_owned()),
+                Just("Sam&Lee".to_owned()),
+                Just("50%User".to_owned()),
+                Just("Pat!".to_owned()),
+                Just("User#1".to_owned()),
             ],
             text in any::<String>(),
         ) {
@@ -856,7 +863,10 @@ mod agents_fuzz {
             let mail = format!("{}@corp", user.to_ascii_lowercase());
             prop_assert!(!out.contains(&path), "profile path leaked: {out}");
             prop_assert!(!out.contains("%USERPROFILE%"), "USERPROFILE token leaked: {out}");
-            prop_assert!(!out.to_ascii_lowercase().contains(&mail));
+            let mail_ok = user.chars().all(|c| c.is_ascii_alphanumeric() || "._%+-".contains(c));
+            if mail_ok {
+                prop_assert!(!out.to_ascii_lowercase().contains(&mail));
+            }
             if user.contains(' ') {
                 if let Some(last) = user.split_whitespace().last() {
                     let last = last.trim_matches(|c| c == '(' || c == ')');

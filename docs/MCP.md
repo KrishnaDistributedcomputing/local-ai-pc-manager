@@ -50,7 +50,7 @@ All read tools are marked `readOnlyHint`: they never change anything. A reply is
 | `network_endpoints` | **New in v0.12.0.** TCP and UDP endpoints with addresses, ports, state and owning process (`protocol`, `pid`, `query`, `limit`). |
 | `startup_entries` | **New in v0.12.0.** Run/RunOnce keys, Startup folders, logon and boot tasks and auto-start services, with signatures (`query`, `only_unsigned`, `limit`). |
 | `memory_breakdown` | **New in v0.14.0.** Physical memory (total, in use, available, cached, free), commit charge and limit, kernel paged and nonpaged memory, and the processes using the most private bytes (`limit`). |
-| `disk_usage` | **New in v0.14.0.** Sizes of a local folder and its largest sub-folders and files, read-only; links and junctions are not followed (`path`, `depth` 0 to 3, `limit`). |
+| `disk_usage` | **New in v0.14.0.** Sizes of a local folder and its largest sub-folders and files, read-only; links and junctions are not followed (`path`, `depth` 0 to 3, `limit`). Personal profile folder names under Users or a ProfileList root are replaced with `<current profile>` or `<profile-N>`. |
 | `who_uses_file` | **New in v0.14.0.** Which programs have a file open or loaded, from the Windows Restart Manager; nothing is closed (`path`). |
 | `trust_check` | **New in v0.14.0.** Running programs and startup entries whose file is unsigned or has an invalid signature, with a location hint. Offline; nothing is sent to VirusTotal (`limit`). |
 

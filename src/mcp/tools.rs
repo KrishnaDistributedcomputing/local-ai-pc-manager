@@ -248,7 +248,7 @@ Per-process GPU use is not available on Windows without admin tools; use gpu_sta
         read(
             "disk_usage",
             "Disk usage of a folder",
-            "Sizes of a local folder and its largest sub-folders and files (read-only). Links and junctions are not followed. depth 0 to 3 controls how many levels are listed.",
+            "Sizes of a local folder and its largest sub-folders and files (read-only). Links and junctions are not followed. depth 0 to 3 controls how many levels are listed. Personal profile folder names are replaced with placeholders.",
             schema(
                 json!({
                     "path": { "type": "string", "maxLength": 260, "description": "Full path of a local folder, for example C:\\Users." },
