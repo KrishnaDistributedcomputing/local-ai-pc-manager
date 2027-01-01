@@ -238,20 +238,11 @@ impl App {
             .clicked()
         {
             let pids: Vec<u32> = self.sampler.rows.iter().map(|r| r.pid).collect();
-            // Creation-time-verified parent links: a stale ppid after PID reuse is dropped.
-            let desc = inspect::descendants(pid, &pids, &self.sampler.parents, &self.sampler.started);
-            // Freeze identity (pid, image, creation) now; confirm lists and ends only these.
-            let members: Vec<procs::TreeMember> = desc
-                .iter()
-                .filter_map(|d| {
-                    self.sampler.rows.iter().find(|r| r.pid == *d).map(|r| procs::TreeMember {
-                        pid: r.pid,
-                        name: r.name.clone(),
-                        created: procs::creation_time(r.pid),
-                    })
-                })
-                .collect();
-            self.insp.pending = Some(Pending::EndTree { pid, name: name.to_owned(), created, members });
+            // One identity read per pid (image + FILETIME from one handle); membership and the
+            // confirm list both use that immutable snapshot — never re-read between them.
+            let (root_snap, members) = procs::snapshot_end_tree(pid, &pids, &self.sampler.parents, procs::process_identity);
+            let (name, created) = root_snap.map(|r| (r.name, r.created)).unwrap_or((name.to_owned(), created));
+            self.insp.pending = Some(Pending::EndTree { pid, name, created, members });
         }
     }
 

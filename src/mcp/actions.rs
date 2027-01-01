@@ -344,7 +344,8 @@ impl ProcAction {
 
 /// Shared target check: the PID is running, the name matches, and the program is not one MCP
 /// never touches. For EndTree, children are snapshotted with creation time at preview time.
-type Target = (u32, String, String, Vec<procs::TreeMember>);
+/// The trailing `Option<u64>` is the root creation stamp from that same EndTree snapshot (else None).
+type Target = (u32, String, String, Vec<procs::TreeMember>, Option<u64>);
 
 fn target(srv: &Server, args: &Value, act: ProcAction) -> Result<Target, String> {
     let pid = args.get("pid").and_then(Value::as_u64).and_then(|p| u32::try_from(p).ok()).ok_or("pid is required (a whole number)")?;
@@ -368,25 +369,27 @@ fn target(srv: &Server, args: &Value, act: ProcAction) -> Result<Target, String>
         return Err(format!("{why}; nothing was changed"));
     }
     let mut members = Vec::new();
+    let mut root_created = None;
+    let mut root_name = row.name.clone();
     if act == ProcAction::EndTree {
         let parents: std::collections::HashMap<u32, u32> = meta.iter().filter_map(|m| m.parent.map(|p| (m.pid, p))).collect();
         let pids: Vec<u32> = stats.rows.iter().map(|r| r.pid).collect();
-        // Full-precision FILETIME (or host stand-in), not unix-second start_unix.
-        let started: std::collections::HashMap<u32, u64> = pids.iter().filter_map(|&p| srv.host.creation_time(p).map(|t| (p, t))).collect();
-        for d in crate::inspect::descendants(pid, &pids, &parents, &started) {
-            if let Some(r) = stats.rows.iter().find(|r| r.pid == d) {
-                members.push(procs::TreeMember { pid: d, name: r.name.clone(), created: srv.host.creation_time(d) });
-            }
+        // One identity read per pid (image + FILETIME); membership and confirm list share it.
+        let (root_snap, tree) = procs::snapshot_end_tree(pid, &pids, &parents, |p| srv.host.process_identity(p));
+        if let Some(r) = root_snap {
+            root_created = r.created;
+            root_name = r.name;
         }
+        members = tree;
     }
-    Ok((pid, row.name.clone(), name.to_ascii_lowercase(), members))
+    Ok((pid, root_name, name.to_ascii_lowercase(), members, root_created))
 }
 
 pub fn process_action(srv: &mut Server, io: &mut dyn Io, args: &Value, act: ProcAction) -> Result<Value, String> {
     let token = args.get("confirm_token").and_then(Value::as_str);
     // On confirm, still validate the root identity, but execute only the frozen tree from the token.
-    let (pid, pname, lower, live_members) = target(srv, args, act)?;
-    let created = srv.host.creation_time(pid);
+    let (pid, pname, lower, live_members, snap_created) = target(srv, args, act)?;
+    let created = if act == ProcAction::EndTree { snap_created } else { srv.host.creation_time(pid) };
     let preview_members = live_members.clone();
     let summary = match act {
         ProcAction::Suspend => format!("Suspend {pname} (PID {pid}): it stops running until it is resumed."),

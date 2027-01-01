@@ -39,6 +39,17 @@ pub trait Host {
     fn security(&self) -> (Vec<Check>, bool, Option<u32>);
     fn startup_items(&self) -> Vec<StartupItem>;
     fn creation_time(&self, pid: u32) -> Option<u64>;
+    /// Image file name and FILETIME creation from one open (end-tree snapshot). Default falls back
+    /// to `creation_time` plus the process list name — prefer an override that reads both once.
+    fn process_identity(&self, pid: u32) -> Option<(String, Option<u64>)> {
+        let created = self.creation_time(pid);
+        let name = self.stats().rows.iter().find(|r| r.pid == pid).map(|r| r.name.clone()).unwrap_or_default();
+        if name.is_empty() && created.is_none() {
+            None
+        } else {
+            Some((name, created))
+        }
+    }
     fn terminate(&self, pid: u32, name: &str, created: Option<u64>) -> Result<(), String>;
     fn open_uri(&self, uri: &str) -> Result<(), String>;
     /// One line in the MCP action log (the app's config folder, `mcp-actions.log`).
@@ -136,6 +147,10 @@ impl Host for RealHost {
 
     fn creation_time(&self, pid: u32) -> Option<u64> {
         crate::procs::creation_time(pid)
+    }
+
+    fn process_identity(&self, pid: u32) -> Option<(String, Option<u64>)> {
+        crate::procs::process_identity(pid)
     }
 
     fn terminate(&self, pid: u32, name: &str, created: Option<u64>) -> Result<(), String> {

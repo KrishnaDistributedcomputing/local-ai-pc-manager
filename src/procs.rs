@@ -16,7 +16,7 @@ use sysinfo::{DiskRefreshKind, Disks, Networks, ProcessRefreshKind, ProcessesToU
 #[path = "procs_demo.rs"]
 mod demo;
 
-pub use native::{creation_time, local_time_label, resume, set_priority, suspend, terminate};
+pub use native::{creation_time, local_time_label, process_identity, resume, set_priority, suspend, terminate};
 
 const HISTORY_SECS: f32 = 60.0;
 /// Older alerts are dropped so the list cannot grow without bound.
@@ -582,10 +582,32 @@ mod native {
 
     /// Captures the process creation time at selection (or any other moment before an action).
     pub fn creation_time(pid: u32) -> Option<u64> {
+        process_identity(pid).and_then(|(_, c)| c)
+    }
+
+    fn image_from_handle(h: HANDLE) -> String {
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        // SAFETY: `buf` is writable for `len` UTF-16 units; `h` is a valid process handle.
+        let ok = unsafe { QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len) }.is_ok();
+        if !ok {
+            return String::new();
+        }
+        let path = String::from_utf16_lossy(&buf[..(len as usize).min(buf.len())]);
+        path.rsplit('\\').next().unwrap_or(&path).to_owned()
+    }
+
+    /// Image file name and FILETIME creation from one `OpenProcess` handle.
+    pub fn process_identity(pid: u32) -> Option<(String, Option<u64>)> {
         // SAFETY: plain Win32 call; the handle is owned by the guard.
         let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
         let p = Proc(h);
-        creation_from_handle(p.0)
+        let file = image_from_handle(p.0);
+        let created = creation_from_handle(p.0);
+        if file.is_empty() && created.is_none() {
+            return None;
+        }
+        Some((file, created))
     }
 
     /// Opens `pid` and makes sure it is still the program the user picked. PIDs are reused, so
@@ -596,16 +618,7 @@ mod native {
         // SAFETY: plain Win32 call; the handle is owned by the guard.
         let h = unsafe { OpenProcess(access | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.map_err(|e| explain(&e))?;
         let p = Proc(h);
-        let mut buf = [0u16; 1024];
-        let mut len = buf.len() as u32;
-        // SAFETY: `buf` is writable for `len` UTF-16 units.
-        let ok = unsafe { QueryFullProcessImageNameW(p.0, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len) }.is_ok();
-        let file = if ok {
-            let path = String::from_utf16_lossy(&buf[..(len as usize).min(buf.len())]);
-            path.rsplit('\\').next().unwrap_or(&path).to_owned()
-        } else {
-            String::new()
-        };
+        let file = image_from_handle(p.0);
         let actual_created = creation_from_handle(p.0);
         super::identity_matches(expected, expected_created, &file, actual_created).map_err(|e| format!("PID {pid} {e}"))?;
         // The UI already hides these actions for system processes; enforce it here too, on the
@@ -675,8 +688,12 @@ mod native {
     use super::Priority;
 
     pub fn creation_time(pid: u32) -> Option<u64> {
+        process_identity(pid).and_then(|(_, c)| c)
+    }
+
+    pub fn process_identity(pid: u32) -> Option<(String, Option<u64>)> {
         // Preview build: stable stand-in matching cmdline_demo::demo_created (pid * 1000).
-        Some(u64::from(pid).saturating_mul(1000))
+        Some((format!("pid-{pid}.exe"), Some(u64::from(pid).saturating_mul(1000))))
     }
 
     pub fn set_priority(_pid: u32, _expected: &str, _expected_created: Option<u64>, _prio: Priority) -> Result<(), String> {
@@ -821,9 +838,31 @@ pub struct TreeMember {
     pub created: Option<u64>,
 }
 
+/// Single snapshot pass for end-process-tree: read each pid's image + FILETIME exactly once via
+/// `read_identity`, derive membership from those stamps, and return immutable records for the
+/// dialog list and execute-time comparison. `read_identity` must not be called again for listing.
+pub fn snapshot_end_tree(
+    root: u32,
+    pids: &[u32],
+    parents: &HashMap<u32, u32>,
+    mut read_identity: impl FnMut(u32) -> Option<(String, Option<u64>)>,
+) -> (Option<TreeMember>, Vec<TreeMember>) {
+    let mut records: HashMap<u32, TreeMember> = HashMap::new();
+    for &pid in pids {
+        if let Some((name, created)) = read_identity(pid) {
+            records.insert(pid, TreeMember { pid, name, created });
+        }
+    }
+    let started: HashMap<u32, u64> = records.iter().filter_map(|(&p, m)| m.created.map(|t| (p, t))).collect();
+    let members: Vec<TreeMember> =
+        crate::inspect::descendants(root, pids, parents, &started).into_iter().filter_map(|d| records.get(&d).cloned()).collect();
+    let root_member = records.get(&root).cloned();
+    (root_member, members)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{identity_matches, TreeMember};
+    use super::{identity_matches, snapshot_end_tree, TreeMember};
     use std::collections::HashMap;
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -919,5 +958,43 @@ mod tests {
         assert_eq!(ok[0].pid, 201);
         assert!(skipped.is_empty());
         assert!(!ok.iter().any(|m| m.pid == 202), "new child must not be auto-included");
+    }
+
+    #[test]
+    fn end_tree_snapshot_reads_identity_once_and_ignores_later_change() {
+        // Mock source whose creation time for pid 201 changes between calls. Snapshot must read
+        // each pid once, freeze the first stamp, and refuse terminate when live differs.
+        use std::cell::RefCell;
+        use std::collections::HashMap as Map;
+        let per_pid_calls: RefCell<Map<u32, u32>> = RefCell::new(Map::new());
+        let parents: HashMap<u32, u32> = [(201, 200)].into_iter().collect();
+        let pids = [200u32, 201];
+        let (root, members) = snapshot_end_tree(200, &pids, &parents, |pid| {
+            let mut counts = per_pid_calls.borrow_mut();
+            let n = counts.entry(pid).or_insert(0);
+            *n += 1;
+            let call = *n;
+            drop(counts);
+            let created = match (pid, call) {
+                (200, 1) => Some(2000),
+                (201, 1) => Some(2010),
+                (201, _) => Some(9999), // second+ read — must not be used for the snapshot
+                _ => Some(0),
+            };
+            Some(("chrome.exe".to_owned(), created))
+        });
+        assert_eq!(*per_pid_calls.borrow().get(&200).unwrap_or(&0), 1);
+        assert_eq!(*per_pid_calls.borrow().get(&201).unwrap_or(&0), 1);
+        let root = root.expect("root");
+        assert_eq!(root.created, Some(2000));
+        assert_eq!(members, vec![TreeMember { pid: 201, name: "chrome.exe".into(), created: Some(2010) }]);
+
+        // Live process at execute now reports a different creation for 201.
+        let mut live = HashMap::new();
+        live.insert(201, ("chrome.exe".into(), Some(9999)));
+        let (ok, skipped) = plan_end_tree(&members, &live);
+        assert!(ok.is_empty(), "changed creation must never be terminated");
+        assert_eq!(skipped.len(), 1);
+        assert!(skipped[0].contains("started later") || skipped[0].contains("201"), "{}", skipped[0]);
     }
 }

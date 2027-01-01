@@ -209,10 +209,13 @@ impl ExportMap {
 
     /// Rewrites a disk-usage path so personal profile folders become placeholders.
     ///
+    /// Canonicalizes the path once (fold `/` and `\`, collapse repeats, keep `\\?\` /
+    /// `\\?\UNC\` / UNC prefixes), then runs every rule on path segments. Export paths use `\`.
+    ///
     /// Union of: known full profile paths, known profile roots (relocated ProfilesDirectory),
     /// and the generic `\Users\` / `\Documents and Settings\` segment rule on every drive and prefix.
     pub fn redact_path(&self, path: &str) -> String {
-        let mut out = path.to_owned();
+        let mut out = canonicalize_for_redaction(path);
         for (full, placeholder) in &self.by_path {
             let rewritten = replace_known_prefix(&out, full, placeholder);
             if rewritten != out {
@@ -303,7 +306,38 @@ fn is_users_root(path_lower: &str) -> bool {
 }
 
 pub fn normalize_path(p: &str) -> String {
-    p.trim().trim_end_matches(['\\', '/']).replace('/', "\\")
+    canonicalize_for_redaction(p)
+}
+
+/// Single redaction-entry shape: treat `/` and `\` as separators, collapse repeats, keep
+/// `\\?\`, `\\?\UNC\` and UNC `\\` prefixes, export with `\`.
+pub fn canonicalize_for_redaction(path: &str) -> String {
+    let folded = path.trim().replace('/', "\\");
+    if folded.is_empty() {
+        return String::new();
+    }
+    let lower = folded.to_ascii_lowercase();
+    let (prefix, rest) = if lower.starts_with(r"\\?\unc\") {
+        (r"\\?\UNC\", &folded[r"\\?\UNC\".len()..])
+    } else if lower.starts_with(r"\\?\") {
+        (r"\\?\", &folded[r"\\?\".len()..])
+    } else if lower.starts_with(r"\\") {
+        (r"\\", &folded[2..])
+    } else if let Some(rest) = folded.strip_prefix('\\') {
+        // Absolute POSIX path folded from `/tmp/...` → `\tmp\...`: keep the leading separator.
+        ("\\", rest)
+    } else {
+        ("", folded.as_str())
+    };
+    let segs: Vec<&str> = rest.split('\\').filter(|s| !s.is_empty()).collect();
+    if segs.is_empty() {
+        return prefix.trim_end_matches('\\').to_owned();
+    }
+    if prefix.is_empty() {
+        segs.join("\\")
+    } else {
+        format!("{prefix}{}", segs.join("\\"))
+    }
 }
 
 fn parent_path(p: &str) -> Option<String> {
@@ -366,30 +400,52 @@ fn redact_roots_in_path(path: &str, roots: &[String], mut placeholder: impl FnMu
     out
 }
 
-/// Generic rule: redact the segment after any `\Users\` or `\Documents and Settings\`
-/// (any drive, `Windows.old`, UNC, `\\?\` prefix). Used together with the profile catalog.
+/// Generic rule: redact the segment after any `Users` or `Documents and Settings` path segment
+/// (any drive, `Windows.old`, UNC, `\\?\` prefix). Operates on segments of an already-canonical
+/// `\` path (callers that may see `/` should run `canonicalize_for_redaction` first — `ExportMap::redact_path` does).
 pub fn redact_generic_users_segments(path: &str, mut placeholder: impl FnMut(&str) -> String) -> String {
-    const NEEDLES: &[&str] = &["\\users\\", "/users/", "\\documents and settings\\", "/documents and settings/"];
-    let mut out = String::with_capacity(path.len());
-    let mut rest = path;
-    loop {
-        let lower = rest.to_ascii_lowercase();
-        let hit = NEEDLES.iter().filter_map(|n| lower.find(n).map(|i| (i, n.len()))).min_by_key(|(i, _)| *i);
-        let Some((i, plen)) = hit else {
-            out.push_str(rest);
-            return out;
-        };
-        let after = i + plen;
-        out.push_str(&rest[..after]);
-        let tail = &rest[after..];
-        let end = tail.char_indices().find(|(_, c)| matches!(c, '\\' | '/')).map(|(i, _)| i).unwrap_or(tail.len());
-        let name = &tail[..end];
-        if name.is_empty() || well_known_profile_folder(name) || keep_export_placeholder(name) {
-            out.push_str(name);
+    let canon = if path.contains('/') { canonicalize_for_redaction(path) } else { path.to_owned() };
+    let (prefix, body) = split_device_prefix(&canon);
+    let mut segs: Vec<String> = body.split('\\').filter(|s| !s.is_empty()).map(|s| s.to_owned()).collect();
+    let mut i = 0;
+    while i + 1 < segs.len() {
+        let marker = segs[i].eq_ignore_ascii_case("Users") || segs[i].eq_ignore_ascii_case("Documents and Settings");
+        if marker {
+            let name = segs[i + 1].as_str();
+            if !name.is_empty() && !well_known_profile_folder(name) && !keep_export_placeholder(name) {
+                segs[i + 1] = placeholder(name);
+            }
+            i += 2;
         } else {
-            out.push_str(&placeholder(name));
+            i += 1;
         }
-        rest = &tail[end..];
+    }
+    join_device_prefix(prefix, &segs)
+}
+
+fn split_device_prefix(path: &str) -> (&str, &str) {
+    let lower = path.to_ascii_lowercase();
+    if lower.starts_with(r"\\?\unc\") {
+        (r"\\?\UNC\", &path[r"\\?\UNC\".len()..])
+    } else if lower.starts_with(r"\\?\") {
+        (r"\\?\", &path[r"\\?\".len()..])
+    } else if lower.starts_with(r"\\") {
+        (r"\\", &path[2..])
+    } else if let Some(rest) = path.strip_prefix('\\') {
+        ("\\", rest)
+    } else {
+        ("", path)
+    }
+}
+
+fn join_device_prefix(prefix: &str, segs: &[String]) -> String {
+    if segs.is_empty() {
+        return prefix.trim_end_matches('\\').to_owned();
+    }
+    if prefix.is_empty() {
+        segs.join("\\")
+    } else {
+        format!("{prefix}{}", segs.join("\\"))
     }
 }
 
@@ -579,10 +635,25 @@ mod tests {
             (r"\\server\share\Users\alex\y", r"\\server\share\Users\<profile>\y"),
             (r"C:\Documents and Settings\alex\My Documents", r"C:\Documents and Settings\<profile>\My Documents"),
             (r"D:\Users\Public\x", r"D:\Users\Public\x"),
+            // Mixed separators must canonicalize before rules run.
+            (r"D:/Backup/Documents and Settings\Alex Morgan", r"D:\Backup\Documents and Settings\<profile>"),
+            (r"D:\Backup\Documents and Settings/Alex Morgan/Desktop", r"D:\Backup\Documents and Settings\<profile>\Desktop"),
+            (r"D:/Users\\alex/Documents", r"D:\Users\<profile>\Documents"),
+            (r"//?/C:/Users/alex/x", r"\\?\C:\Users\<profile>\x"),
+            (r"//?/UNC/server/share/Users/alex/y", r"\\?\UNC\server\share\Users\<profile>\y"),
         ];
         for (input, want) in cases {
             assert_eq!(map.redact_path(input), want, "input={input}");
         }
+    }
+
+    #[test]
+    fn canonicalize_folds_mixed_separators_and_prefixes() {
+        assert_eq!(canonicalize_for_redaction(r"D:/Backup\\Users//alex"), r"D:\Backup\Users\alex");
+        assert_eq!(canonicalize_for_redaction(r"//?/C:/Users/dana"), r"\\?\C:\Users\dana");
+        assert_eq!(canonicalize_for_redaction(r"\\?\UNC\server\share\\Users"), r"\\?\UNC\server\share\Users");
+        assert_eq!(canonicalize_for_redaction(r"\\server//share\Users\alex"), r"\\server\share\Users\alex");
+        assert_eq!(canonicalize_for_redaction("/tmp/Profiles/Pat/Documents"), r"\tmp\Profiles\Pat\Documents");
     }
 
     #[test]
@@ -611,8 +682,24 @@ mod tests {
         assert!(!format!("{exported:?}").contains("Alex") && !format!("{exported:?}").contains("Morgan"));
     }
 
-    // Random trees with Users / Documents and Settings at any depth; every exported name equals
-    // the last segment of that node's already-redacted path.
+    fn mix_seps(path: &str, pattern: u8) -> String {
+        // Re-spell separators from a random bit pattern so every generated path can mix `/` and `\`.
+        let mut out = String::with_capacity(path.len());
+        let mut i = 0u32;
+        for c in path.chars() {
+            if c == '\\' || c == '/' {
+                let use_slash = ((pattern >> (i % 8)) & 1) == 1;
+                out.push(if use_slash { '/' } else { '\\' });
+                i = i.wrapping_add(1);
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    // Random trees with Users / Documents and Settings at any depth; mixed separators in every
+    // generated path; every exported name equals the last segment of the redacted path.
     proptest::proptest! {
         #[test]
         fn property_exported_names_match_redacted_path_segments(
@@ -648,26 +735,28 @@ mod tests {
                 Just("AppData".to_owned()),
                 "[A-Za-z][A-Za-z0-9 ]{0,12}",
             ],
+            sep_pat in any::<u8>(),
         ) {
             prop_assume!(!well_known_profile_folder(&profile));
             prop_assume!(!profile.eq_ignore_ascii_case("Users"));
             prop_assume!(!profile.eq_ignore_ascii_case("Documents and Settings"));
             prop_assume!(!child.eq_ignore_ascii_case(&profile) && !grand.eq_ignore_ascii_case(&profile));
             prop_assume!(nest.iter().all(|s| !s.eq_ignore_ascii_case(&profile)));
-            let mut path = prefix.trim_end_matches('\\').to_owned();
+            let mut path = prefix.trim_end_matches(['\\', '/']).to_owned();
             for seg in &nest {
                 path = format!(r"{path}\{seg}");
             }
-            let marker_path = format!(r"{path}\{marker}");
-            let profile_path = format!(r"{marker_path}\{profile}");
-            let child_path = format!(r"{profile_path}\{child}");
-            let grand_path = format!(r"{child_path}\{grand}");
+            let marker_path = mix_seps(&format!(r"{path}\{marker}"), sep_pat);
+            let profile_path = mix_seps(&format!(r"{}\{}", canonicalize_for_redaction(&marker_path), profile), sep_pat.wrapping_add(1));
+            let child_path = mix_seps(&format!(r"{}\{}", canonicalize_for_redaction(&profile_path), child), sep_pat.wrapping_add(2));
+            let grand_path = mix_seps(&format!(r"{}\{}", canonicalize_for_redaction(&child_path), grand), sep_pat.wrapping_add(3));
             let tree = dir(
                 &marker,
                 &marker_path,
                 vec![dir(&profile, &profile_path, vec![dir(&child, &child_path, vec![dir(&grand, &grand_path, vec![])])])],
             );
-            let map = ExportMap::build(std::slice::from_ref(&profile_path), Some(profile_path.as_str()), &tree);
+            let catalog = canonicalize_for_redaction(&profile_path);
+            let map = ExportMap::build(std::slice::from_ref(&catalog), Some(catalog.as_str()), &tree);
             let mut exported = tree;
             redact_disk_tree(&mut exported, &map);
             assert_names_match_redacted_paths(&exported);
@@ -680,6 +769,7 @@ mod tests {
                 profile_node.path
             );
             prop_assert_eq!(profile_node.name.as_str(), last_path_segment(&profile_node.path));
+            prop_assert!(!profile_node.path.contains('/'), "export must use backslash: {}", profile_node.path);
         }
     }
 
