@@ -230,12 +230,9 @@ pub fn sun_at<'a>(root: &'a SunNode, path: &[usize]) -> Option<&'a SunNode> {
 }
 
 fn lighten(c: Color32, ring: usize) -> Color32 {
-    let base = if theme::is_light() {
-        crate::theme::lerp_color(c, Color32::WHITE, 0.45)
-    } else {
-        crate::theme::lerp_color(c, Color32::BLACK, 0.4)
-    };
-    crate::theme::lerp_color(base, if theme::is_light() { Color32::WHITE } else { Color32::BLACK }, 0.12 * ring as f32)
+    let base =
+        if theme::is_light() { crate::theme::lerp_color(c, theme::CARD(), 0.45) } else { crate::theme::lerp_color(c, theme::BG(), 0.4) };
+    crate::theme::lerp_color(base, if theme::is_light() { theme::CARD() } else { theme::BG() }, 0.12 * ring as f32)
 }
 
 #[derive(Clone)]
@@ -404,7 +401,7 @@ pub fn bar_list(ui: &mut Ui, id: &str, tiles: &[Tile]) -> TileClick {
         p.rect_filled(bar, CornerRadius::same(4), theme::TRACK());
         let mut f = bar;
         f.set_width((bar.width() * bar_fraction(t.value, max)).max(2.0));
-        let col = if theme::is_light() { crate::theme::lerp_color(t.color, Color32::WHITE, 0.15) } else { t.color };
+        let col = if theme::is_light() { crate::theme::lerp_color(t.color, theme::CARD(), 0.15) } else { t.color };
         p.rect_filled(f, CornerRadius::same(4), col);
         // Right-aligned value with a smaller muted unit, then the share.
         let share = if total > 0.0 { t.value * 100.0 / total } else { 0.0 };

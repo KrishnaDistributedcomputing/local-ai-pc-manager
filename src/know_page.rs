@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
+use eframe::egui::{self, Align, Layout, RichText, Ui};
 
 use crate::icons as icon;
 use crate::know_ingest::{self, KnowConfig};
@@ -397,7 +397,7 @@ impl App {
                     }
                     None => format!("Starting the download… {secs} s"),
                 };
-                ui.add(egui::ProgressBar::new(frac).text(RichText::new(text).color(Color32::WHITE)));
+                ui.add(egui::ProgressBar::new(frac).text(RichText::new(text).color(theme::ON_ACCENT())));
                 ui.label(caption(format!(
                     "{} · this can take a few minutes; you can leave this page.",
                     if p.status.is_empty() { "connecting" } else { &p.status }
@@ -542,7 +542,7 @@ impl App {
                                 format!(" · {}", crate::safety::clip_text(&prog.current, 60))
                             }
                         ))
-                        .color(Color32::WHITE),
+                        .color(theme::ON_ACCENT()),
                     ),
                 );
                 ui.label(caption("Runs at low priority. Pausing keeps what is done so far."));

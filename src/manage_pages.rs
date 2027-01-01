@@ -141,7 +141,7 @@ fn error_card(ui: &mut Ui, what: &str, e: &str) {
 
 fn level_color(l: Level) -> Color32 {
     match l {
-        Level::Critical => Color32::from_rgb(244, 63, 94),
+        Level::Critical => RED(),
         Level::Error => RED(),
         Level::Warning => AMBER(),
         Level::AuditFailure => VIOLET(),
@@ -1536,7 +1536,7 @@ impl App {
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    let b = egui::Button::new(RichText::new(&c.button).color(Color32::WHITE).family(theme::semibold_family()))
+                    let b = egui::Button::new(RichText::new(&c.button).color(theme::ON_ACCENT()).family(theme::semibold_family()))
                         .fill(if c.danger { RED().gamma_multiply(0.75) } else { ACCENT().gamma_multiply(0.9) });
                     if ui.add(b).clicked() {
                         go = true;

@@ -1,4 +1,7 @@
-//! Fonts, dark theme and the small custom widgets (cards, gauges, charts, bars, pills).
+//! Fonts, Fluent palette (light / dark) and the small custom widgets (cards, gauges, charts, bars, pills).
+//!
+//! Colour tokens live only in this module. Other UI code uses the helpers below (`BG()`, `ACCENT()`, …)
+//! so a hard-coded `Color32::from_rgb` outside here fails `tools/lint_colors.py`.
 
 #![forbid(unsafe_code)]
 use std::collections::VecDeque;
@@ -20,7 +23,7 @@ use crate::procs::Sample;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 // ---------------------------------------------------------------------------------------------
-// Appearance: Light (default), Dark, or follow Windows (System).
+// Appearance: Light (default), Dark, or Same as Windows.
 // ---------------------------------------------------------------------------------------------
 
 /// What the user picked. Light is the default on first run and when nothing was saved.
@@ -29,6 +32,7 @@ pub enum ThemePref {
     #[default]
     Light,
     Dark,
+    /// Follow the Windows (or host) app colour mode.
     System,
 }
 
@@ -39,7 +43,16 @@ impl ThemePref {
         match self {
             ThemePref::Light => "Light",
             ThemePref::Dark => "Dark",
-            ThemePref::System => "System",
+            ThemePref::System => "Same as Windows",
+        }
+    }
+
+    /// One-word form written to appearance.txt (`system` for Same as Windows).
+    fn file_word(self) -> &'static str {
+        match self {
+            ThemePref::Light => "light",
+            ThemePref::Dark => "dark",
+            ThemePref::System => "system",
         }
     }
 
@@ -52,12 +65,12 @@ impl ThemePref {
     }
 }
 
-/// Reads a saved preference. Only "light", "dark" or "system" (case-insensitive, trimmed) count;
+/// Reads a saved preference. "light", "dark", "system" or "same as windows" count;
 /// anything else, including an empty file, is treated as unset and gives Light.
 pub fn parse_pref(text: Option<&str>) -> ThemePref {
     match text.map(|t| t.trim().trim_start_matches('\u{feff}').trim().to_ascii_lowercase()).as_deref() {
         Some("dark") => ThemePref::Dark,
-        Some("system") => ThemePref::System,
+        Some("system") | Some("same as windows") => ThemePref::System,
         _ => ThemePref::Light,
     }
 }
@@ -113,7 +126,7 @@ pub fn load_preference() -> ThemePref {
 
 /// Saves the preference. Called only when the user picks one.
 pub fn save_preference(p: ThemePref) -> Result<(), String> {
-    crate::agents::write_atomic(&appearance_path(), p.label().to_ascii_lowercase().as_str())
+    crate::agents::write_atomic(&appearance_path(), p.file_word())
 }
 
 /// Sets the preference for this run and applies the colours. Returns true if the colours changed.
@@ -237,31 +250,101 @@ macro_rules! palette {
     };
 }
 
+// Fluent tokens from the Claude Design prototype (dark RGB, light RGB).
 palette! {
-    BG = (15, 17, 21), (243, 243, 243);
-    SIDEBAR = (19, 22, 27), (249, 249, 249);
-    CARD = (23, 26, 33), (255, 255, 255);
-    CARD_HOVER = (30, 34, 43), (236, 239, 245);
-    BORDER = (36, 41, 52), (229, 229, 229);
-    TRACK = (38, 43, 54), (226, 230, 238);
-    TEXT = (232, 234, 240), (24, 28, 36);
-    MUTED = (172, 180, 196), (82, 92, 110);
-    FAINT = (138, 147, 165), (104, 114, 132);
-    ACCENT = (96, 165, 250), (0, 95, 184);
-    TEAL = (45, 212, 191), (13, 148, 136);
-    GREEN = (52, 211, 153), (4, 130, 92);
-    AMBER = (251, 191, 36), (166, 108, 0);
-    RED = (248, 113, 113), (206, 38, 38);
-    VIOLET = (167, 139, 250), (116, 64, 222);
+    // Window / panel surfaces
+    BG = (29, 31, 34), (239, 242, 246);           // #1d1f22 / #eff2f6
+    SOFT = (35, 38, 41), (246, 248, 250);         // #232629 / #f6f8fa — sidebar, table headers
+    CARD = (41, 44, 48), (255, 255, 255);         // #292c30 / #ffffff
+    CARD_HOVER = (53, 58, 64), (230, 234, 240);   // #353a40 / #e6eaf0
+    PICK = (31, 64, 88), (223, 236, 249);         // #1f4058 / #dfecf9 — selected row / nav pill
+    BORDER = (59, 63, 69), (221, 226, 232);       // #3b3f45 / #dde2e8 — line
+    CTL = (90, 97, 106), (195, 202, 211);         // #5a616a / #c3cad3 — control borders
+    TRACK = (68, 74, 82), (223, 228, 234);        // #444a52 / #dfe4ea
+    // Text
+    TEXT = (245, 246, 248), (26, 29, 33);         // #f5f6f8 / #1a1d21
+    MUTED = (188, 195, 204), (86, 94, 105);       // #bcc3cc / #565e69
+    FAINT = (188, 195, 204), (86, 94, 105);       // same as mute (secondary)
+    // Accent and status (red = danger only)
+    ACCENT = (98, 198, 255), (0, 95, 184);        // #62c6ff / #005fb8
+    ON_ACCENT = (6, 36, 58), (255, 255, 255);     // #06243a / #ffffff
+    GREEN = (123, 216, 163), (11, 106, 60);       // good #7bd8a3 / #0b6a3c
+    AMBER = (255, 195, 107), (138, 75, 0);        // warn #ffc36b / #8a4b00
+    RED = (255, 163, 155), (179, 38, 30);         // bad #ffa39b / #b3261e
+    WARN_BG = (67, 52, 27), (255, 241, 214);      // #43341b / #fff1d6
+    BAD_BG = (74, 38, 36), (253, 234, 234);       // #4a2624 / #fdeaea
+    GOOD_BG = (32, 58, 44), (230, 245, 236);      // soft tint for good chips
+    // Chart extras (still theme-owned; not hard-coded at call sites)
+    TEAL = (123, 216, 163), (11, 106, 60);
+    VIOLET = (98, 198, 255), (0, 95, 184);
+    // Heatmap stops (idle → busy). Red only at the hot end.
+    HEAT_LOW = (28, 44, 68), (226, 237, 250);
+    HEAT_MID = (40, 84, 140), (150, 190, 235);
+    HEAT_WARN = (176, 132, 36), (245, 190, 80);
+    HEAT_HOT = (214, 70, 66), (226, 84, 76);
+    // Illustration banner: art stays light in both themes; text is dark on that art.
+    ART_BG = (243, 243, 243), (243, 243, 243);
+    ART_TEXT = (24, 28, 36), (24, 28, 36);
+    ART_MUTE = (70, 80, 98), (70, 80, 98);
 }
 
-/// White on dark cards; the normal text colour in light mode (white would vanish).
+/// Sidebar fill: soft surface from the Fluent palette.
+#[allow(non_snake_case)]
+pub fn SIDEBAR() -> Color32 {
+    SOFT()
+}
+
+/// Emphasised body text (same as TEXT — the Fluent text token already contrasts on both themes).
 pub fn strong_text() -> Color32 {
+    TEXT()
+}
+
+/// Text colour that stays readable on a heat tile.
+pub fn heat_text(frac: f32) -> Color32 {
     if is_light() {
-        TEXT()
+        if frac > 0.92 {
+            ON_ACCENT()
+        } else {
+            ART_TEXT()
+        }
     } else {
-        Color32::WHITE
+        TEXT()
     }
+}
+
+/// Green (idle) to amber to red (busy), readable on both themes. Red means danger / hot only.
+pub fn heat_color(frac: f32) -> Color32 {
+    let f = frac.clamp(0.0, 1.0);
+    if f < 0.70 {
+        lerp_color(HEAT_LOW(), HEAT_MID(), f / 0.70)
+    } else if f < 0.80 {
+        lerp_color(HEAT_MID(), HEAT_WARN(), (f - 0.70) / 0.10)
+    } else if f < 0.90 {
+        HEAT_WARN()
+    } else {
+        lerp_color(HEAT_WARN(), HEAT_HOT(), (f - 0.90) / 0.10)
+    }
+}
+
+/// Palette for treemap tiles: theme-owned accents with gentle variation.
+pub fn tile_palette(i: usize) -> Color32 {
+    let light = is_light();
+    let c: [(u8, u8, u8); 8] = if light {
+        [(0, 95, 184), (11, 106, 60), (98, 198, 255), (138, 75, 0), (13, 148, 136), (179, 38, 30), (70, 110, 180), (150, 90, 40)]
+    } else {
+        [
+            (98, 198, 255),
+            (123, 216, 163),
+            (167, 139, 250),
+            (255, 195, 107),
+            (52, 211, 153),
+            (255, 163, 155),
+            (129, 160, 230),
+            (214, 160, 100),
+        ]
+    };
+    let (r, g, b) = c[i % c.len()];
+    Color32::from_rgb(r, g, b)
 }
 
 /// A fixed dark-theme colour used as a surface, mapped to its light equivalent in light mode.
@@ -339,19 +422,19 @@ fn load_fonts(ctx: &egui::Context) {
 pub fn apply_theme(ctx: &egui::Context) {
     load_fonts(ctx);
 
-    let light = is_light();
-    let mut v = if light { egui::Visuals::light() } else { egui::Visuals::dark() };
+    let mut v = if is_light() { egui::Visuals::light() } else { egui::Visuals::dark() };
+    // Window bg with card surfaces; ~8 px corners; 1 px line borders; no heavy shadows.
     v.panel_fill = BG();
     v.window_fill = CARD();
-    v.extreme_bg_color = surface([12, 14, 18], [255, 255, 255]);
-    v.faint_bg_color = surface([22, 25, 32], [247, 248, 250]);
+    v.extreme_bg_color = CARD();
+    v.faint_bg_color = SOFT();
     v.code.bg_color = TRACK();
     v.window_stroke = Stroke::new(1.0_f32, BORDER());
-    v.window_corner_radius = CornerRadius::same(14);
-    v.menu_corner_radius = CornerRadius::same(10);
-    v.window_shadow = Shadow { offset: [0, 10], blur: 32, spread: 0, color: Color32::from_black_alpha(if light { 40 } else { 140 }) };
-    v.popup_shadow = Shadow { offset: [0, 6], blur: 20, spread: 0, color: Color32::from_black_alpha(if light { 36 } else { 120 }) };
-    v.selection.bg_fill = ACCENT().gamma_multiply(0.22);
+    v.window_corner_radius = CornerRadius::same(8);
+    v.menu_corner_radius = CornerRadius::same(8);
+    v.window_shadow = Shadow::NONE;
+    v.popup_shadow = Shadow::NONE;
+    v.selection.bg_fill = PICK();
     v.selection.stroke = Stroke::new(1.0_f32, ACCENT());
     v.hyperlink_color = ACCENT();
     v.override_text_color = Some(TEXT());
@@ -360,31 +443,31 @@ pub fn apply_theme(ctx: &egui::Context) {
     // egui_extras 0.38 tables ignore item_spacing and pad cells with `table.cell_margin` instead;
     // 8 px top/bottom reproduces the 0.31 row pitch (row height + 16).
     v.table.cell_margin = Margin::symmetric(6, 9);
-    let r = CornerRadius::same(6);
+    let r = CornerRadius::same(8);
     v.widgets.noninteractive.bg_fill = CARD();
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER());
     v.widgets.noninteractive.corner_radius = r;
+    // Secondary controls: card fill with ctl border. Primary active uses accent + on-accent text.
     for (w, fill) in [
-        (&mut v.widgets.inactive, surface([34, 39, 50], [251, 251, 251])),
-        (&mut v.widgets.hovered, surface([44, 51, 66], [245, 245, 245])),
-        (&mut v.widgets.active, ACCENT().gamma_multiply(0.45)),
-        (&mut v.widgets.open, surface([44, 51, 66], [245, 245, 245])),
+        (&mut v.widgets.inactive, CARD()),
+        (&mut v.widgets.hovered, CARD_HOVER()),
+        (&mut v.widgets.active, ACCENT()),
+        (&mut v.widgets.open, CARD_HOVER()),
     ] {
         w.weak_bg_fill = fill;
         w.bg_fill = fill;
         w.corner_radius = r;
-        w.bg_stroke = Stroke::NONE;
+        w.bg_stroke = Stroke::new(1.0_f32, CTL());
     }
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT().gamma_multiply(0.55));
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT());
     v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT());
     // Widget text (checkbox and radio labels, collapsing headers, buttons) takes its colour from
-    // these strokes, not from override_text_color. egui's defaults are mid-grey, which read as
-    // "disabled" on the dark cards.
-    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, surface([214, 219, 230], [45, 52, 66]));
+    // these strokes, not from override_text_color.
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, MUTED());
     v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT());
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, surface([52, 58, 72], [209, 209, 209]));
-    v.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, if light { Color32::BLACK } else { Color32::WHITE });
-    v.widgets.active.fg_stroke = Stroke::new(2.0_f32, if light { Color32::BLACK } else { Color32::WHITE });
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, CTL());
+    v.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, TEXT());
+    v.widgets.active.fg_stroke = Stroke::new(2.0_f32, ON_ACCENT());
     v.widgets.open.fg_stroke = Stroke::new(1.0_f32, TEXT());
     v.widgets.hovered.expansion = 0.0;
     v.widgets.active.expansion = 0.0;
@@ -530,16 +613,16 @@ pub fn unit_width(p: &egui::Painter, text: &str, size: f32) -> f32 {
 // Containers
 // ---------------------------------------------------------------------------------------------
 
-/// Soft, low elevation: a hairline and a faint drop, like Windows 11 cards.
+/// Cards use a 1 px line only — no heavy drop shadow (Fluent calm density).
 pub fn card_shadow() -> Shadow {
-    Shadow { offset: [0, 2], blur: 8, spread: 0, color: Color32::from_black_alpha(if is_light() { 16 } else { 90 }) }
+    Shadow::NONE
 }
 
 pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     Frame::new()
         .fill(CARD())
         .stroke(Stroke::new(1.0_f32, BORDER()))
-        .corner_radius(CornerRadius::same(10))
+        .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::same(18))
         .shadow(card_shadow())
         .show(ui, |ui| {
@@ -565,10 +648,19 @@ pub fn card_eq<R>(ui: &mut Ui, group: &str, idx: usize, add: impl FnOnce(&mut Ui
 
 /// A tinted notice box (amber for warnings).
 pub fn notice<R>(ui: &mut Ui, color: Color32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let fill = if color == AMBER() {
+        WARN_BG()
+    } else if color == RED() {
+        BAD_BG()
+    } else if color == GREEN() {
+        GOOD_BG()
+    } else {
+        color.gamma_multiply(0.12)
+    };
     Frame::new()
-        .fill(color.gamma_multiply(0.10))
-        .stroke(Stroke::new(1.0_f32, color.gamma_multiply(0.35)))
-        .corner_radius(CornerRadius::same(10))
+        .fill(fill)
+        .stroke(Stroke::new(1.0_f32, color.gamma_multiply(0.45)))
+        .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::symmetric(14, 12))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -592,7 +684,7 @@ pub fn take_explain_request(ctx: &egui::Context) -> bool {
 
 pub fn how_it_works_button(ui: &mut Ui) -> bool {
     let label = format!("{}  How it works", crate::icons::INFO);
-    ui.add(egui::Button::new(RichText::new(label).color(TEXT()).size(13.0)).fill(CARD()).stroke(Stroke::new(1.0_f32, BORDER())))
+    ui.add(egui::Button::new(RichText::new(label).color(TEXT()).size(13.0)).fill(CARD()).stroke(Stroke::new(1.0_f32, CTL())))
         .on_hover_text("How this page works")
         .clicked()
 }
@@ -604,7 +696,20 @@ pub fn icon_badge(ui: &mut Ui, icon: &str, color: Color32, size: f32) {
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon, FontId::proportional(size * 0.5), color);
 }
 
-/// A capsule label, optionally with a leading icon.
+/// Fill behind a status chip: good / warn / bad use the tinted token backgrounds.
+pub fn status_chip_bg(color: Color32) -> Color32 {
+    if color == AMBER() {
+        WARN_BG()
+    } else if color == RED() {
+        BAD_BG()
+    } else if color == GREEN() {
+        GOOD_BG()
+    } else {
+        color.gamma_multiply(0.16)
+    }
+}
+
+/// A capsule label, optionally with a leading icon. Status colours sit on tinted backgrounds.
 pub fn pill(ui: &mut Ui, icon: Option<&str>, text: &str, color: Color32) {
     let font = FontId::new(12.5, semibold_family());
     let text_galley = ui.painter().layout_no_wrap(text.to_owned(), font, color);
@@ -613,7 +718,7 @@ pub fn pill(ui: &mut Ui, icon: Option<&str>, text: &str, color: Color32) {
     let size = Vec2::new(text_galley.size().x + icon_w + 20.0, 24.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(12), color.gamma_multiply(0.16));
+    p.rect_filled(rect, CornerRadius::same(8), status_chip_bg(color));
     let mut x = rect.left() + 10.0;
     if let Some(g) = icon_galley {
         let w = g.size().x;
@@ -777,7 +882,7 @@ pub fn chart(ui: &mut Ui, id: &str, history: &VecDeque<Sample>, height: f32, y_m
     Frame::new()
         .fill(surface([18, 21, 27], [248, 249, 252]))
         .stroke(Stroke::new(1.0_f32, BORDER()))
-        .corner_radius(CornerRadius::same(10))
+        .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::symmetric(6, 6))
         .show(ui, |ui| {
             Plot::new(id.to_owned())
@@ -796,7 +901,7 @@ pub fn chart(ui: &mut Ui, id: &str, history: &VecDeque<Sample>, height: f32, y_m
                 .include_y(0.0)
                 .include_y(y_max)
                 .y_grid_spacer(move |_| (1..4).map(|i| GridMark { value: y_max * f64::from(i) / 4.0, step_size: y_max / 4.0 }).collect())
-                .cursor_color(if is_light() { Color32::from_black_alpha(60) } else { Color32::from_white_alpha(70) })
+                .cursor_color(MUTED().gamma_multiply(0.55))
                 .label_formatter(move |pos| {
                     Some(match pos {
                         HoverPosition::NearDataPoint { plot_name, position, .. } => format!("{plot_name}  {}", fmt(position.y)),
@@ -864,16 +969,25 @@ pub fn page_header(ui: &mut Ui, icon: &str, title: &str, subtitle: &str, mut rig
     ui.add_space(8.0);
 }
 
-/// A filled accent button for the main action on a page.
+/// Primary action: accent fill with on-accent text.
 pub fn primary_button(ui: &mut Ui, enabled: bool, text: impl Into<String>) -> egui::Response {
+    let label = text.into();
+    let fg = if enabled { ON_ACCENT() } else { FAINT() };
+    let fill = if enabled { ACCENT() } else { TRACK() };
     ui.add_enabled(
         enabled,
-        egui::Button::new(RichText::new(text.into()).color(Color32::WHITE).family(semibold_family())).fill(if enabled {
-            ACCENT().gamma_multiply(0.9)
-        } else {
-            TRACK()
-        }),
+        egui::Button::new(RichText::new(label).color(fg).family(semibold_family()))
+            .fill(fill)
+            .stroke(Stroke::new(1.0_f32, if enabled { ACCENT() } else { CTL() })),
     )
+}
+
+/// Secondary action: card fill with a ctl border.
+#[allow(dead_code)]
+pub fn secondary_button(ui: &mut Ui, enabled: bool, text: impl Into<String>) -> egui::Response {
+    let label = text.into();
+    let fg = if enabled { TEXT() } else { FAINT() };
+    ui.add_enabled(enabled, egui::Button::new(RichText::new(label).color(fg)).fill(CARD()).stroke(Stroke::new(1.0_f32, CTL())))
 }
 
 /// Summary tile: icon, small label, large value and an optional caption.
@@ -973,12 +1087,12 @@ pub fn disclosure(ui: &mut Ui, open: &mut bool, label: &str) -> bool {
 }
 
 /// A destructive action (End process, uninstall, delete): red outline and red text so it stands apart
-/// from ordinary buttons. It still opens the usual confirmation.
+/// from ordinary buttons. It still opens the usual confirmation. Red means danger only.
 pub fn danger_button(ui: &mut Ui, enabled: bool, label: &str) -> egui::Response {
     let text = if enabled { RED() } else { FAINT() };
     let b = egui::Button::new(RichText::new(label).color(text).family(semibold_family()))
-        .fill(if enabled { RED().gamma_multiply(0.08) } else { Color32::TRANSPARENT })
-        .stroke(Stroke::new(1.0_f32, if enabled { RED().gamma_multiply(0.55) } else { BORDER() }));
+        .fill(if enabled { BAD_BG() } else { Color32::TRANSPARENT })
+        .stroke(Stroke::new(1.0_f32, if enabled { RED() } else { BORDER() }));
     ui.add_enabled(enabled, b)
 }
 
@@ -1041,10 +1155,77 @@ mod appearance_tests {
         assert_eq!(parse_pref(Some("\u{feff}dark")), ThemePref::Dark);
         assert_eq!(parse_pref(Some("light")), ThemePref::Light);
         assert_eq!(parse_pref(Some("system")), ThemePref::System);
+        assert_eq!(parse_pref(Some("same as windows")), ThemePref::System);
+        assert_eq!(ThemePref::System.label(), "Same as Windows");
+        assert_eq!(ThemePref::System.file_word(), "system");
         assert!(!resolve(ThemePref::Dark, true));
         assert!(resolve(ThemePref::System, true));
         assert!(!resolve(ThemePref::System, false));
         assert!(resolve(ThemePref::Light, false));
+    }
+}
+
+#[cfg(test)]
+mod contrast_tests {
+    use super::*;
+
+    /// WCAG relative luminance for an sRGB colour.
+    fn relative_luminance(c: Color32) -> f64 {
+        fn chan(u: u8) -> f64 {
+            let s = f64::from(u) / 255.0;
+            if s <= 0.03928 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
+        }
+        0.2126 * chan(c.r()) + 0.7152 * chan(c.g()) + 0.0722 * chan(c.b())
+    }
+
+    fn contrast_ratio(fg: Color32, bg: Color32) -> f64 {
+        let (l1, l2) = (relative_luminance(fg), relative_luminance(bg));
+        let (hi, lo) = if l1 > l2 { (l1, l2) } else { (l2, l1) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    fn with_light(light: bool, f: impl FnOnce()) {
+        let prev = LIGHT.swap(light, Ordering::Relaxed);
+        f();
+        LIGHT.store(prev, Ordering::Relaxed);
+    }
+
+    fn assert_aa(name: &str, fg: Color32, bg: Color32) {
+        let ratio = contrast_ratio(fg, bg);
+        assert!(ratio >= 4.5, "{name}: contrast {ratio:.2} < 4.5 (fg={fg:?} bg={bg:?})");
+    }
+
+    fn check_pairs(theme_name: &str) {
+        for (name, fg, bg) in [
+            ("text on bg", TEXT(), BG()),
+            ("text on card", TEXT(), CARD()),
+            ("text on soft", TEXT(), SOFT()),
+            ("mute on bg", MUTED(), BG()),
+            ("mute on card", MUTED(), CARD()),
+            ("mute on soft", MUTED(), SOFT()),
+            ("good on goodbg", GREEN(), GOOD_BG()),
+            ("warn on warnbg", AMBER(), WARN_BG()),
+            ("bad on badbg", RED(), BAD_BG()),
+            ("on-accent on accent", ON_ACCENT(), ACCENT()),
+            ("accent on card", ACCENT(), CARD()),
+            ("accent on bg", ACCENT(), BG()),
+        ] {
+            assert_aa(&format!("{theme_name}/{name}"), fg, bg);
+        }
+    }
+
+    #[test]
+    fn fluent_light_palette_meets_wcag_aa() {
+        with_light(true, || check_pairs("light"));
+    }
+
+    #[test]
+    fn fluent_dark_palette_meets_wcag_aa() {
+        with_light(false, || check_pairs("dark"));
     }
 }
 

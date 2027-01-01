@@ -847,7 +847,7 @@ impl App {
                         }
                         for a in &self.alerts.active {
                             egui::Frame::new()
-                                .fill(AMBER().gamma_multiply(0.09))
+                                .fill(theme::WARN_BG())
                                 .stroke(Stroke::new(1.0_f32, AMBER().gamma_multiply(0.35)))
                                 .corner_radius(CornerRadius::same(10))
                                 .inner_margin(egui::Margin::same(12))
@@ -942,10 +942,10 @@ fn meter_bar(ui: &mut Ui, frac: f32, color: Color32) {
 
 fn brand(name: &str) -> (&'static str, Color32) {
     match name {
-        "Google Chrome" => ("C", Color32::from_rgb(66, 133, 244)),
-        "Microsoft Edge" => ("E", Color32::from_rgb(0, 172, 193)),
-        "Mozilla Firefox" => ("F", Color32::from_rgb(255, 128, 0)),
-        _ => ("B", Color32::from_rgb(251, 84, 43)),
+        "Google Chrome" => ("C", Color32::from_rgb(66, 133, 244)), // lint-colors: allow browser brand colour
+        "Microsoft Edge" => ("E", Color32::from_rgb(0, 172, 193)), // lint-colors: allow browser brand colour
+        "Mozilla Firefox" => ("F", Color32::from_rgb(255, 128, 0)), // lint-colors: allow browser brand colour
+        _ => ("B", Color32::from_rgb(251, 84, 43)),                // lint-colors: allow browser brand colour
     }
 }
 
@@ -976,7 +976,7 @@ fn browser_tile(ui: &mut Ui, name: &str, tex: Option<&egui::TextureHandle>, path
         }
         None => {
             p.circle_filled(c, 40.0, color);
-            p.text(c + Vec2::new(0.0, 1.0), Align2::CENTER_CENTER, letter, FontId::new(38.0, theme::semibold_family()), Color32::WHITE);
+            p.text(c + Vec2::new(0.0, 1.0), Align2::CENTER_CENTER, letter, FontId::new(38.0, theme::semibold_family()), theme::ON_ACCENT());
         }
     }
     p.text(rect.center_top() + Vec2::new(0.0, 142.0), Align2::CENTER_CENTER, name, FontId::new(16.0, theme::semibold_family()), TEXT());

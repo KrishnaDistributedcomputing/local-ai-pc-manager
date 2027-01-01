@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Pos2, Rect as ERect, Sense, Stroke, StrokeKind, Ui, Vec2};
 
-use crate::theme::{self, caption, lerp_color, ACCENT, AMBER, BORDER, CARD, GREEN, MUTED, RED, TEXT, TRACK};
+use crate::theme::{self, caption, lerp_color, ACCENT, AMBER, ART_TEXT, BG, BORDER, CARD, GREEN, MUTED, RED, TEXT, TRACK};
 use crate::viz::{self, Rect};
 
 fn er(r: Rect) -> ERect {
@@ -52,44 +52,6 @@ pub fn animated(ui: &Ui, key: egui::Id, target: f32) -> f32 {
     next
 }
 
-/// Green (idle) to amber to red (busy), readable on both themes.
-pub fn heat_color(frac: f32) -> Color32 {
-    // Neutral/blue at normal load, amber from 75%, red from 90%.
-    let f = frac.clamp(0.0, 1.0);
-    let (low, normal, warn, hot) = if theme::is_light() {
-        (
-            Color32::from_rgb(226, 237, 250),
-            Color32::from_rgb(150, 190, 235),
-            Color32::from_rgb(245, 190, 80),
-            Color32::from_rgb(226, 84, 76),
-        )
-    } else {
-        (Color32::from_rgb(28, 44, 68), Color32::from_rgb(40, 84, 140), Color32::from_rgb(176, 132, 36), Color32::from_rgb(214, 70, 66))
-    };
-    if f < 0.70 {
-        lerp_color(low, normal, f / 0.70)
-    } else if f < 0.80 {
-        lerp_color(normal, warn, (f - 0.70) / 0.10)
-    } else if f < 0.90 {
-        warn
-    } else {
-        lerp_color(warn, hot, (f - 0.90) / 0.10)
-    }
-}
-
-/// Text colour that stays readable on a heat tile.
-fn heat_text(frac: f32) -> Color32 {
-    if theme::is_light() {
-        if frac > 0.92 {
-            Color32::WHITE
-        } else {
-            Color32::from_rgb(24, 28, 36)
-        }
-    } else {
-        Color32::from_rgb(236, 238, 244)
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // CPU core heatmap
 // ---------------------------------------------------------------------------------------------
@@ -116,9 +78,9 @@ pub fn core_heatmap(ui: &mut Ui, id: &str, cores: &[f32]) {
             ERect::from_min_size(Pos2::new(rect.min.x + c as f32 * (tile + gap), rect.min.y + r as f32 * (h + gap)), Vec2::new(tile, h));
         let resp = ui.interact(t, egui::Id::unique((id, "core_tile", i)), Sense::hover());
         let p = ui.painter();
-        p.rect_filled(t, CornerRadius::same(8), heat_color(v / 100.0));
+        p.rect_filled(t, CornerRadius::same(8), theme::heat_color(v / 100.0));
         p.rect_stroke(t, CornerRadius::same(8), Stroke::new(1.0_f32, BORDER()), StrokeKind::Inside);
-        let tc = heat_text(v / 100.0);
+        let tc = theme::heat_text(v / 100.0);
         if h >= 40.0 && tile >= 44.0 {
             p.text(
                 t.center() - Vec2::new(0.0, 7.0),
@@ -154,7 +116,7 @@ fn legend_scale(ui: &mut Ui, left: &str, right: &str) {
             ui.painter().rect_filled(
                 ERect::from_min_max(Pos2::new(x0, r.min.y), Pos2::new(x1 + 0.5, r.max.y)),
                 CornerRadius::ZERO,
-                heat_color(i as f32 / (n - 1) as f32),
+                theme::heat_color(i as f32 / (n - 1) as f32),
             );
         }
         ui.label(caption(right));
@@ -253,11 +215,11 @@ pub fn bubble_map(ui: &mut Ui, id: &str, bubbles: &[Bubble], height: f32, select
             continue;
         }
         let frac = (b.cpu / 60.0).clamp(0.0, 1.0);
-        let base = if b.cpu < 1.0 { ACCENT() } else { heat_color(frac) };
-        let fill = if theme::is_light() { lerp_color(base, Color32::WHITE, 0.35) } else { lerp_color(base, Color32::BLACK, 0.25) };
+        let base = if b.cpu < 1.0 { ACCENT() } else { theme::heat_color(frac) };
+        let fill = if theme::is_light() { lerp_color(base, CARD(), 0.35) } else { lerp_color(base, BG(), 0.25) };
         let centre = Pos2::new(x, y);
         let is_hover = hovered == Some(i);
-        p.circle_filled(centre + Vec2::new(0.0, 1.5), r, Color32::from_black_alpha(if theme::is_light() { 14 } else { 50 }));
+        p.circle_filled(centre + Vec2::new(0.0, 1.5), r, MUTED().gamma_multiply(if theme::is_light() { 0.35 } else { 0.55 }));
         p.circle_filled(centre, r, fill);
         let ring = if selected == Some(b.pid) {
             Stroke::new(3.0_f32, ACCENT())
@@ -268,7 +230,7 @@ pub fn bubble_map(ui: &mut Ui, id: &str, bubbles: &[Bubble], height: f32, select
         };
         p.circle_stroke(centre, r, ring);
         if r >= 22.0 {
-            let tc0 = if theme::is_light() { Color32::from_rgb(20, 24, 32) } else { Color32::WHITE };
+            let tc0 = if theme::is_light() { ART_TEXT() } else { TEXT() };
             let font = FontId::new((r * 0.3).clamp(11.0, 14.0), theme::semibold_family());
             // Usable width inside the circle at the label's height; never draw text past the edge.
             let max_w = r * 1.7;
@@ -402,7 +364,7 @@ pub fn treemap(ui: &mut Ui, id: &str, tiles: &[Tile], height: f32) -> TileClick 
         }
         let hovered = pointer.is_some_and(|pt| r.contains(pt) && rect.contains(pt));
         let base = t.color;
-        let fill = if theme::is_light() { lerp_color(base, Color32::WHITE, 0.55) } else { lerp_color(base, Color32::BLACK, 0.45) };
+        let fill = if theme::is_light() { lerp_color(base, CARD(), 0.55) } else { lerp_color(base, BG(), 0.45) };
         let fill = if hovered { lerp_color(fill, base, 0.25) } else { fill };
         p.rect_filled(r, CornerRadius::same(6), fill.gamma_multiply(fade));
         p.rect_stroke(
@@ -504,16 +466,4 @@ pub fn history_chart(ui: &mut Ui, id: &str, values: &[f32], min_max: f32, color:
         p.text(rect.right_top() + Vec2::new(-8.0, 5.0), Align2::RIGHT_TOP, fmt(*last), FontId::new(11.5, theme::semibold_family()), color);
     }
     let _ = (AMBER, GREEN, RED);
-}
-
-/// Palette for treemap tiles: one accent family with gentle variation, plus a colour per kind.
-pub fn tile_palette(i: usize) -> Color32 {
-    let light = theme::is_light();
-    let c: [(u8, u8, u8); 8] = if light {
-        [(0, 95, 184), (13, 148, 136), (116, 64, 222), (166, 108, 0), (4, 130, 92), (196, 70, 120), (70, 110, 180), (150, 90, 40)]
-    } else {
-        [(96, 165, 250), (45, 212, 191), (167, 139, 250), (251, 191, 36), (52, 211, 153), (244, 114, 182), (129, 160, 230), (214, 160, 100)]
-    };
-    let (r, g, b) = c[i % c.len()];
-    Color32::from_rgb(r, g, b)
 }

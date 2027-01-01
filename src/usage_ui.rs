@@ -44,7 +44,7 @@ fn figures(m: Metric, s: Stat, st: &RangeStats) -> (String, String, f32) {
 
 fn bar(ui: &mut Ui, frac: f32, c: Color32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 5.0), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(3), Color32::from_white_alpha(14));
+    ui.painter().rect_filled(rect, CornerRadius::same(3), theme::TRACK());
     let mut f = rect;
     f.set_width(rect.width() * frac.clamp(0.0, 1.0));
     ui.painter().rect_filled(f, CornerRadius::same(3), c);
@@ -168,7 +168,7 @@ pub fn usage_section(ui: &mut Ui, store: &Store, range: &mut Range, metrics: &[M
                             Range::Week => crate::cmd::local_stamp(t)[5..10].to_owned(),
                         }
                     })
-                    .cursor_color(if theme::is_light() { Color32::from_black_alpha(60) } else { Color32::from_white_alpha(70) })
+                    .cursor_color(theme::MUTED().gamma_multiply(0.55))
                     .label_formatter(|pos| {
                         Some(match pos {
                             HoverPosition::NearDataPoint { plot_name, position, .. } => format!("{plot_name}  {:.0}%", position.y),

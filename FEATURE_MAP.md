@@ -28,6 +28,16 @@ added, removed or materially changed. Current version: 0.16.0.
 
 Deferred in 0.16.0: per-user Startup enable/disable (separate PR); system tray; vendor-agnostic GPU; trusted code signing / winget; PDF text extraction; open-handle enumeration.
 
+## Visual refresh (Fluent palette)
+
+### Windows 11 Fluent colour and density refresh
+- Feature name: Fluent theme palette (light / dark).
+- Purpose: a calm, dense Windows 11 look from the Claude Design prototype Krishna liked — visual only; no feature or behaviour changes.
+- Entry point: every page; Settings → Appearance (Light, Dark, Same as Windows).
+- Expected behavior: window background with white or dark cards (~8 px corner radius, 1 px line borders, no heavy shadows). Sidebar on soft with a pick-coloured selected pill and a small accent bar. Slim status bar. Tables with soft headers, line separators, pick selection, hover and right-aligned numbers. Status chips use good / warn / bad on tinted backgrounds (red means danger only). Charts and bars use accent on track. Primary buttons are accent with on-accent text; secondary are card with a ctl border. Appearance keeps Light as the default; Same as Windows follows the host app colour mode.
+- Acceptance criteria: colours come from `src/theme.rs` only; `tools/lint_colors.py` fails on new hard-coded `Color32` literals outside that module; WCAG AA contrast tests assert text, mute, status and accent pairs ≥ 4.5 in both themes.
+- Verification: `cargo test` contrast tests; `python3 tools/lint_colors.py` and `python3 tools/test_lint_colors.py`; Linux demo screenshots when renderable.
+
 ## Changes in 0.15.0
 
 ### Page header illustrations and new app icon
@@ -71,7 +81,7 @@ Deferred in 0.16.0: per-user Startup enable/disable (separate PR); system tray; 
 - Feature name: Settings.
 - Purpose: one place for Appearance and Text size, which were in the sidebar footer.
 - Entry point: Settings (gear icon) near the bottom of the sidebar, above Report a problem.
-- Expected behavior: a header banner (reuses the Services illustration, since there is no Settings art yet) and a card with a labelled grid: Appearance (Light, Dark, System) and Text size (Small, Default, Large), labels on the left and controls beside them, left-aligned. Choices apply at once and are saved in appearance.txt and text-size.txt, as before. The sidebar footer keeps Report a problem, the Standard user badge and the version.
+- Expected behavior: a header banner (reuses the Services illustration, since there is no Settings art yet) and a card with a labelled grid: Appearance (Light, Dark, Same as Windows) and Text size (Small, Default, Large), labels on the left and controls beside them, left-aligned. Choices apply at once and are saved in appearance.txt and text-size.txt, as before. The sidebar footer keeps Report a problem, the Standard user badge and the version.
 - Acceptance criteria: a choice saved by an earlier version is shown; changing a choice writes the same file as before.
 - Verification procedure: screenshot step "settings" (TOOLBOX_SHOT_ONLY=settings); cargo clippy, cargo test, tools/lint_text.py.
 
@@ -136,7 +146,7 @@ Added:
 - MCP action tools (only with --allow-actions, confirmed): suspend_process, resume_process, end_process_tree.
 - Snapshot schema version 2: per-process signature, network endpoints, startup entries.
 - IPv6 address redaction.
-- Appearance: Light is the default (first run, and when nothing is saved). Dark and System (follows Windows) can be picked with the Appearance menu on the Settings page (gear icon near the bottom of the sidebar); the choice is saved in %LocalAppData%\Windows Toolbox\appearance.txt.
+- Appearance: Light is the default (first run, and when nothing is saved). Dark and Same as Windows (follows the Windows app colour mode) can be picked with the Appearance menu on the Settings page (gear icon near the bottom of the sidebar); the choice is saved in %LocalAppData%\Windows Toolbox\appearance.txt.
 - Text size: Small (90%), Default (100%) or Large (125%) can be picked with the Text size menu on the Settings page. It zooms the whole UI with egui zoom and is saved in %LocalAppData%\Windows Toolbox\text-size.txt. Ctrl+plus, Ctrl+minus and Ctrl+0 also zoom.
 - Text style: labels, headings, table headers and docs follow docs/TEXT_STYLE.md. Sidebar group titles and table headers use sentence or Title case, not capitals. tools/lint_text.py checks this in CI.
 - Fix: on a PC with many processes, selecting a process pushed its details below all rows; the list and tree now leave room for the details panel.
@@ -161,7 +171,7 @@ Removed:
 | Headless snapshot | procwell.exe --snapshot | JSON and Markdown capture for scripts and agents. |
 | MCP server | procwell.exe --mcp | Read-only tools for AI assistants; actions only with --allow-actions. |
 | VS Code extension | vscode-extension/ | Views in VS Code and MCP registration. |
-| Appearance | Settings page: Appearance | Light (default), Dark, or System (follows Windows). |
+| Appearance | Settings page: Appearance | Light (default), Dark, or Same as Windows (follows Windows). |
 | Text size | Settings page: Text size | Small, Default or Large. Saved between runs. |
 
 ## New features in detail
@@ -221,10 +231,12 @@ Removed:
 - Expected behavior: schema_version 2; each process has signature; network_endpoints and startup_entries are included; redacted; no command lines.
 - Verification: snapshot tests against docs/snapshot.schema.json.
 
-## Design (v0.13.0)
+## Design (Fluent refresh)
 
-- Windows 11 style light theme (default): neutral background, white cards with hairline border and soft shadow, single accent #005FB8. Dark and System remain options.
+- Windows 11 Fluent light theme (default): window bg #eff2f6, white cards (#ffffff) with 1 px #dde2e8 borders and ~8 px corners, no heavy shadows; accent #005fb8 with on-accent #ffffff. Dark and Same as Windows remain options (dark tokens in `src/theme.rs`).
+- Soft fills (#f6f8fa / dark #232629) for sidebar and table headers; selected rows and nav use pick (#dfecf9 / #1f4058).
+- Status chips: good #0b6a3c on tinted good bg, warn #8a4b00 on #fff1d6, bad #b3261e on #fdeaea (red = danger only).
 - Dashboard stat cards (big number, progress bar, trend line) and a Quick actions row linking to Processes, Network, Startup entries, Security and Reports.
-- Sidebar: accent bar on the selected item; AI, Tools and Help groups fold (click the heading); a group opens when one of its pages is shown.
-- End process and End process tree are red outlined buttons and still ask for confirmation.
-- Fonts and icons unchanged: Inter (OFL), JetBrains Mono (OFL), Phosphor (MIT).
+- Sidebar: pick-coloured selected pill plus a small accent bar; AI, Tools and Help groups fold (click the heading); a group opens when one of its pages is shown.
+- End process and End process tree are red outlined danger buttons and still ask for confirmation.
+- Fonts and icons unchanged: Inter (OFL), JetBrains Mono (OFL), Phosphor (MIT). Text stays sans-serif 14–16 px, left-aligned, no ALL CAPS (docs/TEXT_STYLE.md).

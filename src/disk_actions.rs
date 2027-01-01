@@ -443,9 +443,8 @@ pub fn move_to_recycle_bin(target: &ActionTarget) -> Result<String, String> {
 /// Only the inner ring (depth 1) is actionable. Outer-ring folders and aggregates are never
 /// selectable: an outer segment inherits the parent's `top` for colour only.
 pub fn disk_sun_nodes(cur: &Node) -> crate::views::SunNode {
-    use crate::theme::MUTED;
+    use crate::theme::{self, MUTED};
     use crate::views::SunNode;
-    use crate::viz_ui;
 
     fn fmt_bytes(b: u64) -> String {
         crate::procs::fmt_bytes(b)
@@ -464,7 +463,7 @@ pub fn disk_sun_nodes(cur: &Node) -> crate::views::SunNode {
             top,
             can_open: inner && n.is_dir && !n.children.is_empty() && actionable,
             selectable: inner && actionable,
-            color: if n.is_dir { viz_ui::tile_palette(i) } else { MUTED() },
+            color: if n.is_dir { theme::tile_palette(i) } else { MUTED() },
             children: if depth < 2 {
                 n.children
                     .iter()

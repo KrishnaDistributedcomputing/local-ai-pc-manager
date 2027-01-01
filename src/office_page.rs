@@ -160,7 +160,7 @@ fn office_tile(ui: &mut Ui, app: OApp, tex: Option<&egui::TextureHandle>, store:
                 Align2::CENTER_CENTER,
                 app.letter(),
                 FontId::new(28.0, theme::semibold_family()),
-                Color32::WHITE,
+                theme::CARD(), // lint-colors: allow glyph on brand tile
             );
         }
     }

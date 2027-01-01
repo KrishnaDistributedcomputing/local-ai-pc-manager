@@ -527,7 +527,7 @@ impl App {
                         if ui
                             .add_enabled(
                                 !busy,
-                                egui::Button::new(RichText::new(format!("{}  Approve…", icon::CHECK)).color(Color32::WHITE))
+                                egui::Button::new(RichText::new(format!("{}  Approve…", icon::CHECK)).color(theme::ON_ACCENT()))
                                     .fill(GREEN().gamma_multiply(0.55)),
                             )
                             .clicked()
@@ -1236,7 +1236,7 @@ impl App {
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    let b = egui::Button::new(RichText::new(button).color(Color32::WHITE).family(theme::semibold_family()))
+                    let b = egui::Button::new(RichText::new(button).color(theme::ON_ACCENT()).family(theme::semibold_family()))
                         .fill(if danger { RED().gamma_multiply(0.75) } else { ACCENT().gamma_multiply(0.9) });
                     if ui.add(b).clicked() {
                         go = true;

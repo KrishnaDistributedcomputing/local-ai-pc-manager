@@ -238,9 +238,6 @@ pub fn place(banner: Rect, image: Vec2) -> Placement {
 /// Share of the image width, from the left, that is empty background in every illustration.
 const EMPTY_LEFT: f32 = 0.50;
 
-/// The illustration's background colour.
-const ART_BG: Color32 = Color32::from_rgb(243, 243, 243);
-
 /// Draws the banner for `title` if the page has art and there is room. Returns false when the
 /// caller should draw the plain header instead.
 pub fn banner(ui: &mut Ui, title: &str, subtitle: &str, right: &mut dyn FnMut(&mut Ui)) -> bool {
@@ -258,14 +255,14 @@ pub fn banner(ui: &mut Ui, title: &str, subtitle: &str, right: &mut dyn FnMut(&m
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let radius = CornerRadius::same(12);
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    painter.rect_filled(rect, radius, ART_BG);
+    painter.rect_filled(rect, radius, theme::ART_BG());
 
     let mut art_left = rect.left() + rect.width() * EMPTY_LEFT;
     if let Some(tex) = &tex {
         let size = tex.resolution_vec2();
         let p = place(rect, size);
         let mut mesh = egui::Mesh::with_texture(tex.id());
-        mesh.add_rect_with_uv(p.dest, p.uv, Color32::WHITE);
+        mesh.add_rect_with_uv(p.dest, p.uv, Color32::WHITE); // lint-colors: allow texture multiply
         painter.add(egui::Shape::mesh(mesh));
         let scale = rect.height() / size.y.max(1.0);
         art_left = p.dest.right() - size.x * scale * (1.0 - EMPTY_LEFT);
@@ -287,16 +284,11 @@ pub fn banner(ui: &mut Ui, title: &str, subtitle: &str, right: &mut dyn FnMut(&m
         }
         painter.add(egui::Shape::convex_polygon(pts, bg, Stroke::NONE));
     }
-    painter.rect_stroke(
-        rect,
-        radius,
-        Stroke::new(1.0_f32, Color32::from_black_alpha(if theme::is_light() { 18 } else { 60 })),
-        egui::StrokeKind::Inside,
-    );
+    painter.rect_stroke(rect, radius, Stroke::new(1.0_f32, theme::BORDER()), egui::StrokeKind::Inside);
 
     // Text on the empty left part. The art background is light in both themes, so the text is dark.
-    let text_color = Color32::from_rgb(24, 28, 36);
-    let muted = Color32::from_rgb(70, 80, 98);
+    let text_color = theme::ART_TEXT();
+    let muted = theme::ART_MUTE();
     let pad = 20.0;
     let text_w = (art_left - rect.left() - pad * 1.5).max(120.0);
     let compact = height < 100.0;
@@ -445,14 +437,14 @@ pub fn welcome_window(ctx: &egui::Context) {
                     .stroke(Stroke::new(1.0_f32, theme::BORDER()))
                     .corner_radius(CornerRadius::same(16))
                     .inner_margin(egui::Margin::same(0))
-                    .shadow(egui::Shadow { offset: [0, 12], blur: 32, spread: 0, color: Color32::from_black_alpha(90) }),
+                    .shadow(theme::card_shadow()),
             )
             .show(ctx, |ui| {
                 ui.set_width(w);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let hero_h = (w * 9.0 / 16.0).min(screen.height() * 0.45);
                 let (hero, _) = ui.allocate_exact_size(vec2(w, hero_h), Sense::hover());
-                ui.painter().rect_filled(hero, CornerRadius { nw: 16, ne: 16, sw: 0, se: 0 }, ART_BG);
+                ui.painter().rect_filled(hero, CornerRadius { nw: 16, ne: 16, sw: 0, se: 0 }, theme::ART_BG());
                 if !paint_extra(ui, "welcome-hero", hero) {
                     // No hero imported yet: show the app logo instead.
                     let logo = Rect::from_center_size(hero.center(), Vec2::splat((hero_h * 0.55).min(180.0)));
@@ -553,14 +545,14 @@ pub fn about_window(ctx: &egui::Context) {
                 .stroke(Stroke::new(1.0_f32, theme::BORDER()))
                 .corner_radius(CornerRadius::same(16))
                 .inner_margin(egui::Margin::same(0))
-                .shadow(egui::Shadow { offset: [0, 12], blur: 32, spread: 0, color: Color32::from_black_alpha(90) }),
+                .shadow(theme::card_shadow()),
         )
         .show(ctx, |ui| {
             ui.set_width(w);
             ui.spacing_mut().item_spacing.y = 0.0;
             if extra("about").is_some() {
                 let (banner, _) = ui.allocate_exact_size(vec2(w, w / 3.0), Sense::hover());
-                ui.painter().rect_filled(banner, CornerRadius { nw: 16, ne: 16, sw: 0, se: 0 }, ART_BG);
+                ui.painter().rect_filled(banner, CornerRadius { nw: 16, ne: 16, sw: 0, se: 0 }, theme::ART_BG());
                 paint_extra(ui, "about", banner);
             }
             egui::Frame::new().inner_margin(egui::Margin::symmetric(28, 22)).show(ui, |ui| {

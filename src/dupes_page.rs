@@ -502,7 +502,7 @@ impl App {
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         let label = if *no_restore { format!("{}  Remove {} item(s) now", icon::TRASH, review.items.len()) } else { format!("{}  Create restore point and remove {}", icon::TRASH, review.items.len()) };
-                        let b = egui::Button::new(RichText::new(label).color(Color32::WHITE).family(theme::semibold_family())).fill(if ready { RED().gamma_multiply(0.75) } else { theme::TRACK() });
+                        let b = egui::Button::new(RichText::new(label).color(theme::ON_ACCENT()).family(theme::semibold_family())).fill(if ready { RED().gamma_multiply(0.75) } else { theme::TRACK() });
                         if ui.add_enabled(ready, b).clicked() {
                             go = Some((review.clone(), if *no_restore { RestorePolicy::Skip } else { RestorePolicy::Create }));
                         }
