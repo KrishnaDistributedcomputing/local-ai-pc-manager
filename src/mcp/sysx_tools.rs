@@ -80,11 +80,10 @@ pub fn disk_usage(_h: &dyn Host, a: &Value) -> Result<Value, String> {
     let depth = int_arg(a, "depth", 1, 0, 3)? as usize;
     let limit = int_arg(a, "limit", 20, 1, 60)? as usize;
     let folder = diskuse::check_folder(&path)?;
-    let r = if cfg!(not(windows)) && std::env::var_os("TOOLBOX_DEMO").is_some() {
-        diskuse::demo(&path)
-    } else {
-        diskuse::scan(&folder, &Progress::default())?
-    };
+    // Always scan the validated folder. Demo sample trees are for the in-app Disk usage page
+    // (`sysx_page`); substituting them here hid real profile names and broke redaction tests under
+    // TOOLBOX_DEMO=1 on Linux.
+    let r = diskuse::scan(&folder, &Progress::default())?;
     let space = diskuse::drive_space(&folder);
     Ok(json!({
         "folder": node_json(&exported_disk_tree(&r.root), depth + 1, limit),

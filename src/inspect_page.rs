@@ -22,9 +22,23 @@ use crate::App;
 /// A confirmed action waiting for the user's yes.
 #[derive(Clone, Debug)]
 pub enum Pending {
-    Suspend { pid: u32, name: String, created: Option<u64> },
-    Resume { pid: u32, name: String, created: Option<u64> },
-    EndTree { pid: u32, name: String, created: Option<u64>, members: Vec<(u32, String)> },
+    Suspend {
+        pid: u32,
+        name: String,
+        created: Option<u64>,
+    },
+    Resume {
+        pid: u32,
+        name: String,
+        created: Option<u64>,
+    },
+    /// `members` are snapshotted at dialog open (pid, image, creation); execute never rediscovers children.
+    EndTree {
+        pid: u32,
+        name: String,
+        created: Option<u64>,
+        members: Vec<procs::TreeMember>,
+    },
 }
 
 pub type FindResult = (Vec<(u32, Vec<String>)>, usize);
@@ -225,8 +239,17 @@ impl App {
         {
             let pids: Vec<u32> = self.sampler.rows.iter().map(|r| r.pid).collect();
             let desc = inspect::descendants(pid, &pids, &self.sampler.parents, &HashMap::new());
-            let members =
-                desc.iter().filter_map(|d| self.sampler.rows.iter().find(|r| r.pid == *d).map(|r| (r.pid, r.name.clone()))).collect();
+            // Freeze identity (pid, image, creation) now; confirm lists and ends only these.
+            let members: Vec<procs::TreeMember> = desc
+                .iter()
+                .filter_map(|d| {
+                    self.sampler.rows.iter().find(|r| r.pid == *d).map(|r| procs::TreeMember {
+                        pid: r.pid,
+                        name: r.name.clone(),
+                        created: procs::creation_time(r.pid),
+                    })
+                })
+                .collect();
             self.insp.pending = Some(Pending::EndTree { pid, name: name.to_owned(), created, members });
         }
     }
@@ -249,16 +272,16 @@ impl App {
                 }
                 Pending::EndTree { pid, name, members, .. } => {
                     ui.label(format!("End {name} (PID {pid}) and its {} child process(es)? Unsaved data in them will be lost.", members.len()));
-                    for (cp, cn) in members.iter().take(15) {
-                        ui.label(caption(format!("{cn} ({cp})")));
+                    for m in members.iter().take(15) {
+                        ui.label(caption(format!("{} ({})", m.name, m.pid)));
                     }
                     if members.len() > 15 {
                         ui.label(caption(format!("… and {} more", members.len() - 15)));
                     }
                     let protected: Vec<String> = members
                         .iter()
-                        .filter(|(cp, cn)| procs::protection(*cp, cn) == Protection::Critical)
-                        .map(|(_, cn)| cn.clone())
+                        .filter(|m| procs::protection(m.pid, &m.name) == Protection::Critical)
+                        .map(|m| m.name.clone())
                         .collect();
                     if !protected.is_empty() {
                         ui.label(RichText::new(format!("Protected processes in this tree are skipped: {}", protected.join(", "))).color(AMBER()));
@@ -304,21 +327,35 @@ impl App {
             Pending::EndTree { pid, name, created, members } => {
                 self.status = format!("Ending {name} and its children…");
                 self.proc_ops.run(ctx, Reload::EndedProcess, move || {
-                    // Children first (deepest last in the list, so reverse), then the root.
+                    // Only the snapshotted members: open by pid, verify creation+image, skip mismatches.
                     let mut ended = 0;
                     let mut failed = Vec::new();
-                    for (cp, cn) in members.iter().rev() {
-                        if procs::protection(*cp, cn) == Protection::Critical {
+                    let mut skipped = Vec::new();
+                    for m in members.iter().rev() {
+                        if procs::protection(m.pid, &m.name) == Protection::Critical {
+                            skipped.push(format!("{} ({})", m.name, m.pid));
                             continue;
                         }
-                        let created = procs::creation_time(*cp);
-                        match procs::terminate(*cp, cn, created) {
+                        match procs::terminate(m.pid, &m.name, m.created) {
                             Ok(()) => ended += 1,
-                            Err(e) => failed.push(format!("{cn} ({cp}): {e}")),
+                            Err(e) => {
+                                let low = e.to_ascii_lowercase();
+                                if low.contains("now belongs")
+                                    || low.contains("could not be verified")
+                                    || low.contains("could not be identified")
+                                {
+                                    skipped.push(format!("{} ({}): {e}", m.name, m.pid));
+                                } else {
+                                    failed.push(format!("{} ({}): {e}", m.name, m.pid));
+                                }
+                            }
                         }
                     }
                     procs::terminate(pid, &name, created).map_err(|e| format!("could not end {name} (PID {pid}): {e}"))?;
                     let mut msg = format!("Ended {name} (PID {pid}) and {ended} child process(es)");
+                    if !skipped.is_empty() {
+                        msg.push_str(&format!("; skipped: {}", skipped.join("; ")));
+                    }
                     if !failed.is_empty() {
                         msg.push_str(&format!("; {} could not be ended: {}", failed.len(), failed.join("; ")));
                     }

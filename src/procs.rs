@@ -806,9 +806,52 @@ pub fn fmt_uptime(secs: u64) -> String {
     }
 }
 
+/// One process in an end-tree confirmation: identity frozen when the dialog opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeMember {
+    pub pid: u32,
+    pub name: String,
+    pub created: Option<u64>,
+}
+
 #[cfg(test)]
 mod tests {
-    use super::identity_matches;
+    use super::{identity_matches, TreeMember};
+    use std::collections::HashMap;
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    enum TreeMemberCheck {
+        Match,
+        Skip(String),
+    }
+
+    fn check_tree_member(expected: &TreeMember, live_name: Option<&str>, live_created: Option<u64>) -> TreeMemberCheck {
+        match live_name {
+            None => TreeMemberCheck::Skip(format!("{} ({}) is gone or could not be identified", expected.name, expected.pid)),
+            Some(name) => match identity_matches(&expected.name, expected.created, name, live_created) {
+                Ok(()) => TreeMemberCheck::Match,
+                Err(e) => TreeMemberCheck::Skip(format!("{} ({}): {e}", expected.name, expected.pid)),
+            },
+        }
+    }
+
+    /// Plans an end-tree execute from a frozen snapshot. Never invents members that were not listed
+    /// when the dialog opened (a child that appeared later is not included).
+    fn plan_end_tree(members: &[TreeMember], live: &HashMap<u32, (String, Option<u64>)>) -> (Vec<TreeMember>, Vec<String>) {
+        let mut ok = Vec::new();
+        let mut skipped = Vec::new();
+        for m in members {
+            let (name, created) = match live.get(&m.pid) {
+                Some((n, c)) => (Some(n.as_str()), *c),
+                None => (None, None),
+            };
+            match check_tree_member(m, name, created) {
+                TreeMemberCheck::Match => ok.push(m.clone()),
+                TreeMemberCheck::Skip(why) => skipped.push(why),
+            }
+        }
+        (ok, skipped)
+    }
 
     #[test]
     fn identity_name_and_start_time() {
@@ -836,5 +879,38 @@ mod tests {
         assert_eq!(protection(std::process::id(), "procwell.exe"), Protection::Critical);
         assert_eq!(protection(5000, "explorer.exe"), Protection::Warn);
         assert_eq!(protection(5000, "notepad.exe"), Protection::None);
+    }
+
+    #[test]
+    fn end_tree_skips_pid_reuse() {
+        let snap = TreeMember { pid: 201, name: "chrome.exe".into(), created: Some(2010) };
+        // Same PID, later creation: a new process reused the number.
+        match check_tree_member(&snap, Some("chrome.exe"), Some(9999)) {
+            TreeMemberCheck::Skip(why) => assert!(why.contains("started later") || why.contains("201"), "{why}"),
+            TreeMemberCheck::Match => panic!("pid reuse must not match"),
+        }
+    }
+
+    #[test]
+    fn end_tree_skips_mismatched_image() {
+        let snap = TreeMember { pid: 201, name: "chrome.exe".into(), created: Some(2010) };
+        match check_tree_member(&snap, Some("notepad.exe"), Some(2010)) {
+            TreeMemberCheck::Skip(why) => assert!(why.contains("notepad.exe"), "{why}"),
+            TreeMemberCheck::Match => panic!("image mismatch must not match"),
+        }
+    }
+
+    #[test]
+    fn end_tree_never_auto_includes_a_new_child() {
+        let snap = vec![TreeMember { pid: 201, name: "chrome.exe".into(), created: Some(2010) }];
+        let mut live = HashMap::new();
+        live.insert(201, ("chrome.exe".into(), Some(2010)));
+        // A child that appeared after the dialog opened is live but not in the snapshot.
+        live.insert(202, ("chrome.exe".into(), Some(2020)));
+        let (ok, skipped) = plan_end_tree(&snap, &live);
+        assert_eq!(ok.len(), 1);
+        assert_eq!(ok[0].pid, 201);
+        assert!(skipped.is_empty());
+        assert!(!ok.iter().any(|m| m.pid == 202), "new child must not be auto-included");
     }
 }

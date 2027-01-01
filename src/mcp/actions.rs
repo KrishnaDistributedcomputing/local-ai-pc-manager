@@ -54,6 +54,8 @@ pub struct Token {
     expires: Instant,
     /// Process start time captured when the preview was made.
     created: Option<u64>,
+    /// End-tree members frozen at preview (pid, image, creation). Empty for other actions.
+    tree: Vec<procs::TreeMember>,
 }
 
 /// The Settings pages that can be opened: (name, address, what it is).
@@ -77,7 +79,7 @@ pub fn page_names() -> Vec<&'static str> {
 }
 
 enum Gate {
-    Go(Option<u64>),
+    Go { created: Option<u64>, tree: Vec<procs::TreeMember> },
     Reply(Value),
 }
 
@@ -136,6 +138,11 @@ fn elicit(srv: &mut Server, io: &mut dyn Io, message: &str) -> Option<bool> {
     }
 }
 
+struct PendingIdentity {
+    created: Option<u64>,
+    tree: Vec<procs::TreeMember>,
+}
+
 fn gate(
     srv: &mut Server,
     io: &mut dyn Io,
@@ -143,7 +150,7 @@ fn gate(
     message: &str,
     preview: Value,
     token: Option<&str>,
-    created_now: Option<u64>,
+    id: PendingIdentity,
 ) -> Result<Gate, String> {
     srv.tokens.retain(|t| t.expires > Instant::now());
     if let Some(code) = token {
@@ -151,11 +158,11 @@ fn gate(
             return Err("the confirmation token is not valid for this action, or it expired; call again without a token".to_owned());
         };
         let t = srv.tokens.remove(i);
-        return Ok(Gate::Go(t.created));
+        return Ok(Gate::Go { created: t.created, tree: t.tree });
     }
     if srv.elicit {
         match elicit(srv, io, message) {
-            Some(true) => return Ok(Gate::Go(created_now)),
+            Some(true) => return Ok(Gate::Go { created: id.created, tree: id.tree }),
             Some(false) => {
                 return Ok(Gate::Reply(json!({ "status": "declined", "message": "The person did not confirm. Nothing was changed." })));
             }
@@ -166,7 +173,13 @@ fn gate(
         srv.tokens.remove(0);
     }
     let code = random_code();
-    srv.tokens.push(Token { code: code.clone(), key: key.to_owned(), expires: Instant::now() + TOKEN_TTL, created: created_now });
+    srv.tokens.push(Token {
+        code: code.clone(),
+        key: key.to_owned(),
+        expires: Instant::now() + TOKEN_TTL,
+        created: id.created,
+        tree: id.tree,
+    });
     let mut v = preview;
     v["status"] = json!("confirmation_required");
     v["confirm_token"] = json!(code);
@@ -238,13 +251,14 @@ pub fn end_process(srv: &mut Server, io: &mut dyn Io, args: &Value) -> Result<Va
         "will_do": summary,
         "program": { "pid": pid, "name": row.name, "cpu_percent": round1(row.cpu), "memory_mb": row.mem_bytes / 1_048_576 },
     });
-    let started = match gate(srv, io, &key, &format!("Procwell: {summary}"), preview, token, created)? {
+    let started = match gate(srv, io, &key, &format!("Procwell: {summary}"), preview, token, PendingIdentity { created, tree: Vec::new() })?
+    {
         Gate::Reply(v) => {
             let outcome = v["status"].as_str().unwrap_or("?").to_owned();
             log(srv, "end_process", &format!("{} ({pid})", row.name), &outcome);
             return Ok(v);
         }
-        Gate::Go(c) => c,
+        Gate::Go { created: c, .. } => c,
     };
     // The identity check inside terminate() re-reads the name and start time at this moment.
     match srv.host.terminate(pid, &row.name, started) {
@@ -269,13 +283,21 @@ pub fn open_settings_page(srv: &mut Server, io: &mut dyn Io, args: &Value) -> Re
     crate::safety::check_open_uri(uri).map_err(|e| format!("refused: {e}"))?;
     let summary = format!("Open the Windows Settings page: {what}.");
     let preview = json!({ "action": "open_settings_page", "will_do": summary, "page": page });
-    match gate(srv, io, &format!("open_settings_page:{page}"), &format!("Procwell: {summary}"), preview, token, None)? {
+    match gate(
+        srv,
+        io,
+        &format!("open_settings_page:{page}"),
+        &format!("Procwell: {summary}"),
+        preview,
+        token,
+        PendingIdentity { created: None, tree: Vec::new() },
+    )? {
         Gate::Reply(v) => {
             let outcome = v["status"].as_str().unwrap_or("?").to_owned();
             log(srv, "open_settings_page", page, &outcome);
             Ok(v)
         }
-        Gate::Go(_) => match srv.host.open_uri(uri) {
+        Gate::Go { .. } => match srv.host.open_uri(uri) {
             Ok(()) => {
                 log(srv, "open_settings_page", page, "opened");
                 Ok(json!({ "status": "opened", "message": format!("Opened {what}.") }))
@@ -321,9 +343,8 @@ impl ProcAction {
 }
 
 /// Shared target check: the PID is running, the name matches, and the program is not one MCP
-/// never touches. Returns (row name, child processes as (pid, name, created) for a tree).
-/// (pid, program name, lower-case name, child processes as (pid, name)).
-type Target = (u32, String, String, Vec<(u32, String)>);
+/// never touches. For EndTree, children are snapshotted with creation time at preview time.
+type Target = (u32, String, String, Vec<procs::TreeMember>);
 
 fn target(srv: &Server, args: &Value, act: ProcAction) -> Result<Target, String> {
     let pid = args.get("pid").and_then(Value::as_u64).and_then(|p| u32::try_from(p).ok()).ok_or("pid is required (a whole number)")?;
@@ -353,7 +374,7 @@ fn target(srv: &Server, args: &Value, act: ProcAction) -> Result<Target, String>
         let pids: Vec<u32> = stats.rows.iter().map(|r| r.pid).collect();
         for d in crate::inspect::descendants(pid, &pids, &parents, &started) {
             if let Some(r) = stats.rows.iter().find(|r| r.pid == d) {
-                members.push((d, r.name.clone()));
+                members.push(procs::TreeMember { pid: d, name: r.name.clone(), created: srv.host.creation_time(d) });
             }
         }
     }
@@ -361,16 +382,18 @@ fn target(srv: &Server, args: &Value, act: ProcAction) -> Result<Target, String>
 }
 
 pub fn process_action(srv: &mut Server, io: &mut dyn Io, args: &Value, act: ProcAction) -> Result<Value, String> {
-    let (pid, pname, lower, members) = target(srv, args, act)?;
     let token = args.get("confirm_token").and_then(Value::as_str);
+    // On confirm, still validate the root identity, but execute only the frozen tree from the token.
+    let (pid, pname, lower, live_members) = target(srv, args, act)?;
     let created = srv.host.creation_time(pid);
+    let preview_members = live_members.clone();
     let summary = match act {
         ProcAction::Suspend => format!("Suspend {pname} (PID {pid}): it stops running until it is resumed."),
         ProcAction::Resume => format!("Resume {pname} (PID {pid})."),
         ProcAction::EndTree => format!(
             "End {pname} (PID {pid}) and its {} child process(es): {}. Anything unsaved in them is lost.",
-            members.len(),
-            members.iter().map(|(p, n)| format!("{n} ({p})")).collect::<Vec<_>>().join(", ")
+            preview_members.len(),
+            preview_members.iter().map(|m| format!("{} ({})", m.name, m.pid)).collect::<Vec<_>>().join(", ")
         ),
     };
     let key = format!("{}:{pid}:{lower}", act.id());
@@ -378,39 +401,47 @@ pub fn process_action(srv: &mut Server, io: &mut dyn Io, args: &Value, act: Proc
         "action": act.id(),
         "will_do": summary,
         "program": { "pid": pid, "name": pname },
-        "children": members.iter().map(|(p, n)| json!({ "pid": p, "name": n })).collect::<Vec<_>>(),
+        "children": preview_members.iter().map(|m| json!({ "pid": m.pid, "name": m.name })).collect::<Vec<_>>(),
     });
-    let started = match gate(srv, io, &key, &format!("Procwell: {summary}"), preview, token, created)? {
-        Gate::Reply(v) => {
-            let outcome = v["status"].as_str().unwrap_or("?").to_owned();
-            log(srv, act.id(), &format!("{pname} ({pid})"), &outcome);
-            return Ok(v);
-        }
-        Gate::Go(c) => c,
-    };
+    let tree_for_token = if act == ProcAction::EndTree { preview_members } else { Vec::new() };
+    let (started, frozen_tree) =
+        match gate(srv, io, &key, &format!("Procwell: {summary}"), preview, token, PendingIdentity { created, tree: tree_for_token })? {
+            Gate::Reply(v) => {
+                let outcome = v["status"].as_str().unwrap_or("?").to_owned();
+                log(srv, act.id(), &format!("{pname} ({pid})"), &outcome);
+                return Ok(v);
+            }
+            Gate::Go { created: c, tree } => (c, tree),
+        };
     let result = match act {
         ProcAction::Suspend => srv.host.suspend(pid, &pname, started).map(|()| format!("Suspended {pname} (PID {pid}).")),
         ProcAction::Resume => srv.host.resume(pid, &pname, started).map(|()| format!("Resumed {pname} (PID {pid}).")),
         ProcAction::EndTree => {
-            // Children first (deepest last in the list, so reversed), then the root.
+            // Frozen snapshot only: never rediscover children that appeared after the preview.
             let mut ended = 0;
             let mut failed = Vec::new();
             let mut skipped = Vec::new();
-            for (cp, cn) in members.iter().rev() {
-                if procs::protection(*cp, cn) == Protection::Critical {
-                    skipped.push(format!("{cn} ({cp})"));
+            for m in frozen_tree.iter().rev() {
+                if procs::protection(m.pid, &m.name) == Protection::Critical {
+                    skipped.push(format!("{} ({})", m.name, m.pid));
                     continue;
                 }
-                let c = srv.host.creation_time(*cp);
-                match srv.host.terminate(*cp, cn, c) {
+                match srv.host.terminate(m.pid, &m.name, m.created) {
                     Ok(()) => ended += 1,
-                    Err(e) => failed.push(format!("{cn} ({cp}): {e}")),
+                    Err(e) => {
+                        let low = e.to_ascii_lowercase();
+                        if low.contains("now belongs") || low.contains("could not be verified") || low.contains("could not be identified") {
+                            skipped.push(format!("{} ({}): {e}", m.name, m.pid));
+                        } else {
+                            failed.push(format!("{} ({}): {e}", m.name, m.pid));
+                        }
+                    }
                 }
             }
             srv.host.terminate(pid, &pname, started).map(|()| {
                 let mut m = format!("Ended {pname} (PID {pid}) and {ended} child process(es).");
                 if !skipped.is_empty() {
-                    m.push_str(&format!(" Protected processes were skipped: {}.", skipped.join(", ")));
+                    m.push_str(&format!(" Skipped: {}.", skipped.join(", ")));
                 }
                 if !failed.is_empty() {
                     m.push_str(&format!(" {} could not be ended: {}", failed.len(), failed.join("; ")));

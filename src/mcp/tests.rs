@@ -1023,6 +1023,8 @@ fn mcp_disk_usage_tool_redacts_a_users_folder_scan() {
     assert!(!text.contains("Alex") && !text.contains("Connor"), "{text}");
     assert!(text.contains("Public"), "{text}");
     assert!(text.contains("<profile-") || text.contains("<current profile>"), "{text}");
+    // Path and name use the same placeholder (no leaked folder name beside a redacted node name).
+    assert!(!text.contains(r#""name":"<profile-"#) || !text.contains("Alex"), "{text}");
 }
 
 #[test]

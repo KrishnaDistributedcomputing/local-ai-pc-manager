@@ -582,6 +582,8 @@ pub struct Redactor {
     names: Vec<(String, &'static str)>,
     /// Known profile folder prefixes (USERPROFILE and ProfileList paths), longest first.
     profiles: Vec<String>,
+    /// Profile roots (C:\Users, ProfilesDirectory, …) for segment redaction outside Users.
+    roots: Vec<String>,
 }
 
 impl Redactor {
@@ -605,14 +607,28 @@ impl Redactor {
             profiles.iter().map(|p| p.trim().trim_end_matches(['\\', '/']).to_owned()).filter(|p| p.len() >= 3).collect();
         profiles.sort_by_key(|p| std::cmp::Reverse(p.len()));
         profiles.dedup();
-        Self { names, profiles }
+        let mut roots: Vec<String> = crate::profiles::default_profile_roots();
+        for p in &profiles {
+            if let Some(i) = p.rfind(['\\', '/']) {
+                let parent = p[..i].trim_end_matches(['\\', '/']);
+                if parent.len() >= 3 {
+                    roots.push(parent.to_owned());
+                }
+            }
+        }
+        roots.sort_by_key(|r| std::cmp::Reverse(r.len()));
+        roots.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        Self { names, profiles, roots }
     }
 
     /// The names of this PC and account, from the environment the app runs in.
     pub fn for_this_pc() -> Self {
         let user = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default();
         let pc = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_default();
+        // One catalog with ProfilesDirectory, ProfileImagePath, USERPROFILE and FS children.
+        let map = crate::profiles::ExportMap::for_export(&crate::diskuse::Node::default());
         let mut profiles = known_profile_prefixes();
+        profiles.extend(map.profile_paths().map(str::to_owned));
         if let Ok(p) = std::env::var("USERPROFILE") {
             if !p.trim().is_empty() {
                 profiles.push(p);
@@ -620,7 +636,11 @@ impl Redactor {
         }
         profiles.extend(crate::profiles::profile_image_paths());
         let refs: Vec<&str> = profiles.iter().map(String::as_str).collect();
-        Self::with_profiles(&user, &pc, &refs)
+        let mut red = Self::with_profiles(&user, &pc, &refs);
+        red.roots = map.roots().map(str::to_owned).collect();
+        red.roots.sort_by_key(|r| std::cmp::Reverse(r.len()));
+        red.roots.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        red
     }
 
     pub fn apply(&self, s: &str) -> String {
@@ -628,6 +648,7 @@ impl Redactor {
         let mut out = redact_userprofile_token(s);
         out = redact_known_profile_prefixes(&out, &self.profiles);
         out = redact_profile_paths(&out);
+        out = redact_paths_under_roots(&out, &self.roots);
         // E-mail first: a name inside an address would otherwise break the address apart.
         out = redact_emails(&out);
         for (n, label) in &self.names {
@@ -764,16 +785,43 @@ fn replace_at(hay: &str, lower_h: &str, lower_n: &str, with: &str) -> String {
 /// The profile segment runs to the next path separator. Whitespace is part of the name
 /// (`Alex Morgan`); it is never a split point.
 fn redact_profile_paths(s: &str) -> String {
+    redact_paths_under_roots(s, &[r"C:\Users".to_owned()])
+}
+
+/// Same segment rewrite under every known profiles root (relocated ProfilesDirectory included).
+fn redact_paths_under_roots(s: &str, roots: &[String]) -> String {
+    let mut roots: Vec<String> = roots.iter().map(|r| crate::profiles::normalize_path(r)).filter(|r| r.len() >= 3).collect();
+    roots.push(crate::profiles::normalize_path(r"C:\Users"));
+    roots.sort_by_key(|r| std::cmp::Reverse(r.len()));
+    roots.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    let mut out = s.to_owned();
+    for root in &roots {
+        out = redact_one_root_segments(&out, root);
+    }
+    out
+}
+
+fn redact_one_root_segments(s: &str, root: &str) -> String {
+    let root_n = crate::profiles::normalize_path(root).to_ascii_lowercase();
+    if root_n.is_empty() {
+        return s.to_owned();
+    }
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     loop {
-        let lower = rest.to_ascii_lowercase();
-        let hit = ["\\users\\", "/users/"].iter().filter_map(|p| lower.find(p).map(|i| (i, p.len()))).min();
+        let rest_lower_slash = rest.to_ascii_lowercase();
+        let rest_lower_bs = rest_lower_slash.replace('/', "\\");
+        let needle_bs = format!("{root_n}\\");
+        let needle_slash = format!("{}/", root_n.replace('\\', "/"));
+        let hit = rest_lower_bs
+            .find(&needle_bs)
+            .map(|i| (i, root_n.len() + 1))
+            .or_else(|| rest_lower_slash.find(&needle_slash).map(|i| (i, needle_slash.len())));
         let Some((i, plen)) = hit else {
             out.push_str(rest);
             return out;
         };
-        let after = i + plen;
+        let after = (i + plen).min(rest.len());
         out.push_str(&rest[..after]);
         let tail = &rest[after..];
         // The profile segment runs to the next path separator only. Quotes, apostrophes and
@@ -1779,6 +1827,12 @@ mod tests {
         assert_eq!(Redactor::default().apply(r"C:\Users\<profile-1>\Documents\a.txt"), r"C:\Users\<profile-1>\Documents\a.txt");
         assert_eq!(Redactor::default().apply(r"C:\Users\<current profile>\x"), r"C:\Users\<current profile>\x");
         assert_eq!(Redactor::default().apply(r"%USERPROFILE%\AppData\Local\x.exe"), r"C:\Users\<user>\AppData\Local\x.exe");
+        // Relocated ProfilesDirectory roots must redact the same way as C:\Users.
+        let relocated = Redactor::with_profiles("Jordan", "", &[r"D:\Profiles\Jordan"]);
+        assert_eq!(relocated.apply(r"D:\Profiles\Jordan\Desktop\a.txt"), r"C:\Users\<user>\Desktop\a.txt");
+        assert!(!relocated.apply(r"D:\Profiles\Orphan\Documents\x").contains("Orphan"));
+        assert_eq!(relocated.apply(r"D:\Profiles\Orphan\Documents\x"), r"D:\Profiles\<user>\Documents\x");
+        assert!(relocated.apply(r"D:\Profiles\Public\x").contains("Public"));
         let with_profile = Redactor::with_profiles("Alex", "", &[r"C:\Users\Alex Morgan"]);
         assert_eq!(with_profile.apply(r"C:\Users\Alex Morgan\Desktop\a.txt"), r"C:\Users\<user>\Desktop\a.txt");
         assert!(!with_profile.apply(r"note C:\Users\Alex Morgan\Desktop").contains("Morgan"));

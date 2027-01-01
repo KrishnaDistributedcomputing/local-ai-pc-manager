@@ -1,9 +1,10 @@
-//! Profile-folder names for redacted disk-usage exports.
+//! Profile-folder names for redacted disk-usage exports and path redaction.
 //!
-//! The in-app Disk usage page keeps real folder names. MCP and any other disk-usage export
-//! replace personal profile folders under `C:\Users` and under every ProfileList parent with
-//! stable placeholders (`<current profile>`, `<profile-1>`, …). Public, Default, All Users
-//! and Default User stay as they are.
+//! One catalog drives every rewrite: the ProfileList `ProfilesDirectory` root, every
+//! `ProfileImagePath`, `%USERPROFILE%`, and every direct child of each profiles root
+//! (registered or not), except Public / Default / All Users / Default User. The in-app
+//! Disk usage page keeps real folder names. MCP disk-usage export and any other path
+//! rewrite use the same map for node names, full paths and parent paths.
 
 #![forbid(unsafe_code)]
 
@@ -39,6 +40,49 @@ pub fn current_profile_path() -> Option<String> {
     std::env::var("USERPROFILE").ok().map(|p| normalize_path(&p)).filter(|p| p.len() >= 3)
 }
 
+/// Profile roots for this PC: always `C:\Users`, plus ProfilesDirectory when set.
+pub fn default_profile_roots() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        let mut out = vec![normalize_path(r"C:\Users")];
+        if let Some(p) = crate::profiles_win::profiles_directory() {
+            if !out.iter().any(|r| r.eq_ignore_ascii_case(&p)) {
+                out.push(p);
+            }
+        }
+        out
+    }
+    #[cfg(not(windows))]
+    {
+        vec![normalize_path(r"C:\Users")]
+    }
+}
+
+/// Direct personal children of a profiles root on disk (skips well-known folders).
+pub fn list_profile_root_children(root: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    // `normalize_path` uses `\`; on Linux the real folder still uses `/`.
+    let native = if cfg!(windows) { root.to_owned() } else { root.replace('\\', "/") };
+    let Ok(entries) = std::fs::read_dir(&native).or_else(|_| std::fs::read_dir(root)) else {
+        return out;
+    };
+    for e in entries.flatten() {
+        let Ok(ft) = e.file_type() else { continue };
+        if !ft.is_dir() {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.is_empty() || well_known_profile_folder(&name) {
+            continue;
+        }
+        let path = normalize_path(&e.path().to_string_lossy());
+        if path.len() >= 3 {
+            out.push(path);
+        }
+    }
+    out
+}
+
 /// Maps personal profile folders to stable export placeholders.
 #[derive(Clone, Debug, Default)]
 pub struct ExportMap {
@@ -46,21 +90,34 @@ pub struct ExportMap {
     by_path: Vec<(String, String)>,
     /// Lower-cased folder name → placeholder (personal names only).
     by_name: BTreeMap<String, String>,
-    /// Lower-cased profile-root folders (`C:\Users` and ProfileList parents).
+    /// Lower-cased profile-root folders (`C:\Users`, ProfilesDirectory, ProfileList parents).
     roots: BTreeSet<String>,
 }
 
 impl ExportMap {
-    /// Catalog for this PC: environment, ProfileList, and names found in `tree`.
+    /// Catalog for this PC: ProfilesDirectory, ProfileImagePath, USERPROFILE, FS children, and names in `tree`.
     pub fn for_export(tree: &Node) -> Self {
-        Self::build(&profile_image_paths(), current_profile_path().as_deref(), tree)
+        Self::build_with_roots(&profile_image_paths(), current_profile_path().as_deref(), &default_profile_roots(), tree, true)
     }
 
-    /// Test helper: build a map from explicit profile paths and an optional current profile.
+    /// Build a map from explicit profile paths and an optional current profile (no FS child scan).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn build(paths: &[String], current: Option<&str>, tree: &Node) -> Self {
+        Self::build_with_roots(paths, current, &default_profile_roots(), tree, false)
+    }
+
+    /// Full builder: explicit roots (for example a relocated `D:\Profiles`) and optional FS child scan.
+    pub fn build_with_roots(paths: &[String], current: Option<&str>, explicit_roots: &[String], tree: &Node, scan_fs: bool) -> Self {
         let current = current.map(normalize_path).filter(|p| p.len() >= 3);
         let mut roots = BTreeSet::new();
+        for r in explicit_roots {
+            let n = normalize_path(r);
+            if n.len() >= 3 {
+                roots.insert(n.to_ascii_lowercase());
+            }
+        }
         roots.insert(normalize_path(r"C:\Users").to_ascii_lowercase());
+
         let mut names = BTreeSet::new();
         let mut catalog_paths: Vec<String> = paths.iter().map(|p| normalize_path(p)).filter(|p| p.len() >= 3).collect();
         if let Some(c) = &current {
@@ -76,7 +133,37 @@ impl ExportMap {
                 }
             }
         }
+
+        if scan_fs {
+            let root_paths: Vec<String> = {
+                let mut display = explicit_roots.iter().map(|r| normalize_path(r)).filter(|p| p.len() >= 3).collect::<Vec<_>>();
+                display.push(normalize_path(r"C:\Users"));
+                for path in &catalog_paths {
+                    if let Some(parent) = parent_path(path) {
+                        display.push(parent);
+                    }
+                }
+                display.sort_by_key(|p| p.to_ascii_lowercase());
+                display.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+                display
+            };
+            for root in &root_paths {
+                for child in list_profile_root_children(root) {
+                    if let Some(name) = file_name(&child) {
+                        if !well_known_profile_folder(name) {
+                            names.insert(name.to_owned());
+                        }
+                    }
+                    catalog_paths.push(child);
+                }
+            }
+        }
+
         collect_profile_names(tree, &roots, &mut names);
+
+        // Tree children under a known root also become full-path catalog entries so path and
+        // name rewrites share the same placeholder even when the folder is unregistered.
+        collect_profile_paths(tree, &roots, &mut catalog_paths);
 
         let current_name = current.as_deref().and_then(file_name).map(str::to_owned);
         let mut personal: Vec<String> = names.into_iter().collect();
@@ -110,6 +197,16 @@ impl ExportMap {
         Self { by_path, by_name, roots }
     }
 
+    /// Lower-cased roots known to this map (for Redactor and other path rewriters).
+    pub fn roots(&self) -> impl Iterator<Item = &str> {
+        self.roots.iter().map(String::as_str)
+    }
+
+    /// Full profile paths known to this map, longest first.
+    pub fn profile_paths(&self) -> impl Iterator<Item = &str> {
+        self.by_path.iter().map(|(p, _)| p.as_str())
+    }
+
     fn placeholder_for_name(&self, name: &str) -> Option<&str> {
         self.by_name.get(&name.to_ascii_lowercase()).map(String::as_str)
     }
@@ -128,36 +225,18 @@ impl ExportMap {
         for (full, placeholder) in &self.by_path {
             let rewritten = replace_known_prefix(original, full, placeholder);
             if rewritten != original {
-                return self.redact_users_segments(&rewritten);
+                return self.redact_root_segments(&rewritten);
             }
         }
-        self.redact_users_segments(original)
+        self.redact_root_segments(original)
     }
 
-    fn redact_users_segments(&self, path: &str) -> String {
-        let mut out = String::with_capacity(path.len());
-        let mut rest = path;
-        loop {
-            let lower = rest.to_ascii_lowercase();
-            let hit = ["\\users\\", "/users/"].iter().filter_map(|p| lower.find(p).map(|i| (i, p.len()))).min();
-            let Some((i, plen)) = hit else {
-                out.push_str(rest);
-                return out;
-            };
-            let after = i + plen;
-            out.push_str(&rest[..after]);
-            let tail = &rest[after..];
-            let end = tail.char_indices().find(|(_, c)| matches!(c, '\\' | '/')).map(|(i, _)| i).unwrap_or(tail.len());
-            let name = &tail[..end];
-            if name.is_empty() || well_known_profile_folder(name) || keep_export_placeholder(name) {
-                out.push_str(name);
-            } else if let Some(ph) = self.placeholder_for_name(name) {
-                out.push_str(ph);
-            } else {
-                out.push_str("<profile>");
-            }
-            rest = &tail[end..];
-        }
+    fn redact_root_segments(&self, path: &str) -> String {
+        let roots: Vec<String> = self.roots.iter().cloned().collect();
+        let by_name = &self.by_name;
+        redact_roots_in_path(path, &roots, |name| {
+            by_name.get(&name.to_ascii_lowercase()).cloned().unwrap_or_else(|| "<profile>".to_owned())
+        })
     }
 
     fn redact_node_name(&self, node: &Node) -> String {
@@ -207,6 +286,21 @@ fn collect_profile_names(node: &Node, roots: &BTreeSet<String>, names: &mut BTre
     }
     for child in &node.children {
         collect_profile_names(child, roots, names);
+    }
+}
+
+fn collect_profile_paths(node: &Node, roots: &BTreeSet<String>, paths: &mut Vec<String>) {
+    if let Some(parent) = parent_path(&node.path) {
+        let parent_l = parent.to_ascii_lowercase();
+        if (roots.contains(&parent_l) || is_users_root(&parent_l)) && !well_known_profile_folder(&node.name) && !node.name.is_empty() {
+            let p = normalize_path(&node.path);
+            if p.len() >= 3 {
+                paths.push(p);
+            }
+        }
+    }
+    for child in &node.children {
+        collect_profile_paths(child, roots, paths);
     }
 }
 
@@ -260,6 +354,59 @@ fn replace_known_prefix(path: &str, profile: &str, placeholder: &str) -> String 
     let rest = &path[orig_i..];
     let head = replace_last_segment(&path[..orig_i], placeholder);
     format!("{head}{rest}")
+}
+
+fn redact_roots_in_path(path: &str, roots: &[String], mut placeholder: impl FnMut(&str) -> String) -> String {
+    let mut roots: Vec<String> = roots.iter().map(|r| normalize_path(r)).filter(|r| r.len() >= 3).collect();
+    roots.push(normalize_path(r"C:\Users"));
+    roots.sort_by_key(|r| std::cmp::Reverse(r.len()));
+    roots.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    let mut out = path.to_owned();
+    for root in &roots {
+        out = redact_under_one_root(&out, root, |name| {
+            if name.is_empty() || well_known_profile_folder(name) || keep_export_placeholder(name) {
+                return None;
+            }
+            Some(placeholder(name))
+        });
+    }
+    out
+}
+
+/// Rewrites the personal folder segment immediately under `root` wherever it appears in `path`.
+/// `placeholder` returns `None` to keep the original segment.
+fn redact_under_one_root(path: &str, root: &str, mut placeholder: impl FnMut(&str) -> Option<String>) -> String {
+    let root_n = normalize_path(root).to_ascii_lowercase();
+    if root_n.is_empty() {
+        return path.to_owned();
+    }
+    let mut out = String::with_capacity(path.len());
+    let mut rest = path;
+    loop {
+        // Search with `\` folded; also accept `/` in the original.
+        let rest_lower_slash = rest.to_ascii_lowercase();
+        let rest_lower_bs = rest_lower_slash.replace('/', "\\");
+        let needle_bs = format!("{root_n}\\");
+        let needle_slash = format!("{}/", root_n.replace('\\', "/"));
+        let hit = rest_lower_bs
+            .find(&needle_bs)
+            .map(|i| (i, root_n.len() + 1))
+            .or_else(|| rest_lower_slash.find(&needle_slash).map(|i| (i, needle_slash.len())));
+        let Some((i, plen)) = hit else {
+            out.push_str(rest);
+            return out;
+        };
+        let after = (i + plen).min(rest.len());
+        out.push_str(&rest[..after]);
+        let tail = &rest[after..];
+        let end = tail.char_indices().find(|(_, c)| matches!(c, '\\' | '/')).map(|(i, _)| i).unwrap_or(tail.len());
+        let name = &tail[..end];
+        match placeholder(name) {
+            Some(ph) => out.push_str(&ph),
+            None => out.push_str(name),
+        }
+        rest = &tail[end..];
+    }
 }
 
 #[cfg(test)]
@@ -323,12 +470,51 @@ mod tests {
             r"D:\Profiles",
             vec![dir("Jordan", r"D:\Profiles\Jordan", vec![dir("Desktop", r"D:\Profiles\Jordan\Desktop", vec![])])],
         );
-        let map = ExportMap::build(&[r"D:\Profiles\Jordan".into()], Some(r"C:\Users\dana"), &tree);
+        let map = ExportMap::build_with_roots(
+            &[r"D:\Profiles\Jordan".into()],
+            Some(r"C:\Users\dana"),
+            &[r"C:\Users".into(), r"D:\Profiles".into()],
+            &tree,
+            false,
+        );
         let mut exported = tree;
         redact_disk_tree(&mut exported, &map);
         assert_eq!(exported.children[0].name, "<profile-1>");
         assert_eq!(exported.children[0].path, r"D:\Profiles\<profile-1>");
         assert_eq!(exported.children[0].children[0].path, r"D:\Profiles\<profile-1>\Desktop");
+    }
+
+    #[test]
+    fn relocated_root_unregistered_folder_keeps_path_and_name_consistent() {
+        let tree = dir(
+            "Profiles",
+            r"D:\Profiles",
+            vec![
+                dir("Jordan", r"D:\Profiles\Jordan", vec![dir("Desktop", r"D:\Profiles\Jordan\Desktop", vec![])]),
+                dir("Orphan", r"D:\Profiles\Orphan", vec![dir("Documents", r"D:\Profiles\Orphan\Documents", vec![])]),
+                dir("Public", r"D:\Profiles\Public", vec![]),
+            ],
+        );
+        // Only Jordan is registered; Orphan is an unregistered child of ProfilesDirectory.
+        let map = ExportMap::build_with_roots(
+            &[r"D:\Profiles\Jordan".into()],
+            Some(r"C:\Users\dana"),
+            &[r"C:\Users".into(), r"D:\Profiles".into()],
+            &tree,
+            false,
+        );
+        let mut exported = tree;
+        redact_disk_tree(&mut exported, &map);
+        assert!(exported.children.iter().any(|c| c.name == "Public"), "{exported:?}");
+        let jordan = exported.children.iter().find(|c| c.name == "<profile-1>").expect("jordan");
+        assert_eq!(jordan.path, r"D:\Profiles\<profile-1>");
+        assert_eq!(jordan.children[0].path, r"D:\Profiles\<profile-1>\Desktop");
+        let orphan = exported.children.iter().find(|c| c.name == "<profile-2>").expect("orphan");
+        assert_eq!(orphan.path, r"D:\Profiles\<profile-2>");
+        assert_eq!(orphan.children[0].path, r"D:\Profiles\<profile-2>\Documents");
+        assert_eq!(orphan.children[0].name, "Documents");
+        let dump = format!("{exported:?}");
+        assert!(!dump.contains("Jordan") && !dump.contains("Orphan"), "{dump}");
     }
 
     #[test]
@@ -344,5 +530,21 @@ mod tests {
         assert_eq!(exported.name, "Documents");
         assert_eq!(exported.path, r"C:\Users\<current profile>\Documents");
         assert_eq!(exported.children[0].path, r"C:\Users\<current profile>\Documents\Projects");
+    }
+
+    #[test]
+    fn fs_children_of_relocated_root_join_the_catalog() {
+        let base = std::env::temp_dir().join(format!("procwell-profiles-{}", std::process::id()));
+        let root = base.join("Profiles");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(root.join("Pat")).unwrap();
+        std::fs::create_dir_all(root.join("Public")).unwrap();
+        let root_s = root.to_string_lossy().replace('/', "\\");
+        let map = ExportMap::build_with_roots(&[], None, std::slice::from_ref(&root_s), &Node::default(), true);
+        let redacted = map.redact_path(&format!(r"{root_s}\Pat\Documents"));
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(redacted.contains("<profile-1>") || redacted.contains("<profile-"), "{redacted}");
+        assert!(!redacted.contains("Pat"), "{redacted}");
+        assert!(map.redact_path(&format!(r"{root_s}\Public")).ends_with("Public"));
     }
 }
