@@ -20,5 +20,6 @@ Incidents and invariants that now have automated checks. Add a row when a review
 | `explorer.exe` resolved under System32 | Explorer path is `%WINDIR%\explorer.exe` | `explorer_exe_is_under_windows_dir_not_system32` | `src/cmd.rs` | `cargo test explorer_exe_is_under` | Path contains `\System32\explorer.exe` | Path is `{windows_dir}\explorer.exe` |
 | MCP `text_arg` truncated paths at 64 | Path tools use max 260 and reject longer input | `path_arg_honours_260_and_rejects_longer` | `src/mcp/tools.rs` | `cargo test path_arg_honours` | Silent truncate of a 80-char path | Full path returned or explicit too-long error |
 | Ended process cmdline showed raw NTSTATUS | `0xC000010A` maps to Gone | `terminating_process_status_maps_to_gone` | `src/cmdline.rs` | `cargo test terminating_process_status` | Label contains `0xc000010a` | Label is `the process has ended` |
+| eframe `accesskit` failed `cargo deny` | Do not enable AccessKit until accesskit_unix leaves standalone zvariant/zbus_names | `cargo deny check` | `Cargo.toml`, `deny.toml` | `cargo deny check` | `eframe` feature `accesskit` on | AccessKit deferred; widget labels only |
 
 When a check is advisory only, say so and name the owner of the manual steps.

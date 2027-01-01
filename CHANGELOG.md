@@ -12,7 +12,7 @@ GitHub releases page.
 - **MCP:** `disk_usage` / `who_uses_file` path arguments honour maxLength 260 and reject longer input instead of truncating at 64.
 - **Docs:** removed GPU Trainer advertising from the README; aligned help-guide credential names; feature-map disk caps match the code (30 children, 6 levels); `tools/check_docs.py` runs in CI and checks the Disk usage guide safety text.
 - **Lessons register:** `docs/LESSONS.md`. Windows owner smoke checklist: `docs/WINDOWS_SMOKE.md`. Optional local helper: `--smoke-cmdline <pid>` (not MCP).
-- Deferred: per-user Startup toggles, tray mode, universal GPU counters, trusted signing / winget, PDF parsing.
+- Deferred: eframe AccessKit (zbus unmaintained on the Linux deny graph), per-user Startup toggles, tray mode, universal GPU counters, trusted signing / winget, PDF parsing. Reveal / Open / Recycle keep Narrator labels.
 
 ## v0.15.0 — Illustrations on every page and a new app icon
 

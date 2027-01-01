@@ -13,7 +13,10 @@ build = "build.rs"
 publish = false
 
 [dependencies]
-eframe = { version = "0.38", default-features = false, features = ["glow", "wgpu", "default_fonts", "accesskit"] }
+# AccessKit (eframe feature) is deferred: enabling it pulls accesskit_unix → zbus/zvariant on the
+# Linux preview graph (Cargo unifies features across targets), and RustSec marks those crates
+# unmaintained (RUSTSEC-2026-0370..0372) with no safe upgrade. Widget labels for Narrator stay.
+eframe = { version = "0.38", default-features = false, features = ["glow", "wgpu", "default_fonts"] }
 egui_extras = "0.38"
 egui_plot = "0.39"
 sysinfo = "0.40"
@@ -34,7 +37,7 @@ image = { version = "0.25", default-features = false, features = ["webp"] }
 
 # The app targets Windows. These are only for the Linux preview build used to render screenshots.
 [target.'cfg(not(windows))'.dependencies]
-eframe = { version = "0.38", default-features = false, features = ["glow", "wgpu", "default_fonts", "accesskit", "x11"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "wgpu", "default_fonts", "x11"] }
 
 [target.'cfg(windows)'.dependencies]
 wmi = { version = "0.18", default-features = false }
