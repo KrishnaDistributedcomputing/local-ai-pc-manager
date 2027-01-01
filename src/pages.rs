@@ -544,8 +544,9 @@ impl App {
                 .column(Column::exact(84.0))
                 .column(Column::exact(190.0))
                 .column(Column::exact(210.0))
-                .column(Column::exact(120.0))
-                .column(Column::exact(140.0))
+                // Disk I/O and Signature need a little extra width so the headers do not touch.
+                .column(Column::exact(148.0))
+                .column(Column::exact(168.0))
                 .header(34.0, |mut h| {
                     h.col(|ui| head(ui, "Name", false, false));
                     h.col(|ui| head(ui, "PID", false, true));

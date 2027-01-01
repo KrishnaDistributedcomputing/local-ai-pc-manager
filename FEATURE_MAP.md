@@ -35,8 +35,8 @@ Deferred in 0.16.0: per-user Startup enable/disable (separate PR); system tray; 
 - Purpose: a calm, dense Windows 11 look from the Claude Design prototype Krishna liked — visual only; no feature or behaviour changes.
 - Entry point: every page; Settings → Appearance (Light, Dark, Same as Windows).
 - Expected behavior: window background with white or dark cards (~8 px corner radius, 1 px line borders, no heavy shadows). Sidebar on soft with a pick-coloured selected pill and a small accent bar. Slim status bar. Tables with soft headers, line separators, pick selection, hover and right-aligned numbers. Status chips use good / warn / bad on tinted backgrounds (red means danger only). Charts and bars use accent on track. Primary buttons are accent with on-accent text; secondary are card with a ctl border. Appearance keeps Light as the default; Same as Windows follows the host app colour mode.
-- Acceptance criteria: colours come from `src/theme.rs` only; `tools/lint_colors.py` fails on new hard-coded `Color32` literals outside that module; WCAG AA contrast tests assert text, mute, status and accent pairs ≥ 4.5 in both themes.
-- Verification: `cargo test` contrast tests; `python3 tools/lint_colors.py` and `python3 tools/test_lint_colors.py`; Linux demo screenshots when renderable.
+- Acceptance criteria: colours come from `src/theme.rs` only; `tools/lint_colors.py` fails on new hard-coded `Color32` literals outside that module; WCAG AA contrast tests assert text, mute, status and accent pairs ≥ 4.5 in both themes; checkbox/control borders ≥ 3:1 on card; egui light and dark styles both receive Fluent widget visuals (buttons, ComboBox, checkbox, selection) so light mode does not fall back to stock greys.
+- Verification: `cargo test` contrast and widget-visuals tests; `python3 tools/lint_colors.py` and `python3 tools/test_lint_colors.py`; Linux demo screenshots when renderable.
 
 ## Changes in 0.15.0
 

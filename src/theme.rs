@@ -259,7 +259,9 @@ palette! {
     CARD_HOVER = (53, 58, 64), (230, 234, 240);   // #353a40 / #e6eaf0
     PICK = (31, 64, 88), (223, 236, 249);         // #1f4058 / #dfecf9 — selected row / nav pill
     BORDER = (59, 63, 69), (221, 226, 232);       // #3b3f45 / #dde2e8 — line
-    CTL = (90, 97, 106), (195, 202, 211);         // #5a616a / #c3cad3 — control borders
+    // Control / checkbox borders: prototype was #5a616a / #c3cad3; raised to ≥ 3:1 on card
+    // (#292c30 / #ffffff) for WCAG non-text contrast (smoke test).
+    CTL = (138, 146, 156), (139, 147, 158);       // #8a929c / #8b939e
     TRACK = (68, 74, 82), (223, 228, 234);        // #444a52 / #dfe4ea
     // Text
     TEXT = (245, 246, 248), (26, 29, 33);         // #f5f6f8 / #1a1d21
@@ -419,10 +421,11 @@ fn load_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-pub fn apply_theme(ctx: &egui::Context) {
-    load_fonts(ctx);
-
-    let mut v = if is_light() { egui::Visuals::light() } else { egui::Visuals::dark() };
+/// Build Fluent `Visuals` for one egui theme. Does not read or change the process-wide LIGHT flag;
+/// callers pass `light` so both styles can be installed regardless of the active preference.
+fn fluent_visuals(light: bool) -> egui::Visuals {
+    let prev = LIGHT.swap(light, Ordering::Relaxed);
+    let mut v = if light { egui::Visuals::light() } else { egui::Visuals::dark() };
     // Window bg with card surfaces; ~8 px corners; 1 px line borders; no heavy shadows.
     v.panel_fill = BG();
     v.window_fill = CARD();
@@ -438,6 +441,8 @@ pub fn apply_theme(ctx: &egui::Context) {
     v.selection.stroke = Stroke::new(1.0_f32, ACCENT());
     v.hyperlink_color = ACCENT();
     v.override_text_color = Some(TEXT());
+    // TextEdit hint / placeholder and other weak text: mute token (≥ 4.5:1 on card).
+    v.weak_text_color = Some(MUTED());
     // Disabled controls stay legible (egui's default 0.5 made labels near-invisible on the dark cards).
     v.disabled_alpha = 0.8;
     // egui_extras 0.38 tables ignore item_spacing and pad cells with `table.cell_margin` instead;
@@ -465,35 +470,53 @@ pub fn apply_theme(ctx: &egui::Context) {
     // these strokes, not from override_text_color.
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, MUTED());
     v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT());
+    // Checkbox / radio outline: ctl on card (≥ 3:1).
     v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, CTL());
     v.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, TEXT());
     v.widgets.active.fg_stroke = Stroke::new(2.0_f32, ON_ACCENT());
     v.widgets.open.fg_stroke = Stroke::new(1.0_f32, TEXT());
     v.widgets.hovered.expansion = 0.0;
     v.widgets.active.expansion = 0.0;
-    ctx.set_visuals(v);
+    LIGHT.store(prev, Ordering::Relaxed);
+    v
+}
 
-    ctx.all_styles_mut(|s| {
-        s.spacing.item_spacing = Vec2::new(8.0, 8.0);
-        s.spacing.button_padding = Vec2::new(14.0, 8.0);
-        s.spacing.interact_size = Vec2::new(40.0, 34.0);
-        s.spacing.window_margin = Margin::same(16);
-        // Floating scroll bars overlay the content instead of taking width, so a vertical bar
-        // does not make the page slightly too wide and show a needless horizontal bar.
-        s.spacing.scroll = egui::style::ScrollStyle::thin();
-        s.spacing.scroll.bar_width = 8.0;
-        s.spacing.scroll.bar_inner_margin = 2.0;
-        s.spacing.scroll.bar_outer_margin = 2.0;
-        // No fade-out gradient at the bottom/top edge of scrolling pages: it made the last rows look cut off.
-        s.spacing.scroll.fade = egui::style::ScrollFadeStyle { strength: 0.0, size: 0.0 };
-        s.interaction.selectable_labels = false;
-        let f = |size: f32| FontId::new(size, FontFamily::Proportional);
-        s.text_styles.insert(TextStyle::Heading, FontId::new(26.0, semibold_family()));
-        s.text_styles.insert(TextStyle::Body, f(14.5));
-        s.text_styles.insert(TextStyle::Button, f(14.0));
-        s.text_styles.insert(TextStyle::Small, f(12.0));
-        s.text_styles.insert(TextStyle::Monospace, FontId::new(13.0, FontFamily::Monospace));
+fn apply_shared_style(s: &mut egui::Style) {
+    s.spacing.item_spacing = Vec2::new(8.0, 8.0);
+    s.spacing.button_padding = Vec2::new(14.0, 8.0);
+    s.spacing.interact_size = Vec2::new(40.0, 34.0);
+    s.spacing.window_margin = Margin::same(16);
+    // Floating scroll bars overlay the content instead of taking width, so a vertical bar
+    // does not make the page slightly too wide and show a needless horizontal bar.
+    s.spacing.scroll = egui::style::ScrollStyle::thin();
+    s.spacing.scroll.bar_width = 8.0;
+    s.spacing.scroll.bar_inner_margin = 2.0;
+    s.spacing.scroll.bar_outer_margin = 2.0;
+    // No fade-out gradient at the bottom/top edge of scrolling pages: it made the last rows look cut off.
+    s.spacing.scroll.fade = egui::style::ScrollFadeStyle { strength: 0.0, size: 0.0 };
+    s.interaction.selectable_labels = false;
+    let f = |size: f32| FontId::new(size, FontFamily::Proportional);
+    s.text_styles.insert(TextStyle::Heading, FontId::new(26.0, semibold_family()));
+    s.text_styles.insert(TextStyle::Body, f(14.5));
+    s.text_styles.insert(TextStyle::Button, f(14.0));
+    s.text_styles.insert(TextStyle::Small, f(12.0));
+    s.text_styles.insert(TextStyle::Monospace, FontId::new(13.0, FontFamily::Monospace));
+}
+
+/// egui keeps separate light and dark styles. Writing only the active one left the other on
+/// stock greys (#e6e6e6 / #90d1ff). Always install both Fluent palettes, then select preference.
+pub fn apply_theme(ctx: &egui::Context) {
+    load_fonts(ctx);
+
+    ctx.set_visuals_of(egui::Theme::Light, fluent_visuals(true));
+    ctx.set_visuals_of(egui::Theme::Dark, fluent_visuals(false));
+    ctx.set_theme(match preference() {
+        ThemePref::Light => egui::ThemePreference::Light,
+        ThemePref::Dark => egui::ThemePreference::Dark,
+        ThemePref::System => egui::ThemePreference::System,
     });
+
+    ctx.all_styles_mut(apply_shared_style);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1207,6 +1230,8 @@ mod contrast_tests {
             ("mute on bg", MUTED(), BG()),
             ("mute on card", MUTED(), CARD()),
             ("mute on soft", MUTED(), SOFT()),
+            // TextEdit hint uses weak_text_color = MUTED on the card / extreme_bg.
+            ("hint mute on card", MUTED(), CARD()),
             ("good on goodbg", GREEN(), GOOD_BG()),
             ("warn on warnbg", AMBER(), WARN_BG()),
             ("bad on badbg", RED(), BAD_BG()),
@@ -1216,6 +1241,9 @@ mod contrast_tests {
         ] {
             assert_aa(&format!("{theme_name}/{name}"), fg, bg);
         }
+        // Checkbox / control border vs card: WCAG non-text contrast ≥ 3:1.
+        let ctl_ratio = contrast_ratio(CTL(), CARD());
+        assert!(ctl_ratio >= 3.0, "{theme_name}/ctl on card: contrast {ctl_ratio:.2} < 3.0 (ctl={:?} card={:?})", CTL(), CARD());
     }
 
     #[test]
@@ -1226,6 +1254,54 @@ mod contrast_tests {
     #[test]
     fn fluent_dark_palette_meets_wcag_aa() {
         with_light(false, || check_pairs("dark"));
+    }
+}
+
+#[cfg(test)]
+mod widget_visuals_tests {
+    use super::*;
+
+    fn assert_fluent_widgets(theme: egui::Theme, light: bool, v: &egui::Visuals) {
+        let prev = LIGHT.swap(light, Ordering::Relaxed);
+        assert_eq!(v.widgets.inactive.bg_fill, CARD(), "{theme:?}: inactive bg_fill");
+        assert_eq!(v.widgets.inactive.weak_bg_fill, CARD(), "{theme:?}: inactive weak_bg_fill");
+        assert_eq!(v.widgets.inactive.bg_stroke.color, CTL(), "{theme:?}: checkbox/control stroke");
+        assert_eq!(v.widgets.hovered.bg_fill, CARD_HOVER(), "{theme:?}: hovered bg_fill");
+        assert_eq!(v.selection.bg_fill, PICK(), "{theme:?}: selection bg_fill");
+        assert_eq!(v.selection.stroke.color, ACCENT(), "{theme:?}: selection stroke");
+        assert_eq!(v.faint_bg_color, SOFT(), "{theme:?}: faint_bg_color");
+        assert_eq!(v.extreme_bg_color, CARD(), "{theme:?}: extreme_bg_color");
+        assert_eq!(v.weak_text_color, Some(MUTED()), "{theme:?}: TextEdit hint / weak text");
+        assert_eq!(v.widgets.active.bg_fill, ACCENT(), "{theme:?}: active bg_fill");
+        assert_eq!(v.widgets.active.fg_stroke.color, ON_ACCENT(), "{theme:?}: active on-accent text");
+        LIGHT.store(prev, Ordering::Relaxed);
+    }
+
+    /// egui stores light and dark styles separately. Installing only the active theme left the
+    /// other on stock greys; this asserts both Fluent styles stay correct no matter which is active.
+    #[test]
+    fn both_egui_styles_keep_fluent_widget_visuals_regardless_of_active_theme() {
+        let ctx = egui::Context::default();
+        for active in [ThemePref::Light, ThemePref::Dark, ThemePref::System] {
+            PREF.store(active.code(), Ordering::Relaxed);
+            LIGHT.store(resolve(active, true), Ordering::Relaxed);
+            apply_theme(&ctx);
+
+            let light_style = ctx.style_of(egui::Theme::Light);
+            let dark_style = ctx.style_of(egui::Theme::Dark);
+            assert_fluent_widgets(egui::Theme::Light, true, &light_style.visuals);
+            assert_fluent_widgets(egui::Theme::Dark, false, &dark_style.visuals);
+        }
+
+        // Active theme Dark must not leave Light on egui defaults (#e6e6e6 / #90d1ff).
+        ctx.set_theme(egui::ThemePreference::Dark);
+        PREF.store(ThemePref::Dark.code(), Ordering::Relaxed);
+        LIGHT.store(false, Ordering::Relaxed);
+        apply_theme(&ctx);
+        let light = &ctx.style_of(egui::Theme::Light).visuals;
+        assert_ne!(light.widgets.inactive.bg_fill, Color32::from_gray(230), "light inactive must not stay egui default grey");
+        assert_ne!(light.selection.bg_fill, Color32::from_rgb(144, 209, 255), "light selection must not stay egui default #90d1ff");
+        assert_fluent_widgets(egui::Theme::Light, true, light);
     }
 }
 
