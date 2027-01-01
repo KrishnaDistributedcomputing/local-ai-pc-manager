@@ -7,7 +7,7 @@
 use serde_json::{json, Value};
 
 use super::host::Host;
-use super::tools::{int_arg, text_arg};
+use super::tools::{int_arg, path_arg};
 use crate::diskuse::{self, Node, Progress};
 
 fn mb(b: u64) -> f64 {
@@ -68,7 +68,7 @@ fn node_json(n: &Node, depth: usize, limit: usize) -> Value {
 }
 
 pub fn disk_usage(_h: &dyn Host, a: &Value) -> Result<Value, String> {
-    let path = text_arg(a, "path")?.filter(|p| !p.trim().is_empty()).ok_or("path is required: a local folder such as C:\\Users")?;
+    let path = path_arg(a, "path")?.filter(|p| !p.trim().is_empty()).ok_or("path is required: a local folder such as C:\\Users")?;
     let depth = int_arg(a, "depth", 1, 0, 3)? as usize;
     let limit = int_arg(a, "limit", 20, 1, 60)? as usize;
     let folder = diskuse::check_folder(&path)?;
@@ -91,7 +91,7 @@ pub fn disk_usage(_h: &dyn Host, a: &Value) -> Result<Value, String> {
 }
 
 pub fn who_uses_file(_h: &dyn Host, a: &Value) -> Result<Value, String> {
-    let path = text_arg(a, "path")?.filter(|p| !p.trim().is_empty()).ok_or("path is required: the full path of a file")?;
+    let path = path_arg(a, "path")?.filter(|p| !p.trim().is_empty()).ok_or("path is required: the full path of a file")?;
     let p = if cfg!(not(windows)) && std::env::var_os("TOOLBOX_DEMO").is_some() {
         path.trim().to_owned()
     } else {

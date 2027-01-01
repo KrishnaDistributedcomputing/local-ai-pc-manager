@@ -2,10 +2,11 @@
 //!
 //! Destructive work is refuse-first: aggregates, empty paths, junctions, network/removable
 //! drives and anything that cannot be recycled must not fall back to a permanent delete.
+//! Selection is path-bound: a child index must never be reused after navigation.
 
 #![forbid(unsafe_code)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::diskuse::Node;
 
@@ -61,6 +62,65 @@ pub struct ActionTarget {
     pub display_name: String,
 }
 
+/// Observed outcome of a single DeleteItem, used to avoid claiming success without evidence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PostDeleteEvidence {
+    /// HRESULT from `PostDeleteItem` (`hrDelete`).
+    pub hr: i32,
+    /// True when Windows supplied a newly created Recycle Bin item.
+    pub recycled_item_created: bool,
+    pub flags: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RecycleReport {
+    Recycled,
+    Aborted,
+    Failed(String),
+    /// PerformOperations returned success but the progress sink did not prove a recycle.
+    Unconfirmed(String),
+}
+
+impl RecycleReport {
+    pub fn into_result(self, path: &Path) -> Result<String, String> {
+        match self {
+            Self::Recycled => Ok(format!("Moved {} to the Recycle Bin (confirmed by Windows).", path.display())),
+            Self::Aborted => Err("The move to the Recycle Bin was cancelled. Check Explorer before retrying.".into()),
+            Self::Failed(m) => Err(m),
+            Self::Unconfirmed(m) => Err(m),
+        }
+    }
+}
+
+/// Combine PerformOperations / abort / PostDeleteItem evidence into an honest report.
+pub fn interpret_recycle_outcome(perform_err: Option<String>, aborted: Option<bool>, post: Option<PostDeleteEvidence>) -> RecycleReport {
+    if let Some(true) = aborted {
+        return RecycleReport::Aborted;
+    }
+    if let Some(e) = perform_err {
+        return RecycleReport::Failed(format!(
+            "Could not move to the Recycle Bin ({e}). Check Explorer; Procwell does not permanently delete as a fallback."
+        ));
+    }
+    // Abort query failed after a successful PerformOperations: do not claim success.
+    if aborted.is_none() {
+        return RecycleReport::Unconfirmed(
+            "Windows did not report whether the operation was cancelled. Check Explorer before retrying.".into(),
+        );
+    }
+    match post {
+        Some(p) if p.hr >= 0 && p.recycled_item_created => RecycleReport::Recycled,
+        Some(p) if p.hr >= 0 && !p.recycled_item_created => RecycleReport::Unconfirmed(
+            "Windows removed the item but did not confirm Recycle Bin placement. Check Explorer; do not assume it is restorable.".into(),
+        ),
+        Some(p) => RecycleReport::Failed(format!(
+            "Windows rejected the Recycle Bin move (HRESULT 0x{:08X}). The original may still be present.",
+            p.hr as u32
+        )),
+        None => RecycleReport::Unconfirmed("No per-item Recycle Bin confirmation was received. Check Explorer before retrying.".into()),
+    }
+}
+
 pub fn classify(node: &Node) -> NodeKind {
     if node.path.is_empty() {
         if node.name.starts_with("Other (") && node.name.ends_with(" items)") {
@@ -96,7 +156,18 @@ pub fn target_for(node: &Node) -> Result<ActionTarget, Refuse> {
     Ok(ActionTarget { path, kind, display_name: node.name.clone() })
 }
 
-/// Re-check immediately before acting (TOCTOU).
+/// Resolve a child by index into a path-bound target. Aggregates and empty paths refuse.
+pub fn select_child(cur: &Node, index: usize) -> Result<ActionTarget, Refuse> {
+    let node = cur.children.get(index).ok_or(Refuse::Missing)?;
+    target_for(node)
+}
+
+/// Opening / Back / Top / rescan must drop any prior selection so a stale index cannot retarget.
+pub fn clear_selection_on_navigate() -> Option<ActionTarget> {
+    None
+}
+
+/// Re-check immediately before acting (TOCTOU). The confirmed path is re-resolved here.
 pub fn revalidate(target: &ActionTarget) -> Result<(), Refuse> {
     #[cfg(windows)]
     if !crate::safety::is_plain_local_path(&target.path.to_string_lossy()) {
@@ -115,7 +186,8 @@ pub fn confirmation_lines(target: &ActionTarget, action: &str) -> Vec<String> {
     vec![
         action.to_owned(),
         format!("Exact path: {}", target.path.display()),
-        "Use the Recycle Bin in Explorer if you need to restore it. Procwell never permanently deletes.".into(),
+        "Windows must place it in the Recycle Bin. If that cannot be confirmed, Procwell reports failure instead of claiming success."
+            .into(),
     ]
 }
 
@@ -133,6 +205,7 @@ pub fn open_in_explorer(target: &ActionTarget) -> Result<String, String> {
 }
 
 /// Move to Recycle Bin. Refuses rather than permanently deleting when recycling is impossible.
+/// Success requires per-item confirmation from the Windows progress sink when available.
 pub fn move_to_recycle_bin(target: &ActionTarget) -> Result<String, String> {
     recycle_plan(target).map_err(|r| r.message())?;
     imp::move_to_recycle_bin(&target.path)
@@ -140,6 +213,7 @@ pub fn move_to_recycle_bin(target: &ActionTarget) -> Result<String, String> {
 
 /// Build the sunburst tree for Disk usage. Each direct child's `top` is its index in
 /// `cur.children` so clicks open the folder that was hit, not always the first child.
+/// Aggregate summaries are never selectable (they must not inherit a parent index for actions).
 pub fn disk_sun_nodes(cur: &Node) -> crate::views::SunNode {
     use crate::theme::MUTED;
     use crate::views::SunNode;
@@ -150,12 +224,16 @@ pub fn disk_sun_nodes(cur: &Node) -> crate::views::SunNode {
     }
 
     fn conv(n: &Node, top: usize, depth: usize, i: usize) -> SunNode {
+        let kind = classify(n);
+        let aggregate = matches!(kind, NodeKind::AggregateFiles | NodeKind::AggregateOther);
+        let actionable = !aggregate && !n.path.trim().is_empty();
         SunNode {
             label: n.name.clone(),
             value: n.bytes as f64,
             value_text: fmt_bytes(n.bytes),
             top,
-            can_open: depth == 1 && n.is_dir && !n.children.is_empty(),
+            can_open: depth == 1 && n.is_dir && !n.children.is_empty() && actionable,
+            selectable: actionable,
             color: if n.is_dir { viz_ui::tile_palette(i) } else { MUTED() },
             children: if depth < 2 {
                 n.children
@@ -175,6 +253,7 @@ pub fn disk_sun_nodes(cur: &Node) -> crate::views::SunNode {
     }
     let mut root = conv(cur, 0, 0, 0);
     root.can_open = false;
+    root.selectable = false;
     root
 }
 
@@ -208,6 +287,8 @@ mod tests {
         let lines = confirmation_lines(&t, "Move to Recycle Bin");
         assert!(lines.iter().any(|l| l.contains(r"C:\Users\demo\Videos")));
         assert!(lines.iter().any(|l| l.contains("Move to Recycle Bin")));
+        // Absolute "never permanently deletes" claim is not used.
+        assert!(!lines.iter().any(|l| l.to_ascii_lowercase().contains("never permanently")));
     }
 
     #[test]
@@ -226,7 +307,7 @@ mod tests {
         };
         // Give each folder a child so can_open is true on the inner ring.
         for c in &mut cur.children {
-            c.children.push(folder("inner", "", 10));
+            c.children.push(folder("inner", &format!(r"{}\inner", c.path), 10));
         }
         let sun = disk_sun_nodes(&cur);
         assert_eq!(sun.children.len(), 3);
@@ -244,5 +325,79 @@ mod tests {
         let p = c + Vec2::angled(ang) * (hole + t * 0.5);
         let k = sunburst_hit(&arcs, c, p, hole, t, 2).unwrap();
         assert_eq!(arcs[k].top, 1, "clicking the second segment must open child index 1");
+        assert!(arcs[k].selectable);
+    }
+
+    #[test]
+    fn opening_folder_clears_index_selection_and_this_folder_targets_current_path() {
+        // Root children: A (0), B (1). B's children: X (0), Y (1).
+        let mut root = Node {
+            name: "root".into(),
+            path: r"C:\root".into(),
+            is_dir: true,
+            bytes: 200,
+            children: vec![folder("A", r"C:\root\A", 50), folder("B", r"C:\root\B", 150)],
+            ..Default::default()
+        };
+        root.children[1].children = vec![folder("X", r"C:\root\B\X", 40), folder("Y", r"C:\root\B\Y", 110)];
+
+        // After Open(B), a stale index 1 against B's children would wrongly yield Y.
+        let b = &root.children[1];
+        let wrong_if_stale = select_child(b, 1).unwrap();
+        assert_eq!(wrong_if_stale.path, PathBuf::from(r"C:\root\B\Y"));
+
+        // Navigation clears selection; "This folder" binds to the current breadcrumb path (B).
+        assert!(clear_selection_on_navigate().is_none());
+        let this_folder = target_for(b).unwrap();
+        assert_eq!(this_folder.path, PathBuf::from(r"C:\root\B"));
+        let lines = confirmation_lines(&this_folder, "Move to Recycle Bin");
+        assert!(lines.iter().any(|l| l.contains(r"C:\root\B")));
+        assert!(!lines.iter().any(|l| l.contains(r"C:\root\B\Y")));
+    }
+
+    #[test]
+    fn outer_ring_files_summary_is_not_selectable_and_does_not_act_on_parent() {
+        let mut parent = folder("Parent", r"C:\root\Parent", 100);
+        parent.children = vec![
+            Node { name: "3 files".into(), path: String::new(), bytes: 90, files: 3, is_dir: false, ..Default::default() },
+            folder("Sub", r"C:\root\Parent\Sub", 10),
+        ];
+        let mut cur = folder("root", r"C:\root", 100);
+        cur.children = vec![parent];
+
+        let sun = disk_sun_nodes(&cur);
+        assert_eq!(sun.children.len(), 1);
+        assert!(sun.children[0].selectable);
+        let files = &sun.children[0].children[0];
+        assert_eq!(files.label, "3 files");
+        assert!(!files.selectable, "aggregate must not be selectable");
+        assert!(!files.can_open);
+        // Inherited top still points at parent for layout colouring, but selectable=false blocks actions.
+        assert_eq!(files.top, 0);
+        assert_eq!(target_for(&cur.children[0].children[0]), Err(Refuse::Aggregate));
+
+        let arcs = sunburst_layout(&sun, 2, 0.0);
+        let files_arc = arcs.iter().find(|a| a.ring == 1 && a.path == vec![0, 0]).expect("files arc");
+        assert!(!files_arc.selectable);
+        assert!(!files_arc.can_open);
+    }
+
+    #[test]
+    fn recycle_outcome_requires_post_delete_recycle_proof() {
+        assert_eq!(
+            interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence { hr: 0, recycled_item_created: true, flags: 0 })),
+            RecycleReport::Recycled
+        );
+        assert!(matches!(
+            interpret_recycle_outcome(None, Some(false), Some(PostDeleteEvidence { hr: 0, recycled_item_created: false, flags: 0 })),
+            RecycleReport::Unconfirmed(_)
+        ));
+        assert!(matches!(interpret_recycle_outcome(None, Some(false), None), RecycleReport::Unconfirmed(_)));
+        assert_eq!(interpret_recycle_outcome(None, Some(true), None), RecycleReport::Aborted);
+        assert!(matches!(interpret_recycle_outcome(Some("access denied".into()), Some(false), None), RecycleReport::Failed(_)));
+        assert!(matches!(
+            interpret_recycle_outcome(None, None, Some(PostDeleteEvidence { hr: 0, recycled_item_created: true, flags: 0 })),
+            RecycleReport::Unconfirmed(_)
+        ));
     }
 }

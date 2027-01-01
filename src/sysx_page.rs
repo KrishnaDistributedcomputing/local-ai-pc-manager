@@ -41,9 +41,9 @@ pub struct SysxUi {
     pub disk: Job<ScanResult>,
     pub disk_progress: Arc<Progress>,
     pub disk_nav: Vec<usize>,
-    /// Selected child index in the current folder (for Open / Recycle actions).
-    pub disk_selected: Option<usize>,
-    /// Confirmed Recycle Bin move waiting for Yes.
+    /// Path-bound selection for Open / Recycle (never a bare child index across navigation).
+    pub disk_selected: Option<ActionTarget>,
+    /// Confirmed Recycle Bin move waiting for Yes (exact path shown and re-checked at execution).
     pub disk_recycle: Option<ActionTarget>,
     pub disk_action_status: String,
     pub disk_ops: Job<String>,
@@ -184,6 +184,7 @@ impl App {
                             value_text: fmt_bytes(tiles.iter().map(|t| t.value as u64).sum()),
                             top: 0,
                             can_open: false,
+                            selectable: true,
                             color: ACCENT(),
                             children: tiles
                                 .iter()
@@ -193,6 +194,7 @@ impl App {
                                     value_text: t.value_text.clone(),
                                     top: t.index,
                                     can_open: false,
+                                    selectable: true,
                                     color: t.color,
                                     children: Vec::new(),
                                 })
@@ -594,6 +596,9 @@ impl App {
         if self.sysx.disk.loading() {
             return;
         }
+        self.sysx.disk_nav.clear();
+        self.sysx.disk_selected = disk_actions::clear_selection_on_navigate();
+        self.sysx.disk_recycle = None;
         let text = self.sysx.disk_path_text.clone();
         // Keep showing the last result while the new scan runs.
         if demo() {
@@ -722,10 +727,14 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 if !self.sysx.disk_nav.is_empty() && ui.button("‹  Back").clicked() {
                     self.sysx.disk_nav.pop();
+                    self.sysx.disk_selected = disk_actions::clear_selection_on_navigate();
+                    self.sysx.disk_recycle = None;
                     viz_ui::restart_zoom(ui, "disk_treemap");
                 }
                 if !self.sysx.disk_nav.is_empty() && ui.button("Top").clicked() {
                     self.sysx.disk_nav.clear();
+                    self.sysx.disk_selected = disk_actions::clear_selection_on_navigate();
+                    self.sysx.disk_recycle = None;
                     viz_ui::restart_zoom(ui, "disk_treemap");
                 }
                 let mut crumb = result.root.name.clone();
@@ -775,10 +784,22 @@ impl App {
             };
             match click {
                 TileClick::Open(i) => {
-                    self.sysx.disk_selected = Some(i);
+                    // Drill-in clears selection so a stale child index cannot retarget.
                     self.sysx.disk_nav.push(i);
+                    self.sysx.disk_selected = disk_actions::clear_selection_on_navigate();
+                    self.sysx.disk_recycle = None;
+                    self.sysx.disk_action_status.clear();
                 }
-                TileClick::Select(i) => self.sysx.disk_selected = Some(i),
+                TileClick::Select(i) => match disk_actions::select_child(cur, i) {
+                    Ok(t) => {
+                        self.sysx.disk_selected = Some(t);
+                        self.sysx.disk_action_status.clear();
+                    }
+                    Err(r) => {
+                        self.sysx.disk_selected = None;
+                        self.sysx.disk_action_status = r.message();
+                    }
+                },
                 TileClick::None => {}
             }
             ui.label(caption("Click a folder to open it; Back goes up one level. Grey items are files. Summary rows cannot be recycled."));
@@ -858,15 +879,28 @@ impl App {
                             ui.painter().rect_filled(f, egui::CornerRadius::same(4), ACCENT());
                         });
                         if row.response().clicked() {
-                            self.sysx.disk_selected = Some(i);
                             if c.is_dir && !c.children.is_empty() {
                                 open = Some(i);
+                            } else {
+                                match disk_actions::select_child(cur, i) {
+                                    Ok(t) => {
+                                        self.sysx.disk_selected = Some(t);
+                                        self.sysx.disk_action_status.clear();
+                                    }
+                                    Err(r) => {
+                                        self.sysx.disk_selected = None;
+                                        self.sysx.disk_action_status = r.message();
+                                    }
+                                }
                             }
                         }
                     });
                 });
             if let Some(i) = open {
                 self.sysx.disk_nav.push(i);
+                self.sysx.disk_selected = disk_actions::clear_selection_on_navigate();
+                self.sysx.disk_recycle = None;
+                self.sysx.disk_action_status.clear();
                 viz_ui::restart_zoom(ui, "disk_treemap");
             }
         });
@@ -874,37 +908,56 @@ impl App {
     }
 
     fn disk_action_bar(&mut self, ui: &mut Ui, cur: &Node) {
-        let Some(i) = self.sysx.disk_selected else {
-            ui.label(caption("Select a folder in the chart or list to open it or move it to the Recycle Bin."));
-            return;
-        };
-        let Some(node) = cur.children.get(i) else {
-            self.sysx.disk_selected = None;
+        ui.horizontal_wrapped(|ui| {
+            let this_label = format!("{}  This folder", icon::FOLDER);
+            let this_resp = ui.button(&this_label);
+            this_resp.clone().widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Act on this folder"));
+            if this_resp.on_hover_text("Select the folder shown in the breadcrumb for Open / Recycle.").clicked() {
+                match disk_actions::target_for(cur) {
+                    Ok(t) => {
+                        self.sysx.disk_selected = Some(t);
+                        self.sysx.disk_action_status.clear();
+                    }
+                    Err(r) => {
+                        self.sysx.disk_selected = None;
+                        self.sysx.disk_action_status = r.message();
+                    }
+                }
+            }
+            if ui.small_button("Clear selection").clicked() {
+                self.sysx.disk_selected = None;
+                self.sysx.disk_recycle = None;
+            }
+        });
+        let Some(target) = self.sysx.disk_selected.clone() else {
+            ui.label(caption("Select a child in the chart or list, or press This folder to act on the current path."));
+            if !self.sysx.disk_action_status.is_empty() {
+                ui.label(caption(&self.sysx.disk_action_status));
+            }
             return;
         };
         ui.horizontal_wrapped(|ui| {
-            ui.label(semi(format!("Selected: {}", node.name)));
-            match disk_actions::target_for(node) {
-                Ok(target) => {
-                    if ui.button(format!("{}  Open in Explorer", icon::FOLDER_OPEN)).clicked() {
-                        let t = target.clone();
-                        self.sysx.disk_ops.data = None;
-                        self.sysx.disk_ops.start(ui.ctx(), move || disk_actions::open_in_explorer(&t));
-                    }
-                    let recycle_label = if disk_actions::RECYCLE_PREVIEW {
-                        format!("{}  Move to Recycle Bin (Preview)", icon::TRASH)
-                    } else {
-                        format!("{}  Move to Recycle Bin", icon::TRASH)
-                    };
-                    if crate::theme::danger_button(ui, !self.sysx.disk_ops.loading(), &recycle_label).clicked() {
-                        match disk_actions::recycle_plan(&target) {
-                            Ok(()) => self.sysx.disk_recycle = Some(target),
-                            Err(r) => self.sysx.disk_action_status = r.message(),
-                        }
-                    }
-                }
-                Err(r) => {
-                    ui.label(caption(r.message()));
+            ui.label(semi(format!("Selected: {} — {}", target.display_name, target.path.display())));
+            let open_label = format!("{}  Open in Explorer", icon::FOLDER_OPEN);
+            let open_resp = ui.button(&open_label);
+            open_resp.clone().widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &open_label));
+            if open_resp.clicked() {
+                let t = target.clone();
+                self.sysx.disk_ops.data = None;
+                // Re-resolve the exact confirmation path at execution time.
+                self.sysx.disk_ops.start(ui.ctx(), move || disk_actions::open_in_explorer(&t));
+            }
+            let recycle_label = if disk_actions::RECYCLE_PREVIEW {
+                format!("{}  Move to Recycle Bin (Preview)", icon::TRASH)
+            } else {
+                format!("{}  Move to Recycle Bin", icon::TRASH)
+            };
+            let recycle_resp = crate::theme::danger_button(ui, !self.sysx.disk_ops.loading(), &recycle_label);
+            recycle_resp.clone().widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &recycle_label));
+            if recycle_resp.clicked() {
+                match disk_actions::recycle_plan(&target) {
+                    Ok(()) => self.sysx.disk_recycle = Some(target),
+                    Err(r) => self.sysx.disk_action_status = r.message(),
                 }
             }
         });
@@ -917,29 +970,34 @@ impl App {
         let Some(target) = self.sysx.disk_recycle.clone() else { return };
         let mut close = false;
         let mut go = false;
-        egui::Window::new("Move to Recycle Bin?").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(
-            ui.ctx(),
-            |ui| {
-                ui.set_width(420.0);
+        egui::Window::new("Move to Recycle Bin?")
+            .collapsible(false)
+            .resizable(true)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ui.ctx(), |ui| {
+                ui.set_min_width(420.0);
+                ui.set_max_width(560.0);
                 for line in disk_actions::confirmation_lines(&target, "Move to Recycle Bin") {
-                    ui.label(caption(line));
+                    ui.add(egui::Label::new(caption(line)).wrap());
                 }
                 if disk_actions::RECYCLE_PREVIEW {
-                    ui.label(muted("Preview: recycling refuses when Windows cannot use the Recycle Bin. Nothing is permanently deleted."));
+                    ui.add(egui::Label::new(muted(
+                        "Preview: the move is refused when Windows cannot place the item in the Recycle Bin. Success is confirmed per item; otherwise Procwell reports failure.",
+                    )).wrap());
                 }
                 ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        close = true;
+                    }
                     if crate::theme::danger_button(ui, true, "Move to Recycle Bin").clicked() {
                         go = true;
                         close = true;
                     }
-                    if ui.button("Cancel").clicked() {
-                        close = true;
-                    }
                 });
-            },
-        );
+            });
         if go {
             let t = target;
+            // Execution revalidates the same exact path shown in the confirmation.
             self.sysx.disk_ops.start(ui.ctx(), move || disk_actions::move_to_recycle_bin(&t));
         }
         if close {
@@ -1447,6 +1505,7 @@ fn memory_sun(s: &meminfo::SystemMemory, free: u64, b: &Breakdown, level: Option
         value_text: t.value_text.clone(),
         top: t.index,
         can_open: t.can_open,
+        selectable: true,
         color: t.color,
         children: Vec::new(),
     };
@@ -1474,6 +1533,7 @@ fn memory_sun(s: &meminfo::SystemMemory, free: u64, b: &Breakdown, level: Option
                             value_text: fmt_bytes(*v),
                             top: 1,
                             can_open: true,
+                            selectable: true,
                             color: c.color,
                             children: Vec::new(),
                         })
@@ -1487,6 +1547,7 @@ fn memory_sun(s: &meminfo::SystemMemory, free: u64, b: &Breakdown, level: Option
                             value_text: fmt_bytes(cached),
                             top: 0,
                             can_open: true,
+                            selectable: true,
                             color: TEAL(),
                             children: Vec::new(),
                         },
@@ -1496,6 +1557,7 @@ fn memory_sun(s: &meminfo::SystemMemory, free: u64, b: &Breakdown, level: Option
                             value_text: fmt_bytes(free),
                             top: 0,
                             can_open: true,
+                            selectable: true,
                             color: GREEN(),
                             children: Vec::new(),
                         },
@@ -1507,5 +1569,14 @@ fn memory_sun(s: &meminfo::SystemMemory, free: u64, b: &Breakdown, level: Option
         Some(0) => ("Available", s.physical_available),
         Some(_) => ("In use", s.in_use()),
     };
-    SunNode { label: label.into(), value: total as f64, value_text: fmt_bytes(total), top: 0, can_open: false, color: ACCENT(), children }
+    SunNode {
+        label: label.into(),
+        value: total as f64,
+        value_text: fmt_bytes(total),
+        top: 0,
+        can_open: false,
+        selectable: false,
+        color: ACCENT(),
+        children,
+    }
 }

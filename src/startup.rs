@@ -39,6 +39,20 @@ pub fn has_flag(args: &[String], flag: &str) -> bool {
     args.iter().any(|a| a == flag)
 }
 
+/// `--smoke-cmdline <pid>` for local Windows smoke only. Not an MCP tool.
+fn smoke_cmdline_pid(args: &[String]) -> Option<u32> {
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == "--smoke-cmdline" {
+            return it.next().and_then(|p| p.parse().ok());
+        }
+        if let Some(rest) = a.strip_prefix("--smoke-cmdline=") {
+            return rest.parse().ok();
+        }
+    }
+    None
+}
+
 fn lock_file(m: &Mutex<Option<File>>) -> std::sync::MutexGuard<'_, Option<File>> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -278,6 +292,13 @@ pub fn run() -> Result<(), eframe::Error> {
     if has_flag(&args, "--snapshot") {
         std::process::exit(crate::snapshot_cli::run(&args));
     }
+    // Local-only smoke helper: print one process command line to stdout and exit.
+    // Never registered as an MCP tool; for owner Windows smoke only.
+    if let Some(pid) = smoke_cmdline_pid(&args) {
+        let line = crate::cmdline::read(pid, "smoke");
+        println!("{}", line.label());
+        std::process::exit(0);
+    }
     if has_flag(&args, "--diag") {
         start_diag();
     }
@@ -415,6 +436,9 @@ mod tests {
         assert_eq!(renderer_from_args(&args("app")), None);
         assert_eq!(glow_relaunch_args(&args("app --diag --renderer=wgpu")), vec!["--diag".to_owned(), "--renderer=glow".to_owned()]);
         assert_eq!(glow_relaunch_args(&args("app --renderer glow --diag")), vec!["--diag".to_owned(), "--renderer=glow".to_owned()]);
+        assert_eq!(smoke_cmdline_pid(&args("app --smoke-cmdline 4242")), Some(4242));
+        assert_eq!(smoke_cmdline_pid(&args("app --smoke-cmdline=99")), Some(99));
+        assert_eq!(smoke_cmdline_pid(&args("app --diag")), None);
     }
 
     #[test]

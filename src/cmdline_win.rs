@@ -10,7 +10,7 @@
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
-use crate::cmdline::{prepare_display, LocalCommandLine, MAX_READ_BYTES};
+use crate::cmdline::{classify_ntstatus, prepare_display, LocalCommandLine, MAX_READ_BYTES};
 
 const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
 
@@ -66,16 +66,8 @@ pub fn read(pid: u32, _name: &str) -> LocalCommandLine {
     let mut ret = 0u32;
     // SAFETY: buffer is valid for MAX_READ_BYTES; NtQuery writes a UNICODE_STRING header + payload.
     let status = unsafe { nt(h.0, PROCESS_COMMAND_LINE_INFORMATION, buf.as_mut_ptr().cast(), buf.len() as u32, &mut ret) };
-    if status == -1073741790i32 /* STATUS_ACCESS_DENIED */ || status == -1073741823 {
-        return LocalCommandLine::AccessDenied;
-    }
-    if status == -1073741811i32
-    /* STATUS_INVALID_INFO_CLASS */
-    {
-        return LocalCommandLine::Unavailable("this Windows version does not expose process command lines this way".into());
-    }
-    if status < 0 {
-        return LocalCommandLine::Unavailable(format!("could not read the command line (status {status:#x})"));
+    if let Some(mapped) = classify_ntstatus(status) {
+        return mapped;
     }
     if (ret as usize) < core::mem::size_of::<UnicodeString>() {
         return LocalCommandLine::Empty;

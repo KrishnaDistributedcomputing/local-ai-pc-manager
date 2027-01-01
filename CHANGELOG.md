@@ -5,12 +5,13 @@ GitHub releases page.
 
 ## [Unreleased] — v0.16.0 preview
 
-- **Process command line (local only):** the Processes details panel can show a process command line after Reveal. It is fetched separately from process details and is never exported to MCP, snapshots, agent or cloud prompts, reports or logs.
-- **Disk usage actions:** Open in Explorer for a selected folder or file. Move to Recycle Bin (Preview) asks for confirmation with the exact path, refuses summary rows and junctions, and uses Windows recycle-only flags so a missing Recycle Bin does not become a permanent delete.
-- **Sunburst fix:** clicking a Disk usage sunburst segment opens the folder that was hit, not always the first child.
-- **AI prompts:** flagged scheduled-task tool text now includes the program path only, not arguments.
-- **Docs:** removed GPU Trainer advertising from the README; aligned help-guide credential names; feature-map disk caps match the code (30 children, 6 levels); `tools/check_docs.py` runs in CI.
-- **Lessons register:** `docs/LESSONS.md`. Windows owner smoke checklist: `docs/WINDOWS_SMOKE.md`.
+- **Process command line (local only):** the Processes details panel fetches a command line only after Reveal, keeps it in `LocalCommandLine` (never on process details), and clears it on Hide. It is never exported to MCP, snapshots, agent or cloud prompts, reports or logs. A process that ends during the read shows "the process has ended".
+- **Disk usage actions:** selection is path-bound. Drill-in, Back and Top clear selection; **This folder** selects the breadcrumb path. Open in Explorer and Move to Recycle Bin (Preview) use the confirmed path and re-check it at execution. Summary rows are not selectable. Recycle uses Windows recycle-only flags and requires per-item Recycle Bin confirmation before claiming success. File reveal uses `%WINDIR%\explorer.exe`.
+- **Sunburst fix:** clicking a Disk usage sunburst segment opens the folder that was hit, not always the first child; outer-ring summaries do not select the parent.
+- **AI and Know my PC:** flagged-task prompts and Know my PC system index lines include the program path only, including for unquoted `cmd /c …` actions.
+- **MCP:** `disk_usage` / `who_uses_file` path arguments honour maxLength 260 and reject longer input instead of truncating at 64.
+- **Docs:** removed GPU Trainer advertising from the README; aligned help-guide credential names; feature-map disk caps match the code (30 children, 6 levels); `tools/check_docs.py` runs in CI and checks the Disk usage guide safety text.
+- **Lessons register:** `docs/LESSONS.md`. Windows owner smoke checklist: `docs/WINDOWS_SMOKE.md`. Optional local helper: `--smoke-cmdline <pid>` (not MCP).
 - Deferred: per-user Startup toggles, tray mode, universal GPU counters, trusted signing / winget, PDF parsing.
 
 ## v0.15.0 — Illustrations on every page and a new app icon

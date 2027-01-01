@@ -451,12 +451,25 @@ pub(super) fn bool_arg(a: &Value, key: &str, default: bool) -> Result<bool, Stri
 }
 
 pub(super) fn text_arg(a: &Value, key: &str) -> Result<Option<String>, String> {
+    text_arg_max(a, key, 64)
+}
+
+/// Path arguments (`disk_usage`, `who_uses_file`) honour the schema maxLength of 260.
+/// Over-length values are rejected instead of silently truncated.
+pub(super) fn path_arg(a: &Value, key: &str) -> Result<Option<String>, String> {
+    text_arg_max(a, key, 260)
+}
+
+pub(super) fn text_arg_max(a: &Value, key: &str, max_chars: usize) -> Result<Option<String>, String> {
     match a.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => {
             let s = v.as_str().ok_or_else(|| format!("{key} must be text"))?;
-            let s = clip_text(s.trim(), 64);
-            Ok((!s.is_empty()).then_some(s))
+            let trimmed = s.trim();
+            if trimmed.chars().count() > max_chars {
+                return Err(format!("{key} is too long (max {max_chars} characters)"));
+            }
+            Ok((!trimmed.is_empty()).then(|| trimmed.to_owned()))
         }
     }
 }
@@ -1142,4 +1155,38 @@ pub fn findings_json(h: &dyn Host, limit: usize) -> Value {
 pub fn recent_health_findings(h: &dyn Host, a: &Value) -> Result<Value, String> {
     let limit = int_arg(a, "limit", 15, 1, 50)? as usize;
     Ok(findings_json(h, limit))
+}
+
+#[cfg(test)]
+mod arg_tests {
+    use super::{path_arg, text_arg, text_arg_max};
+    use serde_json::json;
+
+    #[test]
+    fn path_arg_honours_260_and_rejects_longer() {
+        let long_ok = "C:\\Users\\dana\\Documents\\".to_owned() + &"a".repeat(200);
+        assert!(long_ok.chars().count() <= 260);
+        let got = path_arg(&json!({ "path": long_ok }), "path").unwrap().unwrap();
+        assert!(got.starts_with(r"C:\Users\dana\Documents\"));
+
+        let too_long = "C:\\".to_owned() + &"b".repeat(260);
+        let err = path_arg(&json!({ "path": too_long }), "path").unwrap_err();
+        assert!(err.contains("too long"), "{err}");
+        assert!(err.contains("260"), "{err}");
+    }
+
+    #[test]
+    fn text_arg_still_caps_queries_at_64_by_rejecting() {
+        let q = "x".repeat(65);
+        let err = text_arg(&json!({ "query": q }), "query").unwrap_err();
+        assert!(err.contains("too long"), "{err}");
+        assert_eq!(text_arg_max(&json!({ "query": "ok" }), "query", 64).unwrap().as_deref(), Some("ok"));
+    }
+
+    #[test]
+    fn path_arg_does_not_silently_truncate_a_realistic_user_path() {
+        let path = r"C:\Users\dana\AppData\Local\Programs\Some Vendor Product\subdir\file with spaces.txt";
+        assert!(path.chars().count() > 64);
+        assert_eq!(path_arg(&json!({ "path": path }), "path").unwrap().as_deref(), Some(path));
+    }
 }

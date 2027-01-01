@@ -2,21 +2,24 @@
 //!
 //! Recycling uses `IFileOperation` with `FOF_ALLOWUNDO` and `FOFX_RECYCLEONDELETE` so Windows
 //! refuses the operation instead of permanently deleting when a Recycle Bin is not available.
+//! A progress sink records `PostDeleteItem` so success is only claimed when Windows confirms a
+//! Recycle Bin item was created.
 
 // Unsafe is needed here: these Win32 / COM calls have no safe wrappers. Every block has a SAFETY comment.
 #![allow(unsafe_code)]
 
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
-use windows::core::PCWSTR;
+use windows::core::{implement, Ref, HRESULT, PCWSTR};
 use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetFileAttributesW, FILE_ATTRIBUTE_REPARSE_POINT};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Shell::{
-    FileOperation, IFileOperation, IShellItem, SHCreateItemFromParsingName, FILEOPERATION_FLAGS, FOFX_RECYCLEONDELETE, FOF_ALLOWUNDO,
-    FOF_NO_UI,
+    FileOperation, IFileOperation, IFileOperationProgressSink, IFileOperationProgressSink_Impl, IShellItem, SHCreateItemFromParsingName,
+    FILEOPERATION_FLAGS, FOFX_RECYCLEONDELETE, FOF_ALLOWUNDO, FOF_NO_UI,
 };
 
-use crate::disk_actions::Refuse;
+use crate::disk_actions::{interpret_recycle_outcome, PostDeleteEvidence, Refuse};
 
 // Win32 GetDriveTypeW return values (not always re-exported as named constants).
 const DRIVE_REMOVABLE: u32 = 2;
@@ -83,6 +86,97 @@ pub fn open_in_explorer(path: &Path) -> Result<String, String> {
     Err(Refuse::Missing.message())
 }
 
+struct SharedEvidence(Arc<Mutex<Option<PostDeleteEvidence>>>);
+
+#[implement(IFileOperationProgressSink)]
+struct RecycleSink(SharedEvidence);
+
+impl IFileOperationProgressSink_Impl for RecycleSink_Impl {
+    fn StartOperations(&self) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn FinishOperations(&self, _hrresult: HRESULT) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn PreRenameItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn PostRenameItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR, _: HRESULT, _: Ref<IShellItem>) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn PreMoveItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn PostMoveItem(
+        &self,
+        _: u32,
+        _: Ref<IShellItem>,
+        _: Ref<IShellItem>,
+        _: &PCWSTR,
+        _: HRESULT,
+        _: Ref<IShellItem>,
+    ) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn PreCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn PostCopyItem(
+        &self,
+        _: u32,
+        _: Ref<IShellItem>,
+        _: Ref<IShellItem>,
+        _: &PCWSTR,
+        _: HRESULT,
+        _: Ref<IShellItem>,
+    ) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn PreDeleteItem(&self, _: u32, _: Ref<IShellItem>) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn PostDeleteItem(
+        &self,
+        dwflags: u32,
+        _: Ref<IShellItem>,
+        hrdelete: HRESULT,
+        psinewlycreated: Ref<IShellItem>,
+    ) -> windows::core::Result<()> {
+        let evidence = PostDeleteEvidence { hr: hrdelete.0, recycled_item_created: psinewlycreated.as_ref().is_some(), flags: dwflags };
+        if let Ok(mut g) = self.0 .0.lock() {
+            *g = Some(evidence);
+        }
+        Ok(())
+    }
+    fn PreNewItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn PostNewItem(
+        &self,
+        _: u32,
+        _: Ref<IShellItem>,
+        _: &PCWSTR,
+        _: &PCWSTR,
+        _: u32,
+        _: HRESULT,
+        _: Ref<IShellItem>,
+    ) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn UpdateProgress(&self, _: u32, _: u32) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn ResetTimer(&self) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn PauseTimer(&self) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn ResumeTimer(&self) -> windows::core::Result<()> {
+        Ok(())
+    }
+}
+
 pub fn move_to_recycle_bin(path: &Path) -> Result<String, String> {
     let wide_path = wide(path);
     // SAFETY: COM init for this worker thread; matched with CoUninitialize in ComGuard.
@@ -100,21 +194,27 @@ pub fn move_to_recycle_bin(path: &Path) -> Result<String, String> {
     }
     let _com = ComGuard;
 
+    let evidence = Arc::new(Mutex::new(None));
+    let sink_if: IFileOperationProgressSink = RecycleSink(SharedEvidence(Arc::clone(&evidence))).into();
+
     // SAFETY: CoCreateInstance of the shell FileOperation object; SHCreateItemFromParsingName on a
     // NUL-terminated path; DeleteItem + FOFX_RECYCLEONDELETE refuses permanent delete when the
-    // Recycle Bin cannot take the item.
-    unsafe {
+    // Recycle Bin cannot take the item; Advise/PostDeleteItem records per-item evidence.
+    let (perform_err, aborted) = unsafe {
         let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
         let flags = FILEOPERATION_FLAGS(FOF_ALLOWUNDO.0 | FOF_NO_UI.0 | FOFX_RECYCLEONDELETE.0);
         op.SetOperationFlags(flags).map_err(|e| e.to_string())?;
+        let _cookie = op.Advise(&sink_if).map_err(|e| e.to_string())?;
         let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(wide_path.as_ptr()), None).map_err(|e| e.to_string())?;
-        op.DeleteItem(&item, None).map_err(|e| e.to_string())?;
-        op.PerformOperations()
-            .map_err(|e| format!("Could not move to the Recycle Bin ({}). Nothing was permanently deleted.", e.message()))?;
-        let aborted = op.GetAnyOperationsAborted().unwrap_or(true.into());
-        if aborted.as_bool() {
-            return Err("The move to the Recycle Bin was cancelled. The original is unchanged.".into());
-        }
-    }
-    Ok(format!("Moved {} to the Recycle Bin", path.display()))
+        op.DeleteItem(&item, &sink_if).map_err(|e| e.to_string())?;
+        let perform_err = op.PerformOperations().err().map(|e| e.message().to_string());
+        // Query abort even when PerformOperations failed.
+        let aborted = match op.GetAnyOperationsAborted() {
+            Ok(b) => Some(b.as_bool()),
+            Err(_) => None,
+        };
+        (perform_err, aborted)
+    };
+    let post = evidence.lock().ok().and_then(|g| *g);
+    interpret_recycle_outcome(perform_err, aborted, post).into_result(path)
 }

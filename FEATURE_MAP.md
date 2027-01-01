@@ -9,16 +9,16 @@ added, removed or materially changed. Current version: 0.16.0.
 - Feature name: Process command line (local only).
 - Purpose: tell identical process names apart in the Processes details panel without exporting arguments.
 - Entry point: Processes → select a process → details panel → Command line (Reveal).
-- Expected behavior: fetch on a worker thread into a `LocalCommandLine` value that is never stored on `inspect::Detail`. Access denied, gone, empty and truncated states are explicit. Default is hidden until Reveal. Never present in MCP tools, snapshots, agent/cloud prompts, reports or logs.
-- Acceptance criteria: two processes with the same image name and different harmless markers are distinguishable locally; the marker is absent from snapshot JSON/Markdown and MCP tool output; `Detail` has no command-line field.
-- Verification: unit tests in `cmdline.rs`; MCP/snapshot absence tests; Windows smoke checklist `docs/WINDOWS_SMOKE.md`.
+- Expected behavior: fetch on Reveal only into a `LocalCommandLine` value that is never stored on `inspect::Detail`. Access denied, gone, empty and truncated states are explicit. Hide discards the local value. Never present in MCP tools, snapshots, agent/cloud prompts, reports or logs. Scheduled-task arguments are stripped before AI prompts and before Know my PC system index lines (including unquoted `cmd /c …` forms).
+- Acceptance criteria: two processes with the same image name and different harmless markers are distinguishable locally after Reveal; the marker is absent from snapshot JSON/Markdown, MCP tool output and Know my PC task lines; `Detail` has no command-line field.
+- Verification: unit tests in `cmdline.rs`, `autoruns.rs`, `know_ingest.rs`; MCP/snapshot absence tests; Windows smoke checklist `docs/WINDOWS_SMOKE.md`.
 
 ### Disk usage actions
 - Feature name: Open in Explorer; Move to Recycle Bin (Preview).
 - Purpose: act on a disk finding without leaving Procwell for the first step.
 - Entry point: Manage → Disk usage → select a concrete folder (or file node) → action buttons.
-- Expected behavior: Open in Explorer opens the folder or selects the file. Move to Recycle Bin shows the exact path, re-validates, and uses `IFileOperation` with `FOFX_RECYCLEONDELETE` so Windows refuses when recycling is impossible (no permanent-delete fallback). Summary rows ("N files", "Other"), empty paths, junctions, network and removable volumes are refused. Sunburst clicks use each child's own index (not always the first child).
-- Acceptance criteria: second sunburst segment opens the second child; aggregates cannot dispatch actions; confirmation contains the exact path.
+- Expected behavior: Selection is path-bound (not a bare child index). Drill-in / Back / Top / rescan clear selection; **This folder** selects the breadcrumb path. Open in Explorer opens the confirmed path (`%WINDIR%\explorer.exe` for file reveal). Move to Recycle Bin shows that exact path, re-validates at execution, uses `IFileOperation` with `FOFX_RECYCLEONDELETE`, and requires `PostDeleteItem` evidence of a Recycle Bin item before claiming success. Summary rows ("N files", "Other") are not selectable and never map to a parent path. Junctions, network and removable volumes are refused.
+- Acceptance criteria: after opening B, selection is cleared and This folder targets B, not B\\Y; outer-ring "N files" does not select the parent; recycle success text requires progress-sink confirmation.
 - Verification: `disk_actions` tests; Windows smoke checklist.
 
 ### Documentation drift checks

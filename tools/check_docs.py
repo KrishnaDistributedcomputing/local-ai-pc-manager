@@ -2,10 +2,11 @@
 """Documentation drift checks for Procwell.
 
 Verifies:
-  * Cargo.toml version is mentioned in FEATURE_MAP.md
+  * Cargo.toml version is mentioned as "Current version: X" in FEATURE_MAP.md
   * Removed features are not advertised as current in README.md / docs/HELP.md
-  * FEATURE_MAP disk-usage constants match src/diskuse.rs
+  * FEATURE_MAP disk-usage constants match src/diskuse.rs (exact numbers)
   * HELP mentions both Credential Manager prefixes (WindowsToolbox/ and Procwell/)
+  * In-app Disk usage guide safety text is not still "read-only only"
 
 Usage:
     python3 tools/check_docs.py [--root DIR]
@@ -27,7 +28,7 @@ BANNED_CURRENT = [
      "GPU Trainer was removed in v0.12.0; remove current advertising (historical changelog notes are fine in CHANGELOG.md only)."),
     (re.compile(r"GPU training:\s*heat", re.I), "gpu-trainer-risk-row",
      "Remove the GPU training risk row; the trainer no longer ships."),
-    (re.compile(r"\bGPU Trainer\b"), "gpu-trainer-name",
+    (re.compile(r"\bgpu\s*trainer\b", re.I), "gpu-trainer-name",
      "Do not present GPU Trainer as a current feature outside FEATURE_MAP removal notes / CHANGELOG."),
 ]
 
@@ -56,6 +57,12 @@ def rust_consts(root: Path) -> dict[str, int]:
     return out
 
 
+def entries_documented(fmap: str, value: int) -> bool:
+    plain = str(value)
+    grouped = f"{value:,}"
+    return plain in fmap or grouped in fmap
+
+
 def check(root: Path) -> list[str]:
     errors: list[str] = []
     version = cargo_version(root)
@@ -63,26 +70,23 @@ def check(root: Path) -> list[str]:
     readme = (root / "README.md").read_text(encoding="utf-8")
     help_md = (root / "docs" / "HELP.md").read_text(encoding="utf-8")
 
-    if version not in fmap:
+    if not re.search(rf"(?m)^.*Current version:\s*{re.escape(version)}\s*\.?\s*$", fmap):
         errors.append(
-            f"FEATURE_MAP.md:version-sync: error: Cargo.toml is {version} but FEATURE_MAP.md never mentions that version. "
-            f"Update the feature map header / Changes section."
+            f"FEATURE_MAP.md:version-sync: error: expected a line containing 'Current version: {version}'. "
+            f"Update the feature map header when Cargo.toml changes."
         )
 
     # Banlist only applies to user-facing current docs, not CHANGELOG history.
     for path, text in [("README.md", readme), ("docs/HELP.md", help_md)]:
-        # Allow FEATURE_MAP-style historical notes only in FEATURE_MAP (not checked here for bans on "Removed").
         for rx, rule, hint in BANNED_CURRENT:
             if rx.search(text):
-                # Near-miss allowance: "GPU usage" / monitoring is fine; only the patterns above fail.
                 errors.append(f"{path}:{rule}: error: {hint}")
 
-    # FEATURE_MAP may mention removal; still ban presenting it as current in the Existing features table sense.
+    # FEATURE_MAP may mention removal; still ban presenting it as current.
     if re.search(r"supervise a GPU training job", fmap, re.I):
         errors.append("FEATURE_MAP.md:gpu-trainer-removed: error: do not advertise GPU training as current.")
 
     consts = rust_consts(root)
-    # Expect explicit numbers in FEATURE_MAP.
     if not re.search(rf"at most {consts['MAX_CHILDREN']} children per folder", fmap):
         errors.append(
             f"FEATURE_MAP.md:disk-children: error: expected 'at most {consts['MAX_CHILDREN']} children per folder' "
@@ -93,12 +97,11 @@ def check(root: Path) -> list[str]:
             f"FEATURE_MAP.md:disk-depth: error: expected '{consts['MAX_DEPTH']} levels kept' "
             f"to match src/diskuse.rs MAX_DEPTH."
         )
-    if f"{consts['MAX_ENTRIES']:,}".replace(",", ",") not in fmap and str(consts["MAX_ENTRIES"]) not in fmap:
-        # Accept 3000000 or 3,000,000
-        if "3,000,000" not in fmap and "3000000" not in fmap:
-            errors.append(
-                f"FEATURE_MAP.md:disk-entries: error: expected MAX_ENTRIES={consts['MAX_ENTRIES']} documented."
-            )
+    if not entries_documented(fmap, consts["MAX_ENTRIES"]):
+        errors.append(
+            f"FEATURE_MAP.md:disk-entries: error: expected MAX_ENTRIES={consts['MAX_ENTRIES']} documented "
+            f"(as {consts['MAX_ENTRIES']} or {consts['MAX_ENTRIES']:,})."
+        )
 
     if "WindowsToolbox/" not in help_md:
         errors.append("docs/HELP.md:cred-windows-toolbox: error: document the WindowsToolbox/ Credential Manager prefix.")
@@ -110,6 +113,16 @@ def check(root: Path) -> list[str]:
     # Silent speak must not be described as a full recognition product in HELP/README current text.
     if re.search(r"Silent speak[^\n]{0,80}recognis", help_md, re.I) and "does not recognise" not in help_md.lower() and "not recognise" not in help_md.lower():
         errors.append("docs/HELP.md:silent-speak: error: Silent speak is a camera preview only; say it does not recognise speech.")
+
+    guide = root / "src" / "guide.rs"
+    if guide.is_file():
+        g = guide.read_text(encoding="utf-8")
+        # Disk usage is no longer read-only-only once Open / Recycle ship.
+        if re.search(r'Tab::DiskUsage[\s\S]{0,800}?safety:\s*"Read-only\. Nothing is deleted or moved\."', g):
+            errors.append(
+                "src/guide.rs:disk-guide-safety: error: Disk usage guide still says read-only only; "
+                "update safety text for Open in Explorer / Recycle Bin (Preview)."
+            )
 
     return errors
 

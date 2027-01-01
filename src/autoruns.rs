@@ -52,28 +52,38 @@ pub struct Entry {
 
 /// Program path from a Run-key command or a task action, without arguments. Handles quotes,
 /// environment variables are left as written except the common %windir%/%SystemRoot%.
+///
+/// Unquoted commands that do not start with a path (`C:\…` or `\…`) take only the first token
+/// (the launcher). Scanning later tokens for `.exe` would keep argument markers such as
+/// `cmd /c echo ARG C:\Temp\helper.exe`.
 pub fn program_from_command(cmd: &str) -> String {
     let cmd = cmd.trim();
     let exe = if let Some(rest) = cmd.strip_prefix('"') {
         rest.split('"').next().unwrap_or("").to_owned()
     } else {
-        let lower = cmd.to_ascii_lowercase();
-        // Unquoted: the path ends at the first extension that is followed by a space or the end.
-        let mut end = None;
-        for ext in [".exe", ".com", ".bat", ".cmd", ".lnk"] {
-            let mut from = 0;
-            while let Some(i) = lower[from..].find(ext) {
-                let at = from + i + ext.len();
-                if at == lower.len() || lower[at..].starts_with(' ') {
-                    end = Some(end.map_or(at, |e: usize| e.min(at)));
-                    break;
+        let looks_like_path = cmd.starts_with('\\') || (cmd.len() >= 2 && cmd.as_bytes()[1] == b':');
+        if !looks_like_path {
+            // Launcher or bare name: never scan later arguments for another .exe.
+            cmd.split_whitespace().next().unwrap_or("").to_owned()
+        } else {
+            let lower = cmd.to_ascii_lowercase();
+            // Unquoted path: ends at the first extension that is followed by a space or the end.
+            let mut end = None;
+            for ext in [".exe", ".com", ".bat", ".cmd", ".lnk"] {
+                let mut from = 0;
+                while let Some(i) = lower[from..].find(ext) {
+                    let at = from + i + ext.len();
+                    if at == lower.len() || lower[at..].starts_with(' ') {
+                        end = Some(end.map_or(at, |e: usize| e.min(at)));
+                        break;
+                    }
+                    from = from + i + 1;
                 }
-                from = from + i + 1;
             }
-        }
-        match end {
-            Some(e) => cmd[..e].to_owned(),
-            None => cmd.split_whitespace().next().unwrap_or("").to_owned(),
+            match end {
+                Some(e) => cmd[..e].to_owned(),
+                None => cmd.split_whitespace().next().unwrap_or("").to_owned(),
+            }
         }
     };
     expand_windows_vars(exe.trim())
@@ -166,6 +176,20 @@ mod tests {
         assert_eq!(program_from_command(r"C:\Tools\a.exe"), r"C:\Tools\a.exe");
         assert_eq!(program_from_command(r#""C:\a b\c.exe""#), r"C:\a b\c.exe");
         assert_eq!(program_from_command(""), "");
+    }
+
+    #[test]
+    fn unquoted_launcher_does_not_keep_later_exe_or_arg_markers() {
+        let cmd = r"cmd /c echo ARG_MARKER C:\Temp\helper.exe";
+        let program = program_from_command(cmd);
+        assert_eq!(program.to_ascii_lowercase(), "cmd");
+        assert!(!program.contains("ARG_MARKER"));
+        assert!(!program.to_ascii_lowercase().contains("helper.exe"));
+
+        let spaced = r"C:\Program Files\Vendor\app.exe --token UNIQUE_ARG_MARKER_99";
+        let program = program_from_command(spaced);
+        assert_eq!(program, r"C:\Program Files\Vendor\app.exe");
+        assert!(!program.contains("UNIQUE_ARG_MARKER_99"));
     }
 
     #[test]

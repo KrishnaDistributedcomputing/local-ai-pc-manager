@@ -62,6 +62,29 @@ pub fn prepare_display(raw: &str) -> LocalCommandLine {
     LocalCommandLine::Available { text: trimmed.to_owned(), truncated: false }
 }
 
+/// Map an `NtQueryInformationProcess` NTSTATUS into a local UI outcome when the call failed.
+/// Success (`status >= 0`) returns `None` so the caller can parse the buffer.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn classify_ntstatus(status: i32) -> Option<LocalCommandLine> {
+    if status >= 0 {
+        return None;
+    }
+    let code = status as u32;
+    // STATUS_ACCESS_DENIED (0xC0000022) and a related generic denial seen in the field.
+    if code == 0xC000_0022 || status == -1_073_741_823 {
+        return Some(LocalCommandLine::AccessDenied);
+    }
+    // STATUS_INVALID_INFO_CLASS (0xC0000003)
+    if code == 0xC000_0003 {
+        return Some(LocalCommandLine::Unavailable("this Windows version does not expose process command lines this way".into()));
+    }
+    // STATUS_PROCESS_IS_TERMINATING (0xC000010A) — the process ended during the read.
+    if code == 0xC000_010A {
+        return Some(LocalCommandLine::Gone);
+    }
+    Some(LocalCommandLine::Unavailable(format!("could not read the command line (status {status:#x})")))
+}
+
 /// Read the command line of a live process for the local UI only.
 pub fn read(pid: u32, name: &str) -> LocalCommandLine {
     imp::read(pid, name)
@@ -78,6 +101,15 @@ pub fn looks_like_exported_cmdline_field(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminating_process_status_maps_to_gone() {
+        assert_eq!(classify_ntstatus(0xC000_010Au32 as i32), Some(LocalCommandLine::Gone));
+        assert_eq!(classify_ntstatus(0xC000_010A_u32 as i32).unwrap().label(), "the process has ended");
+        assert_eq!(classify_ntstatus(0xC000_0022u32 as i32), Some(LocalCommandLine::AccessDenied));
+        assert!(matches!(classify_ntstatus(0xC000_0003u32 as i32), Some(LocalCommandLine::Unavailable(_))));
+        assert_eq!(classify_ntstatus(0), None);
+    }
 
     #[test]
     fn prepare_display_strips_controls_and_bounds_length() {

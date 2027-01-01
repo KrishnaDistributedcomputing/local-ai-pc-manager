@@ -337,13 +337,10 @@ impl App {
             let n = name.to_owned();
             self.insp.detail.start(ui.ctx(), move || Ok(inspect::detail(pid, &n)));
         }
-        if self.insp.cmdline_pid != Some(pid) && !self.insp.cmdline.loading() {
+        if self.insp.cmdline_pid != Some(pid) {
             self.insp.cmdline_pid = Some(pid);
             self.insp.cmdline.data = None;
             self.insp.cmdline_reveal = false;
-            let n = name.to_owned();
-            // Separate job: LocalCommandLine never enters Detail or MCP Host::proc_detail.
-            self.insp.cmdline.start(ui.ctx(), move || Ok(cmdline::read(pid, &n)));
         }
         card(ui, |ui| {
             ui.label(semi(format!("Details: {name} (PID {pid})")));
@@ -389,26 +386,54 @@ impl App {
                     });
                 }
                 None => {
-                    ui.label(muted("—"));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(muted("Hidden until you choose Reveal."));
+                        let reveal = ui.small_button("Reveal");
+                        reveal.clone().widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Reveal command line"));
+                        if reveal.clicked() && !self.insp.cmdline.loading() {
+                            self.insp.cmdline_reveal = true;
+                            let n = name.to_owned();
+                            // Fetch only on Reveal: LocalCommandLine never enters Detail or MCP.
+                            self.insp.cmdline.start(ui.ctx(), move || Ok(cmdline::read(pid, &n)));
+                        }
+                    });
                 }
                 Some(Err(e)) => {
                     ui.label(RichText::new(e).color(RED()));
                 }
                 Some(Ok(LocalCommandLine::Available { text, truncated })) => {
+                    let truncated = *truncated;
                     let shown = if self.insp.cmdline_reveal {
-                        text.as_str()
+                        text.clone()
                     } else if text.chars().count() > 48 {
-                        "••••••••  (hidden)"
+                        "••••••••  (hidden)".to_owned()
                     } else {
-                        "••••  (hidden)"
+                        "••••  (hidden)".to_owned()
                     };
+                    let mut clear = false;
                     ui.horizontal_wrapped(|ui| {
                         ui.label(caption(shown));
-                        if ui.small_button(if self.insp.cmdline_reveal { "Hide" } else { "Reveal" }).clicked() {
-                            self.insp.cmdline_reveal = !self.insp.cmdline_reveal;
+                        let label = if self.insp.cmdline_reveal { "Hide" } else { "Reveal" };
+                        let resp = ui.small_button(label);
+                        resp.clone().widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Button,
+                                true,
+                                if self.insp.cmdline_reveal { "Hide command line" } else { "Reveal command line" },
+                            )
+                        });
+                        if resp.clicked() {
+                            if self.insp.cmdline_reveal {
+                                self.insp.cmdline_reveal = false;
+                                clear = true;
+                            } else {
+                                self.insp.cmdline_reveal = true;
+                            }
                         }
                     });
-                    if *truncated {
+                    if clear {
+                        self.insp.cmdline.data = None;
+                    } else if truncated && self.insp.cmdline_reveal {
                         ui.label(muted("The command line was truncated for display."));
                     }
                 }

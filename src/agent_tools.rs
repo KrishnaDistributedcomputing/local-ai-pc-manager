@@ -543,6 +543,18 @@ mod tests {
         assert!(line.contains("helper.exe"));
         assert!(!line.contains("UNIQUE_ARG_MARKER_42"));
         assert!(!line.contains("--secret"));
+
+        let unquoted = r"cmd /c echo ARG_MARKER C:\Temp\helper.exe";
+        let program = crate::autoruns::program_from_command(unquoted);
+        let line = format!(
+            "  {} — {} — program: {} — enabled: {}",
+            clip_text(r"\Test\Cmd", 120),
+            "Runs from a Temp folder",
+            clip_text(&program, 200),
+            "yes"
+        );
+        assert!(!line.contains("ARG_MARKER"), "{line}");
+        assert!(!line.to_ascii_lowercase().contains(r"c:\temp\helper.exe"), "{line}");
     }
 
     #[test]

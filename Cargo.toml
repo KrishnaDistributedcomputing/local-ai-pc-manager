@@ -13,7 +13,7 @@ build = "build.rs"
 publish = false
 
 [dependencies]
-eframe = { version = "0.38", default-features = false, features = ["glow", "wgpu", "default_fonts"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "wgpu", "default_fonts", "accesskit"] }
 egui_extras = "0.38"
 egui_plot = "0.39"
 sysinfo = "0.40"
@@ -34,12 +34,14 @@ image = { version = "0.25", default-features = false, features = ["webp"] }
 
 # The app targets Windows. These are only for the Linux preview build used to render screenshots.
 [target.'cfg(not(windows))'.dependencies]
-eframe = { version = "0.38", default-features = false, features = ["glow", "wgpu", "default_fonts", "x11"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "wgpu", "default_fonts", "accesskit", "x11"] }
 
 [target.'cfg(windows)'.dependencies]
 wmi = { version = "0.18", default-features = false }
 # Know my PC (v0.9.3): the native Windows folder picker (IFileOpenDialog). No GTK/portal features.
 rfd = { version = "0.16", default-features = false }
+# Required by `#[implement(...)]` for IFileOperationProgressSink (Recycle Bin confirmation).
+windows-core = "0.62"
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.62"

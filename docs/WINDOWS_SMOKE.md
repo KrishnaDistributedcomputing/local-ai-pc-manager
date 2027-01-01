@@ -4,12 +4,15 @@ Owner-run verification on a real Windows 10/11 PC. Linux CI and `cargo-xwin` can
 
 Build under test: unsigned `procwell.exe` from the PR artifact (verify SHA-256 before running).
 
+Backend harness results (same functions the UI calls) may supplement this list. **GUI steps remain manual for the owner** (chart clicks, Reveal, confirmation focus, Narrator).
+
 ## Prep
 
 1. Copy the unsigned exe to a working folder.
 2. Confirm SHA-256 matches the PR note.
 3. Start as a **standard user** first: `.\procwell.exe`
 4. Optional: `.\procwell.exe --diag` and keep `startup.log` if anything fails.
+5. Optional local helper (never MCP): `.\procwell.exe --smoke-cmdline <pid>` prints one process command line to stdout and exits.
 
 ## A. Process command line (local only)
 
@@ -20,24 +23,28 @@ Build under test: unsigned `procwell.exe` from the PR artifact (verify SHA-256 b
 | A3 | Processes → Export snapshot; open the JSON and Markdown | No command-line fields; markers absent |
 | A4 | If MCP is configured, call `snapshot_processes` / process detail tools | Markers absent |
 | A5 | Chat or Agents → Preview what will be sent (with a flagged-task fixture if you have one) | No raw task arguments |
+| A6 | Optional: `--smoke-cmdline <pid>` for a live and an ended PID | Live prints the line; ended prints `the process has ended` |
 
 ## B. Disk usage Open in Explorer
 
 | # | Steps | Expected |
 | --- | --- | --- |
-| B1 | Disk usage → scan your user folder → select a normal subfolder → Open in Explorer | Explorer opens that folder |
-| B2 | In sunburst view, click the **second** large segment | Breadcrumb / selection matches that folder, not the first |
-| B3 | Select an "N files" or "Other (N items)" row | Actions explain it is a summary; no recycle |
+| B1 | Disk usage → scan your user folder → select a normal subfolder (or **This folder**) → Open in Explorer | Explorer opens that folder |
+| B2 | In sunburst view, click the **second** large segment | Breadcrumb matches that folder, not the first |
+| B3 | Select an "N files" or "Other (N items)" row or outer-ring summary | No parent folder becomes the action target; status explains it is a summary |
+| B4 | Open folder B that has children, then check the action bar | Selection is cleared after drill-in; **This folder** selects B's path (not a child such as B\\Y). Back/Top clear selection |
+| B5 | Open / select a **file** node → Open in Explorer | Explorer selects the file (`%WINDIR%\explorer.exe /select,…`) |
 
 ## C. Move to Recycle Bin (Preview)
 
 | # | Steps | Expected |
 | --- | --- | --- |
-| C1 | Create a disposable folder with a unique name under your user profile; scan; select it; Move to Recycle Bin (Preview) | Confirmation shows the **exact** path |
-| C2 | Confirm the move | Folder leaves the tree; appears in the Recycle Bin; can be restored from Explorer |
+| C1 | Create a disposable folder with a unique name under your user profile; scan; select it (or This folder); Move to Recycle Bin (Preview) | Confirmation shows the **exact** path |
+| C2 | Confirm the move | Status says Windows confirmed Recycle Bin placement; folder restores from Explorer |
 | C3 | Cancel a confirmation | Nothing moves |
-| C4 | Point at a junction or link if you have one | Refused with a clear message |
+| C4 | Point at a junction or link if you have one | Refused with a clear message (scanner skips junctions; use a path that later becomes a junction if testing identity change) |
 | C5 | If available, try a network or removable path | Refused; original untouched |
+| C6 | Locked file / oversized item if you can arrange one | Failure or unconfirmed status; no claim of success without Recycle Bin proof |
 
 ## D. Nearby unaffected flows
 
@@ -46,6 +53,10 @@ Build under test: unsigned `procwell.exe` from the PR artifact (verify SHA-256 b
 | D1 | Dashboard and Memory page still load | No crash |
 | D2 | Trust check still lists unsigned items | Unchanged |
 | D3 | End a non-critical test process with confirmation | Still works |
+
+## Owner smoke log (fold into PR notes)
+
+Recorded on Windows 11 Enterprise build 26300 (standard user, self-signed build of `4ce9fe9`): backend harness passed command-line isolation (including protected processes), snapshot/MCP absence of 262 real command lines, recycle of a dummy folder into Recycle Bin namespace, junction/UNC/missing/summary refusals, confirmation path, and basic perf. Failures from that run (stale disk index selection, explorer.exe under System32, MCP path truncate at 64, terminating-process status text) are fixed in a later head — re-run GUI steps B4/B5 and A6 on the new SHA.
 
 ## Sign-off
 
