@@ -861,7 +861,7 @@ mod tests {
             "x".repeat(50_000)
         );
         let e = parse_events(&xml, false).unwrap();
-        assert_eq!(e[0].source, "AB");
+        assert_eq!(e[0].source, "A B");
         assert!(e[0].message.len() <= 4000);
     }
 

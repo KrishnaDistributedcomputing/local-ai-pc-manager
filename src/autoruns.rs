@@ -11,6 +11,7 @@
 use std::path::Path;
 
 use crate::inspect::{Sig, SigInfo};
+use crate::safety::is_command_separator;
 
 #[cfg(not(windows))]
 use crate::autoruns_demo as imp;
@@ -60,23 +61,26 @@ const RESOLVABLE_EXTS: &[&str] = &[".exe", ".com", ".bat", ".cmd", ".lnk", ".sys
 
 /// Program path from a Run-key command or a task action, without arguments.
 ///
-/// Fail closed — nothing after the executable is ever kept:
+/// Allow-list only — nothing after the executable is ever kept:
 /// - (a) Quoted: the quoted segment only (unmatched quotes → [`COMMAND_HIDDEN`]).
-/// - (b) Unquoted: the longest prefix ending in a known program extension that resolves to an
-///   existing local file or a known system binary (never a multi-token "exe + args" string).
-/// - Otherwise: the file name of the first whitespace token, or [`COMMAND_HIDDEN`].
+/// - (b) Unquoted: the longest prefix ending in a known program extension at a **separator**
+///   boundary that resolves to an existing local file or a known system binary. The remainder
+///   after that prefix must be empty or start with a separator (and is never exported).
+/// - Otherwise: the file name of the first separator-delimited token (or of an embedded exe
+///   boundary inside a glued token), or [`COMMAND_HIDDEN`].
 ///
-/// Relative backslash arguments (`sub\dir\file.cfg`) and system-launcher arguments
-/// (`cmd.exe /c …`, `rundll32.exe …`, `powershell.exe -File …`) are never exported.
+/// Separators are every Unicode whitespace / control / bidi / zero-width space
+/// ([`is_command_separator`]). Normalisation never deletes them (see `clip_text` /
+/// `clean_registry_text`); it maps them to ASCII spaces so boundaries survive.
 pub fn program_from_command(cmd: &str) -> String {
-    let cmd = cmd.trim();
+    let cmd = trim_separators(cmd);
     if cmd.is_empty() {
         return String::new();
     }
 
     if let Some(rest) = cmd.strip_prefix('"') {
         return match rest.split_once('"') {
-            Some((path, _)) => expand_windows_vars(path.trim()),
+            Some((path, _)) => expand_windows_vars(trim_separators(path)),
             None => COMMAND_HIDDEN.to_owned(),
         };
     }
@@ -88,20 +92,53 @@ pub fn program_from_command(cmd: &str) -> String {
     first_token_file_name(cmd).unwrap_or_else(|| COMMAND_HIDDEN.to_owned())
 }
 
+fn trim_separators(s: &str) -> &str {
+    s.trim_matches(is_command_separator)
+}
+
+fn first_separator_token(cmd: &str) -> Option<&str> {
+    let start = cmd.find(|c: char| !is_command_separator(c))?;
+    let rest = &cmd[start..];
+    let end = rest.find(is_command_separator).unwrap_or(rest.len());
+    Some(&rest[..end]).filter(|t| !t.is_empty())
+}
+
+/// File name of the first token. If args were previously glued onto an exe (`agent.exe--token=X`),
+/// keep only through the embedded extension — never the glued suffix.
 fn first_token_file_name(cmd: &str) -> Option<String> {
-    let first = cmd.split_whitespace().next()?;
+    let first = first_separator_token(cmd)?;
+    let lower = first.to_ascii_lowercase();
+    let mut best: Option<usize> = None;
+    for ext in RESOLVABLE_EXTS {
+        let mut from = 0;
+        while let Some(i) = lower[from..].find(ext) {
+            let at = from + i + ext.len();
+            // Extension ends the token, or is followed by non-path glue (args stuck on).
+            let ok = at == lower.len()
+                || lower.as_bytes().get(at).is_some_and(|b| {
+                    let c = *b as char;
+                    is_command_separator(c) || matches!(c, '-' | '/' | '=' | ',' | '|' | '&' | '>' | '<' | '(')
+                });
+            if ok {
+                best = Some(best.map_or(at, |b| b.min(at)));
+            }
+            from = from + i + 1;
+        }
+    }
+    let path_part = match best {
+        Some(at) => &first[..at],
+        None => first,
+    };
     // Windows paths use `\`; Linux Path::file_name would keep the whole token.
-    let name = first.rsplit(['\\', '/']).next()?.trim();
-    if name.is_empty() {
+    let name = path_part.rsplit(['\\', '/']).next().map(str::trim).filter(|n| !n.is_empty())?;
+    if name.chars().any(is_command_separator) {
         None
     } else {
         Some(name.to_owned())
     }
 }
 
-/// Longest `cmd` prefix that ends with a program extension at a token boundary and resolves.
-/// Candidates that still contain whitespace after the path are never trusted as "known system"
-/// binaries — that is how `cmd.exe /c …\secret.cmd` used to leak the whole string.
+/// Longest `cmd` prefix that ends with a program extension at a separator boundary and resolves.
 fn longest_resolvable_exe_prefix(cmd: &str) -> Option<String> {
     let lower = cmd.to_ascii_lowercase();
     let mut ends: Vec<usize> = Vec::new();
@@ -110,7 +147,8 @@ fn longest_resolvable_exe_prefix(cmd: &str) -> Option<String> {
         while let Some(i) = lower[from..].find(ext) {
             let start = from + i;
             let at = start + ext.len();
-            if at == lower.len() || lower.as_bytes().get(at).is_some_and(|b| b.is_ascii_whitespace()) {
+            let boundary = at == lower.len() || cmd[at..].chars().next().is_some_and(is_command_separator);
+            if boundary {
                 ends.push(at);
             }
             from = start + 1;
@@ -119,7 +157,12 @@ fn longest_resolvable_exe_prefix(cmd: &str) -> Option<String> {
     ends.sort_unstable();
     ends.dedup();
     for &end in ends.iter().rev() {
-        let candidate = expand_windows_vars(cmd[..end].trim_end());
+        let candidate = expand_windows_vars(trim_separators(&cmd[..end]));
+        // Remainder after the prefix must be empty or a separator (never export it).
+        let rem = &cmd[end..];
+        if !rem.is_empty() && !rem.chars().next().is_some_and(is_command_separator) {
+            continue;
+        }
         if resolves_as_program(&candidate) {
             return Some(candidate);
         }
@@ -144,15 +187,14 @@ fn resolves_as_program(path: &str) -> bool {
 }
 
 fn looks_unc(path: &str) -> bool {
-    let lower = path.trim().replace('/', "\\").to_ascii_lowercase();
+    let lower = trim_separators(path).replace('/', "\\").to_ascii_lowercase();
     lower.starts_with(r"\\?\unc\") || (lower.starts_with(r"\\") && !lower.starts_with(r"\\?\"))
 }
 
-/// Single-token paths under the Windows directory (or `\SystemRoot\` / `\??\`) with a program
-/// extension. Multi-token strings are never "known" — arguments after a launcher must not hitch a
-/// ride on Windows-directory trust.
+/// Paths under the Windows directory (or `\SystemRoot\` / `\??\`) with a program extension and
+/// **no** separator characters. Multi-token / glued strings are never "known".
 fn is_known_system_binary(path: &str) -> bool {
-    if path.chars().any(char::is_whitespace) {
+    if path.chars().any(is_command_separator) {
         return false;
     }
     let lower = path.to_ascii_lowercase().replace('/', "\\");
@@ -332,6 +374,31 @@ mod tests {
         assert!(!program.contains(r"C:\x.ps1"));
     }
 
+    /// Regression seeds: any separator (tab, CR/LF, NBSP, ZWSP, ideographic space, …) between
+    /// program and args — including after `clip_text` / `clean_registry_text` normalisation.
+    #[test]
+    fn separator_characters_never_glue_program_to_arguments() {
+        const MARKER: &str = "PRIVATE_MARKER";
+        let seps = ["\t", "\n", "\r", "\r\n", "\u{00A0}", "\u{2000}", "\u{2003}", "\u{200B}", "\u{3000}", "\u{202E}", " \t "];
+        for sep in seps {
+            let raw = format!(r"C:\Tools\agent.exe{sep}--token={MARKER}");
+            for cmd in [&raw, &crate::safety::clip_text(&raw, 2000), &crate::safety::clean_registry_text(&raw)] {
+                let program = program_from_command(cmd);
+                assert!(!program.contains(MARKER), "leaked from {cmd:?} → {program:?}");
+                assert!(!program.contains("--token"), "leaked from {cmd:?} → {program:?}");
+                assert!(
+                    program.eq_ignore_ascii_case("agent.exe") || program.to_ascii_lowercase().ends_with(r"\agent.exe"),
+                    "unexpected program from {cmd:?} → {program:?}"
+                );
+            }
+        }
+        // Previously-joined form (separators already deleted upstream) must still not keep the marker.
+        let glued = format!(r"C:\Tools\agent.exe--token={MARKER}");
+        let program = program_from_command(&glued);
+        assert!(!program.contains(MARKER), "{program}");
+        assert_eq!(program.to_ascii_lowercase(), "agent.exe");
+    }
+
     #[test]
     fn relative_backslash_arguments_never_leak() {
         let program = program_from_command(r"prog.exe sub\dir\file.cfg");
@@ -417,6 +484,13 @@ mod tests {
             format!(r#"rundll32.exe x.dll,Entry {MARKER}"#),
             format!(r#"powershell.exe -File C:\x.ps1 -Token {MARKER}"#),
             format!(r#"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -File C:\Temp\{MARKER}.ps1"#),
+            format!("C:\\Tools\\agent.exe\t--token={MARKER}"),
+            format!("C:\\Tools\\agent.exe\u{00A0}--token={MARKER}"),
+            format!("C:\\Tools\\agent.exe\u{200B}--token={MARKER}"),
+            format!("C:\\Tools\\agent.exe\u{3000}--token={MARKER}"),
+            crate::safety::clip_text(&format!("C:\\Tools\\agent.exe\t--token={MARKER}"), 2000),
+            crate::safety::clean_registry_text(&format!("C:\\Tools\\agent.exe\t--token={MARKER}")),
+            format!(r#"C:\Tools\agent.exe--token={MARKER}"#),
         ];
         std::env::set_var("SystemRoot", r"C:\Windows");
         for cmd in &dirty {
@@ -426,6 +500,7 @@ mod tests {
             assert!(!program.contains("/c "), "launcher args leaked from {cmd:?} → {program:?}");
             assert!(!program.contains("-File"), "launcher args leaked from {cmd:?} → {program:?}");
             assert!(!program.contains("-Token"), "launcher args leaked from {cmd:?} → {program:?}");
+            assert!(!program.contains("--token"), "token arg leaked from {cmd:?} → {program:?}");
 
             let line = crate::know_ingest::format_task_index_line(r"\Test\Export", cmd, true, Some("Runs from a Temp folder"));
             assert!(!line.contains(MARKER), "Know my PC task line leaked marker: {line}");
@@ -440,13 +515,15 @@ mod tests {
 
         let csv = format!(
             "\"HostName\",\"TaskName\",\"Next Run Time\",\"Status\",\"Logon Mode\",\"Last Run Time\",\"Last Result\",\"Author\",\"Task To Run\",\"Start In\",\"Comment\",\"Scheduled Task State\",\"Idle Time\",\"Power Management\",\"Run As User\"\n\
-\"PC\",\"\\Test\\Marker\",\"N/A\",\"Ready\",\"Interactive only\",\"N/A\",\"0\",\"Demo\",\"C:\\Tools\\app.exe sub\\\\dir\\\\{MARKER}.cfg\",\"N/A\",\"N/A\",\"Enabled\",\"\",\"\",\"SYSTEM\"\n"
+\"PC\",\"\\Test\\Marker\",\"N/A\",\"Ready\",\"Interactive only\",\"N/A\",\"0\",\"Demo\",\"C:\\Tools\\app.exe sub\\\\dir\\\\{MARKER}.cfg\",\"N/A\",\"N/A\",\"Enabled\",\"\",\"\",\"SYSTEM\"\n\
+\"PC\",\"\\Test\\Tab\",\"N/A\",\"Ready\",\"Interactive only\",\"N/A\",\"0\",\"Demo\",\"C:\\Tools\\agent.exe\t--token={MARKER}\",\"N/A\",\"N/A\",\"Enabled\",\"\",\"\",\"SYSTEM\"\n"
         );
         let tasks = crate::manage::parse_schtasks_csv(&csv);
-        assert!(!tasks.is_empty(), "expected a parsed task");
+        assert!(tasks.len() >= 2, "expected parsed tasks");
         for t in &tasks {
             assert!(!t.action.contains(MARKER), "Task.action still holds raw args: {}", t.action);
             assert!(!t.action.contains(r"sub\"), "relative arg leaked: {}", t.action);
+            assert!(!t.action.contains("--token"), "token leaked: {}", t.action);
         }
     }
 

@@ -36,9 +36,9 @@ fn is_bidi(c: char) -> bool {
     matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}')
 }
 
-/// Text that is safe to show: no control characters (other than space) and no bidi overrides.
+/// Text that is safe to show: separators normalised to ASCII space; no leftover controls/bidi.
 fn displayable(s: &str) -> bool {
-    s.chars().all(|c| (!c.is_control() || c == ' ') && !is_bidi(c))
+    s.chars().all(|c| c == ' ' || (!c.is_control() && !is_bidi(c) && !c.is_whitespace()))
 }
 
 /// Random text that mixes ordinary characters with the ones parsers trip over.
@@ -418,6 +418,10 @@ proptest! {
         let c = clip_text(&s, max);
         prop_assert!(c.chars().count() <= max);
         prop_assert!(displayable(&c));
+        // Separators become spaces — never deleted so neighbouring tokens stay split.
+        if s.contains('\t') || s.contains('\n') || s.contains('\r') {
+            prop_assert!(!c.chars().any(|ch| matches!(ch, '\t' | '\n' | '\r')));
+        }
     }
 
     #[test]
@@ -425,6 +429,103 @@ proptest! {
         let sig = classify_wintrust(code);
         prop_assert!(sig != FileSig::NotChecked && sig != FileSig::SignedCatalog);
         prop_assert_eq!(sig == FileSig::Signed, code == 0);
+    }
+}
+
+/// Separators used between a program path and marker-bearing arguments.
+fn command_separator() -> impl Strategy<Value = String> {
+    prop_oneof![
+        Just(" ".to_owned()),
+        Just("\t".to_owned()),
+        Just("\n".to_owned()),
+        Just("\r".to_owned()),
+        Just("\r\n".to_owned()),
+        Just("\u{00A0}".to_owned()),
+        Just("\u{2000}".to_owned()),
+        Just("\u{2003}".to_owned()),
+        Just("\u{200B}".to_owned()),
+        Just("\u{200C}".to_owned()),
+        Just("\u{3000}".to_owned()),
+        Just("\u{202E}".to_owned()),
+        Just(" \t ".to_owned()),
+        Just("\t\t".to_owned()),
+    ]
+}
+
+fn program_seed() -> impl Strategy<Value = String> {
+    prop_oneof![
+        Just(r"C:\Tools\agent.exe".to_owned()),
+        Just(r"C:\Windows\System32\cmd.exe".to_owned()),
+        Just(r"C:\Windows\System32\rundll32.exe".to_owned()),
+        Just("powershell.exe".to_owned()),
+        Just("rundll32.exe".to_owned()),
+        Just(r"C:\Program Files\Vendor\app.exe".to_owned()),
+        Just("prog.exe".to_owned()),
+        Just(r"C:\Tools\runner".to_owned()),
+    ]
+}
+
+fn arg_seed(marker: &'static str) -> impl Strategy<Value = String> {
+    let m = marker.to_owned();
+    prop_oneof![
+        Just(format!("--token={m}")),
+        Just(format!("/c C:\\Temp\\{m}\\backup.cmd")),
+        Just(format!("-File C:\\Temp\\{m}.ps1 -Token {m}")),
+        Just(format!("x.dll,Entry {m}")),
+        Just(format!("sub\\dir\\{m}.cfg")),
+        Just(format!("DOMAIN\\{m} scripts\\helper.exe")),
+        Just(m),
+    ]
+}
+
+proptest! {
+    // Default persistence writes shrinking seeds under proptest-regressions/fuzz_tests.txt so every
+    // new leak found by review becomes a generator case on the next run.
+    #![proptest_config(ProptestConfig::default())]
+
+    /// Allow-list sanitiser: program + arbitrary separator + marker args must never leak the marker
+    /// through clip / registry clean / program_from_command / Know my PC / agent / schtasks paths.
+    #[test]
+    fn fuzz_command_sanitizer_never_leaks_marker_through_exports(
+        program in program_seed(),
+        sep in command_separator(),
+        args in arg_seed("EXPORT_RAW_ARG_MARKER_ZZ9"),
+        quote_program in any::<bool>(),
+    ) {
+        const MARKER: &str = "EXPORT_RAW_ARG_MARKER_ZZ9";
+        std::env::set_var("SystemRoot", r"C:\Windows");
+        let prog = if quote_program { format!("\"{program}\"") } else { program.clone() };
+        let raw = format!("{prog}{sep}{args}");
+        let variants = [
+            raw.clone(),
+            clip_text(&raw, 4000),
+            crate::safety::clean_registry_text(&raw),
+        ];
+        for cmd in &variants {
+            let program_out = crate::autoruns::program_from_command(cmd);
+            prop_assert!(!program_out.contains(MARKER), "program_from_command leaked from {cmd:?} → {program_out:?}");
+            prop_assert!(!program_out.contains("--token"), "token leaked from {cmd:?} → {program_out:?}");
+
+            let line = crate::know_ingest::format_task_index_line(r"\Test\Fuzz", cmd, true, Some("Runs from a Temp folder"));
+            prop_assert!(!line.contains(MARKER), "Know my PC leaked: {line}");
+
+            if let Some(agent) = crate::agent_tools::format_flagged_task_line(r"\Test\Fuzz", "flag", cmd, true) {
+                prop_assert!(!agent.contains(MARKER), "agent prompt leaked: {agent}");
+            }
+
+            let svc = crate::autoruns::service_program(cmd);
+            prop_assert!(!svc.contains(MARKER), "service_program leaked from {cmd:?} → {svc:?}");
+        }
+
+        // schtasks CSV ingestion (clip_text on the Task To Run column, then program_from_command).
+        let action_cell = clip_text(&raw, 2000).replace('"', "\"\"");
+        let csv = format!(
+            "\"HostName\",\"TaskName\",\"Next Run Time\",\"Status\",\"Logon Mode\",\"Last Run Time\",\"Last Result\",\"Author\",\"Task To Run\",\"Start In\",\"Comment\",\"Scheduled Task State\",\"Idle Time\",\"Power Management\",\"Run As User\"\n\
+\"PC\",\"\\Fuzz\\Sep\",\"N/A\",\"Ready\",\"Interactive only\",\"N/A\",\"0\",\"Demo\",\"{action_cell}\",\"N/A\",\"N/A\",\"Enabled\",\"\",\"\",\"SYSTEM\"\n"
+        );
+        for t in parse_schtasks_csv(&csv) {
+            prop_assert!(!t.action.contains(MARKER), "schtasks action leaked: {}", t.action);
+        }
     }
 }
 
