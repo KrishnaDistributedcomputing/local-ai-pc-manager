@@ -93,7 +93,7 @@ writes `Procwell_<ver>_x64_signed.msix` for you. Repository secrets `MSIX_TEST_P
 
 | Area | Behaviour |
 | --- | --- |
-| Settings and logs | Still under `%AppData%\Windows Toolbox` and `%LocalAppData%\Windows Toolbox` (not next to the exe) |
+| Settings and logs | Still under `%AppData%\Windows Toolbox` and `%LocalAppData%\Windows Toolbox` (not next to the exe), including `window.txt`, appearance and heal state |
 | Elevation | Embedded manifest remains `asInvoker`; the package cannot require administrator |
 | Self-update | None. There is no updater; GitHub zip releases stay separate from Store updates |
 | Crash watchdog | Off by default in `--features store` builds; packaged runs also skip spawning the helper |
