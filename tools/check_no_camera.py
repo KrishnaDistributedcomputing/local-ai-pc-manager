@@ -44,6 +44,13 @@ BANNED = [
      "mod silent must not return (camera module removed)."),
     (re.compile(r"Silent speak", re.I), "silent-speak-ui",
      "Silent speak UI must not return; the feature was removed in v0.16.2."),
+    # User-visible copy must not advertise a camera feature after removal.
+    (re.compile(r'"(?:[^"\\]|\\.)*Camera frames(?:[^"\\]|\\.)*"'), "camera-frames-string",
+     "User-visible string must not mention camera frames (Silent speak removed)."),
+    (re.compile(r'"(?:[^"\\]|\\.)*\b[Cc]amera\b(?:[^"\\]|\\.)*"'), "camera-user-string",
+     "User-visible string must not mention the camera (Silent speak removed)."),
+    (re.compile(r'"(?:[^"\\]|\\.)*webcam(?:[^"\\]|\\.)*"', re.I), "webcam-user-string",
+     "User-visible string must not mention a webcam (Silent speak removed)."),
 ]
 
 

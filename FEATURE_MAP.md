@@ -13,7 +13,14 @@ added, removed or materially changed. Current version: 0.16.2.
 
 - Feature name: Silent speak (Preview).
 - Status: removed. The Chat camera panel, `silent.rs` / `silent_win.rs`, Media Foundation capture and related screenshot hooks are gone. Procwell no longer accesses the camera.
-- Verification: `python3 tools/check_no_camera.py` and `python3 tools/test_check_no_camera.py` fail if Media Foundation or camera-capture APIs return under `src/`.
+- Verification: `python3 tools/check_no_camera.py` and `python3 tools/test_check_no_camera.py` fail if Media Foundation or camera-capture APIs return under `src/`, or if user-visible strings mention the camera again.
+
+## PC-check leftovers, v0.16.2
+
+- Sidebar tagline **Know what's running** wraps on its own row under the Preview pill, with a hover tip for the full wording.
+- How it works / Guide panel text is plain language for PC users; `**` and backticks are banned in PageGuide fields (`guide.rs` unit test).
+- Guide architecture diagram offsets arrow labels so “checks” and “confirmed actions” do not sit on the lines.
+
 
 ## Changes in 0.16.0
 

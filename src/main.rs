@@ -156,6 +156,10 @@ const DEFAULT_HOLD_SECS: f32 = 10.0;
 /// Re-run the security scan when the tab is opened and the last scan is older than this.
 const RESCAN_AFTER: Duration = Duration::from_secs(120);
 pub(crate) const ICON_RGBA: &[u8] = include_bytes!("../assets/icon128.rgba");
+/// Short sidebar tagline under the Preview pill (wraps; keep short for Large text).
+pub(crate) const SIDEBAR_TAGLINE: &str = "Know what's running";
+/// Full wording shown as a hover tip for the sidebar tagline.
+pub(crate) const SIDEBAR_TAGLINE_FULL: &str = "Know what's running on your PC";
 
 #[derive(PartialEq, Clone, Copy, Hash, Eq, Debug)]
 pub enum Tab {
@@ -467,10 +471,11 @@ impl App {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.add(egui::Label::new(theme::semi("Procwell").size(13.5)).extend());
-                        ui.horizontal(|ui| {
-                            theme::pill(ui, None, "Preview", AMBER());
-                            ui.add(egui::Label::new(theme::caption("Know what's running").size(11.0)).extend());
-                        });
+                        theme::pill(ui, None, "Preview", AMBER());
+                        // Own row under the pill so Large text can wrap; never .extend() here
+                        // (that clipped to "Know what's runnin" at the sidebar edge).
+                        ui.add(egui::Label::new(theme::caption(crate::SIDEBAR_TAGLINE).size(11.0)).wrap())
+                            .on_hover_text(crate::SIDEBAR_TAGLINE_FULL);
                     });
                 });
                 ui.add_space(16.0);
@@ -824,4 +829,16 @@ struct LaunchScan {
 
 fn main() -> eframe::Result {
     startup::run()
+}
+
+#[cfg(test)]
+mod sidebar_tagline_tests {
+    #[test]
+    fn sidebar_tagline_stays_short_enough_to_wrap_beside_the_logo() {
+        // Sidebar content width is ~200 px after margins; Large text size multiplies widths.
+        // Keep the visible tagline short so wrapping (not .extend() clipping) stays readable.
+        assert!(super::SIDEBAR_TAGLINE.chars().count() <= 20, "tagline too long for the sidebar: {:?}", super::SIDEBAR_TAGLINE);
+        assert!(super::SIDEBAR_TAGLINE_FULL.contains(super::SIDEBAR_TAGLINE), "hover tip should expand the visible tagline");
+        assert!(!super::SIDEBAR_TAGLINE.contains('\n'));
+    }
 }

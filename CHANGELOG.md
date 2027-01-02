@@ -10,6 +10,8 @@ GitHub releases page.
 - **Docs:** Automate section no longer says AI; **Models** and **How models work** replace **AI providers** and **How local AI works**.
 - **MCP and assistants:** registry and extension text describe read-only MCP for Claude Desktop, VS Code and other clients.
 - **Removed Silent speak (camera preview).** Procwell no longer uses the camera.
+- **PC-check leftovers:** sidebar tagline wraps at Large text; How it works and Guide copy are plain language with no raw Markdown; Guide diagram labels no longer sit on the arrows.
+
 
 ## v0.16.1 preview
 

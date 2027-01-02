@@ -66,6 +66,14 @@ class CheckNoCameraTests(unittest.TestCase):
         errs = check_no_camera.check(root)
         self.assertTrue(any("mfplat-dll" in e for e in errs), errs)
 
+    def test_user_visible_camera_string_fails(self):
+        root = make_root({
+            "src/guide.rs": 'safety: "Camera frames never leave the PC and are never saved.",\n',
+            "Cargo.toml": '[package]\nname = "x"\n',
+        })
+        errs = check_no_camera.check(root)
+        self.assertTrue(any("camera-user-string" in e or "camera-frames-string" in e for e in errs), errs)
+
 
 if __name__ == "__main__":
     unittest.main()
