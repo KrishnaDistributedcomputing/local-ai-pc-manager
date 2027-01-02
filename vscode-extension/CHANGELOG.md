@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.2
+
+- Outcome-first extension copy. MCP setting text refers to Copilot and MCP clients, not generic AI branding.
+
 ## 0.16.1
 
 - Works with Procwell 0.16.1, which refreshes the app's colours and typography.

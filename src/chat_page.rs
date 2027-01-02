@@ -5,7 +5,7 @@
 //! prompt is never shown unless someone opens that.
 //!
 //! Every failure becomes a friendly bubble with a button that fixes it (use a local model,
-//! open AI providers, copy the install command, try again).
+//! open Models, copy the install command, try again).
 
 #![forbid(unsafe_code)]
 use std::collections::VecDeque;
@@ -85,7 +85,7 @@ impl Fix {
                 icon::CHECK_CIRCLE,
                 if s.is_cloud(o.kind) { o.label() } else { format!("local model {}", o.model) }
             ),
-            Fix::OpenProviders => format!("{}  Open AI providers", icon::PLUGS_CONNECTED),
+            Fix::OpenProviders => format!("{}  Open Models", icon::PLUGS_CONNECTED),
             Fix::Retry => format!("{}  Try again", icon::ARROW_CLOCKWISE),
             Fix::CopyInstall => format!("{}  Copy install command", icon::FILE_TEXT),
             Fix::SuggestFixes => format!("{}  Suggest fixes", icon::WRENCH),
@@ -186,15 +186,13 @@ pub struct Chat {
     pub last_facts: Option<Facts>,
     /// A fix-it request in flight.
     pub fixing: Option<(Instant, Job<Box<FixPlan>>)>,
-    /// Silent speak (Preview): camera state; off at every start.
-    pub silent: crate::silent::Silent,
     /// "Use my files": answer from the Know my PC index. Switches on by itself once an index
     /// exists, until the owner touches the switch.
     pub files_on: bool,
     pub files_touched: bool,
     /// The owner agreed, for this session only, to send file passages to a cloud model.
     pub files_cloud_ok: bool,
-    /// Start Ollama / download a model, shared with AI providers.
+    /// Start Ollama / download a model, shared with Models.
     pub setup: crate::ai_setup::Setup,
     next_id: u64,
     scroll_down: bool,
@@ -316,7 +314,7 @@ pub fn friendly_problem(
         let (title, text, fixes) = match local_trouble(err) {
             LocalTrouble::NotRunning => (
                 "Ollama isn't running",
-                "The engine that runs AI on this PC (Ollama) is not answering. Start it and the app asks your question again.",
+                "The engine that runs models on this PC (Ollama) is not answering. Start it and the app asks your question again.",
                 vec![Fix::StartOllama, Fix::Retry],
             ),
             LocalTrouble::NoModel => (
@@ -338,7 +336,7 @@ pub fn friendly_problem(
             ),
             LocalTrouble::Other => (
                 "The local model could not answer",
-                "Something went wrong talking to Ollama on this PC. Ask again; if it keeps happening, check AI providers.",
+                "Something went wrong talking to Ollama on this PC. Ask again; if it keeps happening, check Models.",
                 vec![Fix::Retry, Fix::OpenProviders],
             ),
         };
@@ -533,7 +531,6 @@ impl App {
         self.agents.ensure_detected(ctx, false);
         self.ai_setup_poll(ctx);
         self.chat_poll();
-        self.agents.chat.silent.poll();
         self.chat_pick_default();
         if !self.agents.chat.files_touched && self.know.know.has_index() {
             self.agents.chat.files_on = true;
@@ -871,7 +868,7 @@ impl App {
                 {
                     refresh = true;
                 }
-                if ui.button(format!("{}  AI providers", icon::PLUGS_CONNECTED)).clicked() {
+                if ui.button(format!("{}  Models", icon::PLUGS_CONNECTED)).clicked() {
                     open_providers = true;
                 }
             });
@@ -987,7 +984,6 @@ impl App {
         if open_know {
             self.tab = Tab::Knowledge;
         }
-        self.chat_silent_panel(ui, ctx);
         if let Some(s) = chip {
             self.agents.chat.input = s.to_owned();
             ask = can_ask;
@@ -996,92 +992,6 @@ impl App {
             let q = std::mem::take(&mut self.agents.chat.input);
             self.chat_ask(q.trim(), true, ctx);
             ctx.memory_mut(|m| m.request_focus(input_id));
-        }
-    }
-
-    /// "Silent speak (Preview)": opt-in camera view. No recognition model is included, so this
-    /// says so plainly and never puts anything in the Ask box that was not recognised.
-    fn chat_silent_panel(&mut self, ui: &mut Ui, ctx: &egui::Context) {
-        use crate::silent::State;
-        let c = &mut self.agents.chat;
-        let active = c.silent.camera_active();
-        let mut want_on = c.silent.enabled;
-        let mut stop = false;
-        let mut retry = false;
-        egui::CollapsingHeader::new(
-            RichText::new(format!("{}  Silent speak (Preview){}", icon::CAMERA, if active { "  ·  Camera on" } else { "" })).size(13.0).color(if active { RED() } else { theme::MUTED() }).family(theme::semibold_family()),
-        )
-        .id_salt("chat_silent")
-        .default_open(false)
-        .open(c.silent.shot_open.then_some(true))
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 8.0;
-            ui.horizontal_wrapped(|ui| {
-                pill(ui, None, "Preview", AMBER());
-                if !active {
-                    pill(ui, None, "Camera is off until you turn it on", GREEN());
-                }
-                pill(ui, None, "Stays on this PC", GREEN());
-                if !c.silent.recognizer_available() {
-                    pill(ui, None, "Recognition: not available yet", AMBER());
-                }
-            });
-            ui.add(egui::Label::new(muted("Mouth a question to your camera instead of typing it. In this preview the camera view works but nothing is recognised yet, so it cannot fill the Ask box. Text it recognises in future builds will only fill the Ask box for you to check; it is never sent until you press Ask.")).wrap());
-            ui.add(egui::Label::new(caption(c.silent.recognizer_status())).wrap());
-            let state = c.silent.state.clone();
-            ui.horizontal(|ui| {
-                if ui.checkbox(&mut want_on, "Turn on my camera (this session only)").changed() && !want_on {
-                    stop = true;
-                }
-                if matches!(state, State::On(_) | State::Starting) && ui.button(format!("{}  Stop", icon::STOP)).clicked() {
-                    stop = true;
-                }
-            });
-            match &state {
-                State::On(name) => {
-                    pill(ui, Some(icon::CAMERA), &format!("Camera on · {name}"), RED());
-                }
-                State::Starting => {
-                    pill(ui, Some(icon::CAMERA), "Camera starting…", RED());
-                }
-                State::Stopping(_) => {
-                    pill(ui, Some(icon::CAMERA_SLASH), "Stopping the camera…", AMBER());
-                    if c.silent.stop_is_slow() {
-                        ui.add(egui::Label::new(caption("The camera is slow to release. It closes when the app closes at the latest.")).wrap());
-                    }
-                }
-                State::Failed(e) => {
-                    ui.add(egui::Label::new(RichText::new(format!("{}  {e}", icon::WARNING)).color(RED())).wrap());
-                    retry = ui.button("Try again").clicked();
-                }
-                State::Off => {}
-            }
-            if let Some(f) = &c.silent.frame {
-                let img = egui::ColorImage::from_rgba_unmultiplied([f.w, f.h], &f.rgba);
-                match &mut c.silent.texture {
-                    Some(t) => t.set(img, egui::TextureOptions::LINEAR),
-                    None => c.silent.texture = Some(ctx.load_texture("silent_preview", img, egui::TextureOptions::LINEAR)),
-                }
-            }
-            if let Some(t) = &c.silent.texture {
-                let r = t.resolution_vec2();
-                let size = egui::vec2(256.0, 256.0 * r.y / r.x.max(1.0));
-                ui.add(egui::Image::new((t.id(), size)).corner_radius(egui::CornerRadius::same(10)));
-                ui.label(caption("Live preview (mirrored). Only a small copy is kept in memory; nothing is recorded or sent."));
-            }
-            ui.add(egui::Label::new(caption("This feature does not use the network and writes no files. The camera turns off when you press Stop, leave this page or close the app. Windows also shows its own camera indicator.")).wrap());
-        });
-        if c.silent.camera_active() {
-            ctx.request_repaint_after(Duration::from_millis(100));
-        }
-        if stop {
-            c.silent.turn_off();
-        } else if (want_on && !c.silent.enabled && !c.silent.camera_active()) || retry {
-            c.silent.turn_on(ctx);
-        }
-        // Recognised text (never produced in this build) only fills the Ask box.
-        if let Some(t) = c.silent.heard.take() {
-            c.input = t;
         }
     }
 
@@ -1108,19 +1018,16 @@ impl App {
             let installed = crate::heal_ops::ollama_installed().is_some() || c.setup.shot_installed == Some(true);
             let (text, fixes) = match crate::ai_setup::readiness(detected.as_ref(), &settings, installed) {
                 crate::ai_setup::Readiness::Stopped => (
-                    "Ollama, the engine that runs AI on this PC, is installed but not running.",
+                    "Ollama, the engine that runs models on this PC, is installed but not running.",
                     vec![Fix::StartOllama, Fix::OpenProviders],
                 ),
                 crate::ai_setup::Readiness::NoModel => (
                     "Ollama is running but has no model yet. The recommended one is small and free.",
                     vec![Fix::PullModel(crate::ai_setup::STARTER_MODEL.to_owned()), Fix::OpenProviders],
                 ),
-                _ => (
-                    "Follow the setup card above (free, runs on this PC), or connect a cloud model in AI providers.",
-                    vec![Fix::OpenProviders],
-                ),
+                _ => ("Follow the setup card above (free, runs on this PC), or connect a cloud model in Models.", vec![Fix::OpenProviders]),
             };
-            let m = c.push(Role::Problem, "No AI model is ready yet", text.to_owned());
+            let m = c.push(Role::Problem, "No model is ready yet", text.to_owned());
             m.fixes = fixes;
             return;
         };
@@ -1255,7 +1162,7 @@ impl App {
             Fix::OpenProviders => self.tab = Tab::AgentSettings,
             Fix::CopyInstall => {
                 ctx.copy_text(INSTALL_COMMAND.to_owned());
-                self.status = format!("Copied: {INSTALL_COMMAND} — paste it into Terminal, then sign in under AI providers");
+                self.status = format!("Copied: {INSTALL_COMMAND} — paste it into Terminal, then sign in under Models");
             }
             Fix::UseModel(o) => {
                 let c = &mut self.agents.chat;
@@ -1456,7 +1363,7 @@ fn chat_bubble(ui: &mut Ui, m: &Msg, settings: &Settings, last_answer: bool, bus
                             }
                         }
                     });
-                    ui.label(caption("AI answers can be wrong. Nothing on this PC changes unless you approve it."));
+                    ui.label(caption("Model answers can be wrong. Nothing on this PC changes unless you approve it."));
                     if let Some(d) = &m.details {
                         details_ui(ui, m.id, d, settings);
                     }

@@ -16,7 +16,7 @@ The program file is named `procwell.exe` (the app is called **Procwell**; it was
 - **Ollama is optional.** Without it, every page except the AI features works. For Chat, agents and
   Know my PC, install [Ollama](https://ollama.com), then download a small model, for example
   `ollama pull llama3.2:3b` and `ollama pull nomic-embed-text`. The app can also start Ollama and
-  download a model from the *AI providers* and *Chat with your PC* pages once Ollama is installed.
+  download a model from the *Models* and *Chat with your PC* pages once Ollama is installed.
 
 ## A. Build on Windows (native)
 
@@ -182,7 +182,7 @@ TOOLBOX_DEMO=1 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1600x1000x24" t
 ```
 
 `TOOLBOX_DEMO=1` turns on synthetic CPU, process and security data and a **mock language model**
-(every answer is labelled "DEMO — mock LLM response"; no model or network is contacted).
+(every answer is labelled "Demo — mock model response"; no model or network is contacted).
 `TOOLBOX_DEMO` is **ignored by the Windows build at run time**. Other preview-only variables:
 `TOOLBOX_CONFIG_DIR`, `TOOLBOX_SHOT_DIR`, `TOOLBOX_SHOT_HEIGHT`, `TOOLBOX_PPP`, `TOOLBOX_REPORT_DIR`
 (see [FEATURES.md](FEATURES.md#preview-on-linux-for-design-review)).

@@ -43,7 +43,6 @@ const STEPS: &[(Tab, &str)] = &[
     (Tab::AgentChat, "explain-chat"),
     (Tab::AgentChat, "fix-it"),
     (Tab::AgentChat, "crash-analyzer"),
-    (Tab::AgentChat, "silent-speak"),
     (Tab::Knowledge, "know-my-pc"),
     (Tab::AgentChat, "know-chat"),
     (Tab::AgentChat, "know-cloud"),

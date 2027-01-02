@@ -60,6 +60,7 @@ mod know_page;
 mod knowledge;
 #[cfg(windows)]
 mod launch_win;
+mod layout;
 mod llm;
 mod manage;
 #[cfg(not(windows))]
@@ -114,9 +115,6 @@ mod disk_actions_demo;
 #[cfg(windows)]
 mod disk_actions_win;
 mod shot;
-mod silent;
-#[cfg(windows)]
-mod silent_win;
 mod snapshot;
 mod snapshot_cli;
 mod startup;
@@ -146,7 +144,8 @@ use std::time::Duration;
 
 use crate::icons as icon;
 use eframe::egui::{
-    self, Align2, Color32, ColorImage, CornerRadius, FontId, Frame, Margin, Pos2, Sense, Stroke, TextureHandle, TextureOptions, Vec2,
+    self, Align2, Color32, ColorImage, CornerRadius, FontId, Frame, Margin, Pos2, Role, Sense, Stroke, TextureHandle, TextureOptions, Vec2,
+    WidgetInfo,
 };
 use manage::{Ops, Reload};
 use procs::{Alerts, Protection, Sampler, Stats};
@@ -159,6 +158,10 @@ const DEFAULT_HOLD_SECS: f32 = 10.0;
 /// Re-run the security scan when the tab is opened and the last scan is older than this.
 const RESCAN_AFTER: Duration = Duration::from_secs(120);
 pub(crate) const ICON_RGBA: &[u8] = include_bytes!("../assets/icon128.rgba");
+/// Short sidebar tagline under the Preview pill (wraps; keep short for Large text).
+pub(crate) const SIDEBAR_TAGLINE: &str = "Know what's running";
+/// Full wording shown as a hover tip for the sidebar tagline.
+pub(crate) const SIDEBAR_TAGLINE_FULL: &str = "Know what's running on your PC";
 
 #[derive(PartialEq, Clone, Copy, Hash, Eq, Debug)]
 pub enum Tab {
@@ -447,6 +450,8 @@ impl App {
     }
 
     fn sidebar(&mut self, root: &mut egui::Ui) {
+        let window_w = root.ctx().content_rect().width();
+        let rail = layout::sidebar_use_rail(window_w);
         let alerts = self.alerts.active.len();
         let sec_badge = self.scan.score().map(|s| {
             let c = if s >= 85 {
@@ -458,155 +463,189 @@ impl App {
             };
             (s.to_string(), c)
         });
+        let flagged_tasks = self.mgmt.tasks.ok().map_or(0, |t| t.iter().filter(|t| t.flag.is_some()).count());
+        let agents_badge = self.agents_badge();
+        let heal_badge = self.heal.badge();
+        let (battery_pct, battery_charging, battery_badge) = self.battery_nav();
+        let groups: [(&str, Vec<NavEntry>); 6] = [
+            (
+                "Monitor",
+                vec![
+                    (Tab::Dashboard, icon::SQUARES_FOUR, "Dashboard", None),
+                    (Tab::Processes, icon::LIST_BULLETS, "Processes", None),
+                    (Tab::System, icon::CHART_LINE_UP, "System Monitor", (alerts > 0).then(|| (alerts.to_string(), AMBER()))),
+                    (Tab::Battery, battery_page::icon_for(battery_pct, battery_charging), "Battery", battery_badge),
+                    (Tab::Network, icon::NETWORK, "Network", None),
+                    (Tab::Visualize, icon::CHART_BAR, "Visualize", None),
+                    (Tab::Memory, icon::MEMORY, "Memory", None),
+                ],
+            ),
+            (
+                "Manage",
+                vec![
+                    (Tab::Inventory, icon::DESKTOP_TOWER, "Inventory", None),
+                    (Tab::Software, icon::PACKAGE, "Software", None),
+                    (Tab::Duplicates, icon::STACK, "Duplicate apps", None),
+                    (Tab::Patches, icon::BANDAIDS, "Patches", None),
+                    (Tab::Services, icon::GEAR_SIX, "Services", None),
+                    (Tab::Events, icon::LIST_MAGNIFYING_GLASS, "Event Logs", None),
+                    (Tab::Tasks, icon::CALENDAR_DOTS, "Scheduled Tasks", (flagged_tasks > 0).then(|| (flagged_tasks.to_string(), AMBER()))),
+                    (Tab::Autoruns, icon::PLAY_CIRCLE, "Startup entries", None),
+                    (Tab::DiskUsage, icon::HARD_DRIVES, "Disk usage", None),
+                    (Tab::Find, icon::MAGNIFYING_GLASS, "Find file or window", None),
+                ],
+            ),
+            (
+                "Security",
+                vec![
+                    (Tab::Security, icon::SHIELD_CHECK, "Security", sec_badge),
+                    (Tab::Trust, icon::SEAL_CHECK, "Trust check", None),
+                    (Tab::Reports, icon::FILE_TEXT, "Reports", None),
+                ],
+            ),
+            (
+                "Automate",
+                vec![
+                    (Tab::AgentChat, icon::CHAT_CIRCLE_DOTS, "Chat with your PC", None),
+                    (Tab::Knowledge, icon::LAPTOP, "Know my PC", None),
+                    (Tab::Agents, icon::ROBOT, "Agents", agents_badge),
+                    (Tab::Heal, icon::HEARTBEAT, "Self-healing", heal_badge),
+                    (Tab::AgentSettings, icon::PLUGS_CONNECTED, "Models", None),
+                    (Tab::LocalAi, icon::GRADUATION_CAP, "How models work", None),
+                ],
+            ),
+            ("Tools", vec![(Tab::Browsers, icon::GLOBE_SIMPLE, "Launch", None)]),
+            ("Help", vec![(Tab::Guide, icon::BOOK_OPEN_TEXT, "Guide", None), (Tab::Feedback, icon::LIGHTBULB, "Feedback & issues", None)]),
+        ];
+        let nav_w = layout::sidebar_width(window_w);
+        let margin = if rail { Margin::symmetric(6, 12) } else { Margin::symmetric(16, 20) };
         egui::Panel::left("nav")
-            .exact_size(234.0) // egui 0.38 counts the frame stroke in the outer size; 234 keeps the 0.31 layout
+            .exact_size(nav_w) // egui 0.38 counts the frame stroke in the outer size
             .resizable(false)
-            .frame(Frame::new().fill(SIDEBAR()).inner_margin(Margin::symmetric(16, 20)).stroke(Stroke::new(1.0_f32, BORDER())))
+            .frame(Frame::new().fill(SIDEBAR()).inner_margin(margin).stroke(Stroke::new(1.0_f32, BORDER())))
             .show(root, |ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
-                ui.horizontal(|ui| {
-                    ui.add(egui::Image::new(&self.logo).fit_to_exact_size(Vec2::splat(40.0)));
-                    ui.add_space(4.0);
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.add(egui::Label::new(theme::semi("Procwell").size(13.5)).extend());
-                        theme::pill(ui, None, "Preview", AMBER());
+                ui.spacing_mut().item_spacing.y = if rail { 2.0 } else { 4.0 };
+                if rail {
+                    ui.vertical_centered(|ui| {
+                        ui.add(egui::Image::new(&self.logo).fit_to_exact_size(Vec2::splat(32.0)))
+                            .on_hover_text(crate::SIDEBAR_TAGLINE_FULL);
                     });
-                });
-                ui.add_space(16.0);
-                let flagged_tasks = self.mgmt.tasks.ok().map_or(0, |t| t.iter().filter(|t| t.flag.is_some()).count());
-                let agents_badge = self.agents_badge();
-                let heal_badge = self.heal.badge();
-                let (battery_pct, battery_charging, battery_badge) = self.battery_nav();
-                let groups: [(&str, Vec<NavEntry>); 6] = [
-                    (
-                        "Monitor",
-                        vec![
-                            (Tab::Dashboard, icon::SQUARES_FOUR, "Dashboard", None),
-                            (Tab::Processes, icon::LIST_BULLETS, "Processes", None),
-                            (Tab::System, icon::CHART_LINE_UP, "System Monitor", (alerts > 0).then(|| (alerts.to_string(), AMBER()))),
-                            (Tab::Battery, battery_page::icon_for(battery_pct, battery_charging), "Battery", battery_badge),
-                            (Tab::Network, icon::NETWORK, "Network", None),
-                            (Tab::Visualize, icon::CHART_BAR, "Visualize", None),
-                            (Tab::Memory, icon::MEMORY, "Memory", None),
-                        ],
-                    ),
-                    (
-                        "Manage",
-                        vec![
-                            (Tab::Inventory, icon::DESKTOP_TOWER, "Inventory", None),
-                            (Tab::Software, icon::PACKAGE, "Software", None),
-                            (Tab::Duplicates, icon::STACK, "Duplicate apps", None),
-                            (Tab::Patches, icon::BANDAIDS, "Patches", None),
-                            (Tab::Services, icon::GEAR_SIX, "Services", None),
-                            (Tab::Events, icon::LIST_MAGNIFYING_GLASS, "Event Logs", None),
-                            (
-                                Tab::Tasks,
-                                icon::CALENDAR_DOTS,
-                                "Scheduled Tasks",
-                                (flagged_tasks > 0).then(|| (flagged_tasks.to_string(), AMBER())),
-                            ),
-                            (Tab::Autoruns, icon::PLAY_CIRCLE, "Startup entries", None),
-                            (Tab::DiskUsage, icon::HARD_DRIVES, "Disk usage", None),
-                            (Tab::Find, icon::MAGNIFYING_GLASS, "Find file or window", None),
-                        ],
-                    ),
-                    (
-                        "Security",
-                        vec![
-                            (Tab::Security, icon::SHIELD_CHECK, "Security", sec_badge),
-                            (Tab::Trust, icon::SEAL_CHECK, "Trust check", None),
-                            (Tab::Reports, icon::FILE_TEXT, "Reports", None),
-                        ],
-                    ),
-                    (
-                        "AI",
-                        vec![
-                            (Tab::AgentChat, icon::CHAT_CIRCLE_DOTS, "Chat with your PC", None),
-                            (Tab::Knowledge, icon::LAPTOP, "Know my PC", None),
-                            (Tab::Agents, icon::ROBOT, "Agents", agents_badge),
-                            (Tab::Heal, icon::HEARTBEAT, "Self-healing", heal_badge),
-                            (Tab::AgentSettings, icon::PLUGS_CONNECTED, "AI providers", None),
-                            (Tab::LocalAi, icon::GRADUATION_CAP, "How local AI works", None),
-                        ],
-                    ),
-                    ("Tools", vec![(Tab::Browsers, icon::GLOBE_SIMPLE, "Launch", None)]),
-                    (
-                        "Help",
-                        vec![
-                            (Tab::Guide, icon::BOOK_OPEN_TEXT, "Guide", None),
-                            (Tab::Feedback, icon::LIGHTBULB, "Feedback & issues", None),
-                        ],
-                    ),
-                ];
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Image::new(&self.logo).fit_to_exact_size(Vec2::splat(40.0)));
+                        ui.add_space(4.0);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            ui.add(egui::Label::new(theme::semi("Procwell").size(13.5)).extend());
+                            theme::pill(ui, None, "Preview", AMBER());
+                            // Own row under the pill so Large text can wrap; never .extend() here
+                            // (that clipped to "Know what's runnin" at the sidebar edge).
+                            ui.add(egui::Label::new(theme::caption(crate::SIDEBAR_TAGLINE)).wrap())
+                                .on_hover_text(crate::SIDEBAR_TAGLINE_FULL);
+                        });
+                    });
+                }
+                ui.add_space(if rail { 10.0 } else { 16.0 });
                 // Leave room for the bottom block: Settings, Report a problem, user pill, version.
-                let list_h = (ui.available_height() - 172.0).max(120.0);
+                let footer_h = if rail { 120.0 } else { 172.0 };
+                let list_h = (ui.available_height() - footer_h).max(120.0);
                 egui::ScrollArea::vertical().id_salt("nav_scroll").max_height(list_h).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    for (g, (title, items)) in groups.into_iter().enumerate() {
-                        if g > 0 {
-                            ui.add_space(10.0);
+                    if rail {
+                        for (title, items) in &groups {
+                            for (tab, ic, label, badge) in items {
+                                // Group name is part of the accessible / hover label in rail mode.
+                                let tip = format!("{title}: {label}");
+                                if nav_item_rail(ui, ic, &tip, label, self.tab == *tab, badge.as_ref()) {
+                                    self.tab = *tab;
+                                }
+                            }
+                            ui.add_space(6.0);
                         }
-                        // Secondary groups (AI, Tools, Help) fold away so the sidebar stays short.
-                        // A group always opens when one of its pages is showing.
-                        let foldable = matches!(title, "AI" | "Tools" | "Help");
-                        let holds_current = items.iter().any(|(tab, ..)| *tab == self.tab);
-                        let key = egui::Id::unique(("nav_group_open", title));
-                        let mut open = !foldable || holds_current || ui.data_mut(|d| d.get_persisted::<bool>(key).unwrap_or(false));
-                        if foldable {
-                            let label =
-                                if open { format!("{}  {title}", icon::CARET_DOWN) } else { format!("{}  {title}", icon::CARET_RIGHT) };
-                            let r = ui
-                                .add(
-                                    egui::Label::new(egui::RichText::new(label).size(11.0).color(FAINT()).family(theme::semibold_family()))
+                    } else {
+                        for (g, (title, items)) in groups.into_iter().enumerate() {
+                            if g > 0 {
+                                ui.add_space(10.0);
+                            }
+                            // Secondary groups (Automate, Tools, Help) fold away so the sidebar stays short.
+                            // A group always opens when one of its pages is showing.
+                            let foldable = matches!(title, "Automate" | "Tools" | "Help");
+                            let holds_current = items.iter().any(|(tab, ..)| *tab == self.tab);
+                            let key = egui::Id::unique(("nav_group_open", title));
+                            let mut open = !foldable || holds_current || ui.data_mut(|d| d.get_persisted::<bool>(key).unwrap_or(false));
+                            if foldable {
+                                let label =
+                                    if open { format!("{}  {title}", icon::CARET_DOWN) } else { format!("{}  {title}", icon::CARET_RIGHT) };
+                                let r = ui
+                                    .add(
+                                        egui::Label::new(
+                                            egui::RichText::new(label).size(11.0).color(FAINT()).family(theme::semibold_family()),
+                                        )
                                         .sense(egui::Sense::click()),
-                                )
-                                .on_hover_text(if open { "Hide these pages" } else { "Show these pages" });
-                            if r.hovered() {
-                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    )
+                                    .on_hover_text(if open { "Hide these pages" } else { "Show these pages" });
+                                if r.hovered() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                }
+                                if r.clicked() && !holds_current {
+                                    open = !open;
+                                    ui.data_mut(|d| d.insert_persisted(key, open));
+                                }
+                            } else {
+                                ui.label(egui::RichText::new(title).size(11.0).color(FAINT()).family(theme::semibold_family()));
                             }
-                            if r.clicked() && !holds_current {
-                                open = !open;
-                                ui.data_mut(|d| d.insert_persisted(key, open));
+                            ui.add_space(2.0);
+                            if !open {
+                                continue;
                             }
-                        } else {
-                            ui.label(egui::RichText::new(title).size(11.0).color(FAINT()).family(theme::semibold_family()));
-                        }
-                        ui.add_space(2.0);
-                        if !open {
-                            continue;
-                        }
-                        for (tab, ic, label, badge) in items {
-                            if nav_item(ui, ic, label, self.tab == tab, badge) {
-                                self.tab = tab;
+                            for (tab, ic, label, badge) in items {
+                                if nav_item(ui, ic, label, self.tab == tab, badge) {
+                                    self.tab = tab;
+                                }
                             }
                         }
                     }
                 });
                 let mut report = false;
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    ui.label(theme::caption(format!("Version {}", env!("CARGO_PKG_VERSION"))));
-                    ui.add_space(6.0);
-                    let (text, color, ic) =
-                        if self.scan.admin { ("Administrator", GREEN(), icon::SEAL_CHECK) } else { ("Standard user", MUTED(), icon::USER) };
-                    theme::pill(ui, Some(ic), text, color);
-                    ui.add_space(4.0);
-                    let r = ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new(format!("{}  Report a problem", icon::LIGHTBULB)).size(12.5).color(MUTED()),
+                // bottom_up: first widgets sit at the bottom of the panel.
+                ui.with_layout(egui::Layout::bottom_up(if rail { egui::Align::Center } else { egui::Align::LEFT }), |ui| {
+                    if rail {
+                        let tip = if self.scan.admin { "Administrator" } else { "Standard user" };
+                        let ic = if self.scan.admin { icon::SEAL_CHECK } else { icon::USER };
+                        let _ = nav_item_rail(ui, ic, tip, tip, false, None);
+                        ui.add_space(4.0);
+                        report =
+                            nav_item_rail(ui, icon::LIGHTBULB, "Report a problem", "Report a problem", self.tab == Tab::Feedback, None);
+                        ui.add_space(2.0);
+                        if nav_item_rail(ui, icon::GEAR_SIX, "Settings", "Settings", self.tab == Tab::Settings, None) {
+                            self.tab = Tab::Settings;
+                        }
+                    } else {
+                        ui.label(theme::caption(format!("Version {}", env!("CARGO_PKG_VERSION"))));
+                        ui.add_space(6.0);
+                        let (text, color, ic) = if self.scan.admin {
+                            ("Administrator", GREEN(), icon::SEAL_CHECK)
+                        } else {
+                            ("Standard user", MUTED(), icon::USER)
+                        };
+                        theme::pill(ui, Some(ic), text, color);
+                        ui.add_space(4.0);
+                        let r = ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(format!("{}  Report a problem", icon::LIGHTBULB)).size(12.5).color(MUTED()),
+                                )
+                                .frame(false),
                             )
-                            .frame(false),
-                        )
-                        .on_hover_text("Open Feedback & issues with the page you are on. Nothing is sent until you choose.");
-                    if r.hovered() {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                    }
-                    report = r.clicked();
-                    ui.add_space(4.0);
-                    // Settings (Appearance and Text size) is its own item above the footer links.
-                    if nav_item(ui, icon::GEAR_SIX, "Settings", self.tab == Tab::Settings, None) {
-                        self.tab = Tab::Settings;
+                            .on_hover_text("Open Feedback & issues with the page you are on. Nothing is sent until you choose.");
+                        if r.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        report = r.clicked();
+                        ui.add_space(4.0);
+                        if nav_item(ui, icon::GEAR_SIX, "Settings", self.tab == Tab::Settings, None) {
+                            self.tab = Tab::Settings;
+                        }
                     }
                 });
                 if report {
@@ -652,7 +691,39 @@ fn nav_item(ui: &mut egui::Ui, ic: &str, label: &str, selected: bool, badge: Opt
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
+    resp.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
     resp.clicked()
+}
+
+/// Icon-only nav control for the narrow sidebar rail. Hover tip and WidgetInfo carry the page name.
+fn nav_item_rail(ui: &mut egui::Ui, ic: &str, tip: &str, accessible: &str, selected: bool, badge: Option<&(String, Color32)>) -> bool {
+    ui.vertical_centered(|ui| {
+        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+        let p = ui.painter();
+        if selected {
+            p.rect_filled(rect, CornerRadius::same(8), theme::PICK());
+        } else if resp.hovered() {
+            p.rect_filled(rect, CornerRadius::same(8), CARD_HOVER());
+        }
+        let icon_color = if selected {
+            ACCENT()
+        } else if resp.hovered() {
+            TEXT()
+        } else {
+            MUTED()
+        };
+        p.text(rect.center(), Align2::CENTER_CENTER, ic, FontId::proportional(20.0), icon_color);
+        if let Some((_, c)) = badge {
+            p.circle_filled(rect.right_top() + Vec2::new(-6.0, 6.0), 4.0, *c);
+        }
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        resp.clone().on_hover_text(tip);
+        resp.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, accessible));
+        resp.clicked()
+    })
+    .inner
 }
 
 impl eframe::App for App {
@@ -704,10 +775,8 @@ impl eframe::App for App {
         let limit = 8000.0 / ppp.max(0.5);
         if screen.x.is_finite() && screen.y.is_finite() && (screen.x > limit || screen.y > limit) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                screen.x.min(limit).max(900.0),
-                screen.y.min(limit).max(600.0),
-            )));
+            let (w, h) = layout::clamp_inner_size(screen.x.min(limit), screen.y.min(limit));
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h)));
         }
         let view = pace::View {
             live_page: matches!(self.tab, Tab::Dashboard | Tab::Processes | Tab::System | Tab::Battery),
@@ -732,12 +801,6 @@ impl eframe::App for App {
         if theme::take_explain_request(ctx) {
             self.explain_open = true;
         }
-
-        // The camera is only ever on while the Chat page is showing.
-        if self.tab != Tab::AgentChat && self.agents.chat.silent.camera_active() {
-            self.agents.chat.silent.turn_off();
-            self.agents.chat.silent.poll();
-        }
         if self.tab != self.prev_tab {
             if self.tab == Tab::Security && !self.scan.running() && self.scan.started.elapsed() > RESCAN_AFTER {
                 self.rescan(ctx);
@@ -757,58 +820,68 @@ impl eframe::App for App {
         }
 
         self.sidebar(root);
+        let window_w = ctx.content_rect().width();
+        let (mx, my) = layout::content_margin(window_w);
         egui::Panel::bottom("status")
-            .frame(Frame::new().fill(SIDEBAR()).inner_margin(Margin::symmetric(24, 8)).stroke(Stroke::new(1.0_f32, BORDER())))
+            .frame(Frame::new().fill(SIDEBAR()).inner_margin(Margin::symmetric(mx as i8, 8)).stroke(Stroke::new(1.0_f32, BORDER())))
             .show(root, |ui| {
                 ui.label(theme::caption(if self.status.is_empty() { "Ready" } else { &self.status }));
             });
         if self.explain_open {
             self.explain_panel(root);
         }
-        egui::CentralPanel::default().frame(Frame::new().fill(theme::BG()).inner_margin(Margin::symmetric(28, 24))).show(root, |ui| {
-            // Pages built around a big table scroll inside the table and fill the page.
-            match self.tab {
-                Tab::Processes => {
-                    egui::ScrollArea::both().auto_shrink([false, false]).id_salt("processes_page").show(ui, |ui| self.processes_ui(ui));
-                    return;
-                }
-                Tab::Software => return self.software_ui(ui, ctx),
-                Tab::Patches => return self.patches_ui(ui, ctx),
-                Tab::Services => return self.services_ui(ui, ctx),
-                Tab::Events => return self.events_ui(ui, ctx),
-                Tab::Tasks => return self.tasks_ui(ui, ctx),
-                _ => {}
-            }
-            {
-                egui::ScrollArea::both().auto_shrink([false, false]).id_salt(("page", self.tab)).show(ui, |ui| match self.tab {
-                    Tab::Dashboard => self.dashboard_ui(ui),
-                    Tab::Browsers => self.browsers_ui(ui),
-                    Tab::System => self.system_ui(ui),
-                    Tab::Battery => self.battery_ui(ui),
-                    Tab::Network => self.network_ui(ui),
-                    Tab::Visualize => self.visualize_ui(ui),
-                    Tab::Memory => self.memory_ui(ui),
-                    Tab::DiskUsage => self.disk_ui(ui),
-                    Tab::Find => self.find_ui(ui),
-                    Tab::Trust => self.trust_ui(ui),
-                    Tab::Autoruns => self.autoruns_ui(ui),
-                    Tab::Security => self.security_ui(ui, ctx),
-                    Tab::Inventory => self.inventory_ui(ui, ctx),
-                    Tab::Reports => self.reports_ui(ui, ctx),
-                    Tab::Agents => self.agents_ui(ui, ctx),
-                    Tab::AgentChat => self.agent_chat_ui(ui, ctx),
-                    Tab::AgentSettings => self.agent_settings_ui(ui, ctx),
-                    Tab::Knowledge => self.know_ui(ui, ctx),
-                    Tab::Duplicates => self.dupes_ui(ui, ctx),
-                    Tab::Heal => self.heal_ui(ui, ctx),
-                    Tab::LocalAi => self.local_ai_ui(ui),
-                    Tab::Guide => self.guide_ui(ui),
-                    Tab::Feedback => self.feedback_ui(ui, ctx),
-                    Tab::Settings => self.settings_ui(ui),
+        egui::CentralPanel::default().frame(Frame::new().fill(theme::BG()).inner_margin(Margin::symmetric(mx as i8, my as i8))).show(
+            root,
+            |ui| {
+                // Pages built around a big table may scroll horizontally inside the table.
+                // Prose pages (including How models work) scroll vertically only so text wraps
+                // instead of growing a horizontal scrollbar.
+                match self.tab {
+                    Tab::Processes => {
+                        egui::ScrollArea::both().auto_shrink([false, false]).id_salt("processes_page").show(ui, |ui| self.processes_ui(ui));
+                        return;
+                    }
+                    Tab::Software => return self.software_ui(ui, ctx),
+                    Tab::Patches => return self.patches_ui(ui, ctx),
+                    Tab::Services => return self.services_ui(ui, ctx),
+                    Tab::Events => return self.events_ui(ui, ctx),
+                    Tab::Tasks => return self.tasks_ui(ui, ctx),
                     _ => {}
-                });
-            }
-        });
+                }
+                {
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("page", self.tab)).show(ui, |ui| {
+                        ui.set_max_width(ui.available_width());
+                        match self.tab {
+                            Tab::Dashboard => self.dashboard_ui(ui),
+                            Tab::Browsers => self.browsers_ui(ui),
+                            Tab::System => self.system_ui(ui),
+                            Tab::Battery => self.battery_ui(ui),
+                            Tab::Network => self.network_ui(ui),
+                            Tab::Visualize => self.visualize_ui(ui),
+                            Tab::Memory => self.memory_ui(ui),
+                            Tab::DiskUsage => self.disk_ui(ui),
+                            Tab::Find => self.find_ui(ui),
+                            Tab::Trust => self.trust_ui(ui),
+                            Tab::Autoruns => self.autoruns_ui(ui),
+                            Tab::Security => self.security_ui(ui, ctx),
+                            Tab::Inventory => self.inventory_ui(ui, ctx),
+                            Tab::Reports => self.reports_ui(ui, ctx),
+                            Tab::Agents => self.agents_ui(ui, ctx),
+                            Tab::AgentChat => self.agent_chat_ui(ui, ctx),
+                            Tab::AgentSettings => self.agent_settings_ui(ui, ctx),
+                            Tab::Knowledge => self.know_ui(ui, ctx),
+                            Tab::Duplicates => self.dupes_ui(ui, ctx),
+                            Tab::Heal => self.heal_ui(ui, ctx),
+                            Tab::LocalAi => self.local_ai_ui(ui),
+                            Tab::Guide => self.guide_ui(ui),
+                            Tab::Feedback => self.feedback_ui(ui, ctx),
+                            Tab::Settings => self.settings_ui(ui),
+                            _ => {}
+                        }
+                    });
+                }
+            },
+        );
         self.confirm_dialog(ctx);
         self.pending_dialog(ctx);
         self.vt_delete_dialog(ctx);
@@ -830,4 +903,16 @@ struct LaunchScan {
 
 fn main() -> eframe::Result {
     startup::run()
+}
+
+#[cfg(test)]
+mod sidebar_tagline_tests {
+    #[test]
+    fn sidebar_tagline_stays_short_enough_to_wrap_beside_the_logo() {
+        // Sidebar content width is ~200 px after margins; Large text size multiplies widths.
+        // Keep the visible tagline short so wrapping (not .extend() clipping) stays readable.
+        assert!(super::SIDEBAR_TAGLINE.chars().count() <= 20, "tagline too long for the sidebar: {:?}", super::SIDEBAR_TAGLINE);
+        assert!(super::SIDEBAR_TAGLINE_FULL.contains(super::SIDEBAR_TAGLINE), "hover tip should expand the visible tagline");
+        assert!(!super::SIDEBAR_TAGLINE.contains('\n'));
+    }
 }

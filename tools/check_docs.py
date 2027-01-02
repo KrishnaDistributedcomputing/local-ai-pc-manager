@@ -110,10 +110,6 @@ def check(root: Path) -> list[str]:
             "docs/HELP.md:cred-procwell: error: document the Procwell/virustotal-api-key Credential Manager entry."
         )
 
-    # Silent speak must not be described as a full recognition product in HELP/README current text.
-    if re.search(r"Silent speak[^\n]{0,80}recognis", help_md, re.I) and "does not recognise" not in help_md.lower() and "not recognise" not in help_md.lower():
-        errors.append("docs/HELP.md:silent-speak: error: Silent speak is a camera preview only; say it does not recognise speech.")
-
     guide = root / "src" / "guide.rs"
     if guide.is_file():
         g = guide.read_text(encoding="utf-8")

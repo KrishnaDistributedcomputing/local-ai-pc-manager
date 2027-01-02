@@ -41,7 +41,7 @@ impl App {
                 match self.scan.score() {
                     Some(score) => {
                         let col = score_color(score);
-                        gauge(ui, "sec_score", score as f32 / 100.0, col, &score.to_string(), "of 100", 108.0);
+                        gauge(ui, "sec_score", score as f32 / 100.0, col, &score.to_string(), "out of 100", 108.0);
                         ui.add_space(8.0);
                         ui.vertical(|ui| {
                             ui.add_space(20.0);
@@ -133,7 +133,7 @@ impl App {
                             }
                             if ui
                                 .button(format!("{}  Explain this", icon::SPARKLE))
-                                .on_hover_text("Ask the AI chat what this result means, whether it is safe and whether to worry")
+                                .on_hover_text("Ask Chat what this result means, whether it is safe and whether to worry")
                                 .clicked()
                             {
                                 explain = Some(crate::explain::finding(c));
@@ -158,7 +158,7 @@ impl App {
                                         if (startup || d.sev != Sev::Info)
                                             && ui
                                                 .small_button(format!("{} Explain", icon::SPARKLE))
-                                                .on_hover_text("Ask the AI chat about this line")
+                                                .on_hover_text("Ask Chat about this line")
                                                 .clicked()
                                         {
                                             explain = Some(crate::explain::finding_detail(c, d));

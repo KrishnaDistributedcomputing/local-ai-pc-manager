@@ -422,7 +422,7 @@ impl App {
                 ui.end_row();
             });
             ui.add_space(6.0);
-            ui.label(caption("Command line (local only — never exported, never logged, never sent to AI or MCP). May contain secrets."));
+            ui.label(caption("Command line (local only — never exported, never logged, never sent to Chat or MCP). May contain secrets."));
             match self.insp.cmdline.data.as_ref() {
                 None if self.insp.cmdline.loading() => {
                     ui.horizontal(|ui| {

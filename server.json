@@ -2,18 +2,18 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.KrishnaDistributedcomputing/procwell",
   "title": "Procwell",
-  "description": "Read-only view of your Windows PC for AI assistants: processes, CPU, memory, GPU, battery, security.",
+  "description": "Read-only Windows PC view for assistants: processes, CPU, memory, GPU, battery and security.",
   "repository": {
     "url": "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager",
     "source": "github"
   },
   "websiteUrl": "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager",
-  "version": "0.16.1",
+  "version": "0.16.2",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.16.1/procwell-0.16.1.mcpb",
-      "version": "0.16.1",
+      "identifier": "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.16.2/procwell-0.16.2.mcpb",
+      "version": "0.16.2",
       "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
       "transport": {
         "type": "stdio"

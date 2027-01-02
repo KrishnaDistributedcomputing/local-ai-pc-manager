@@ -15,7 +15,7 @@ Companion docs: [`ARCHITECTURE.md`](ARCHITECTURE.md) (shorter reference), [`CODE
 ## Contents
 
 1. [The big picture](#1-the-big-picture)
-2. [Feature walkthroughs](#2-feature-walkthroughs): Browsers, Processes, System Monitor, Alerts, Security, Inventory, Software, Patches, Services, Event Logs, Scheduled Tasks, Reports, Agents and LLMs (2.13), GPU Trainer and the chat redesign (2.14), Explain / fixes / crash analyzer / camera preview (2.15), Know my PC and RAG (2.16), Duplicate apps (2.17), the Office launcher (2.18), How local AI works (2.19)
+2. [Feature walkthroughs](#2-feature-walkthroughs): Browsers, Processes, System Monitor, Alerts, Security, Inventory, Software, Patches, Services, Event Logs, Scheduled Tasks, Reports, Agents and LLMs (2.13), GPU Trainer and the chat redesign (2.14), Explain / fixes / crash analyzer / camera preview (2.15), Know my PC and RAG (2.16), Duplicate apps (2.17), the Office launcher (2.18), How models work (2.19)
 3. [Core engineering lessons](#3-core-engineering-lessons) (with exercises)
 4. [Learning path and next steps](#4-learning-path-and-next-steps)
 
@@ -805,13 +805,15 @@ slot would launder an injection.
 ACCESS_VIOLATION") and decodes bug check numbers from a small table (0x116 = VIDEO_TDR_FAILURE). Small models are much better at reasoning over
 a short table of named facts than over raw XML. `Report.wer` is UTF-16 with a byte-order mark, parsed by `parse_wer`, which is fuzzed on random bytes.
 
-**A camera feature that is honest about not working yet.** Silent speak shows live camera frames and says plainly that nothing is recognised.
+**Removed in v0.16.2:** Silent speak (the Chat camera preview) no longer ships. Procwell does not access the camera. The notes below are historical design lessons from v0.8.3.
+
+**A camera feature that was honest about not working yet (historical).** Silent speak showed live camera frames and said plainly that nothing was recognised.
 The design points worth copying:
 
-- *Consent every session*: the switch is never saved. *Indicator and Stop*: the state machine has a `Stopping` step that lasts until the capture thread confirms the camera is released.
-- *Load optional OS components at run time*: Media Foundation is absent on Windows N editions. A normal import would stop the whole app from starting, so `silent_win.rs` calls `LoadLibraryExW(..., LOAD_LIBRARY_SEARCH_SYSTEM32)` and `GetProcAddress`; a failure becomes a message.
-- *Test privacy rules as code*: a unit test scans the two camera files for network, process and file-writing APIs.
-- *A seam instead of a fake*: the `Recognizer` trait is where a real model would plug in. `NoModel` returns nothing, and the UI says so, rather than guessing words from lip movement.
+- *Consent every session*: the switch was never saved. *Indicator and Stop*: the state machine had a `Stopping` step that lasted until the capture thread confirmed the camera was released.
+- *Load optional OS components at run time*: Media Foundation is absent on Windows N editions. A normal import would stop the whole app from starting, so `silent_win.rs` called `LoadLibraryExW(..., LOAD_LIBRARY_SEARCH_SYSTEM32)` and `GetProcAddress`; a failure became a message.
+- *Test privacy rules as code*: a unit test scanned the two camera files for network, process and file-writing APIs.
+- *A seam instead of a fake*: the `Recognizer` trait was where a real model would plug in. `NoModel` returned nothing, and the UI said so, rather than guessing words from lip movement.
 
 Exercise: add a third allow-listed action (for example "disable a startup item") and decide which of the three checks (parse, ground, execute) needs new code, which tests prove the model cannot reach it from a free-form field, and what the undo story is.
 
@@ -902,9 +904,9 @@ Office programs are registered under `HKLM\SOFTWARE\Microsoft\Windows\CurrentVer
 
 Exercises: (1) Add Visio recent files (what extensions are safe?). (2) Show the Office build number per app by reading the file version of each `.exe`.
 
-### 2.19 How local AI works (v0.9.2)
+### 2.19 How models work (v0.9.2)
 
-The in-app page *How local AI works* (Automate) has the same content with pictures and a calculator. The Chat, Know my PC and GPU Trainer pages have a **How this works** button that opens it at the right section. In short:
+The in-app page *How models work* (Automate) has the same content with pictures and a calculator. The Chat, Know my PC and GPU Trainer pages have a **How this works** button that opens it at the right section. In short:
 
 **Tokens and context.** A model reads tokens (pieces of words), not letters. It predicts the next token from everything before it, picks one (this app asks for temperature 0.2, so it picks likely ones), and repeats. The context window (Chat asks Ollama for 12,288 tokens) is the most text it can see at once: rules, your question, the data, and the answer being written. The model keeps no memory of you between questions.
 

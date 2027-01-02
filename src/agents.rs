@@ -246,7 +246,7 @@ impl Severity {
     }
 }
 
-/// Which provider an agent uses; `Default` follows the AI providers page.
+/// Which provider an agent uses; `Default` follows the Models page.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ProviderChoice {

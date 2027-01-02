@@ -1,12 +1,12 @@
 [package]
 name = "procwell"
-version = "0.16.1"
+version = "0.16.2"
 edition = "2021"
-description = "Procwell (formerly Process Manager, Local AI PC Manager and Windows Toolbox): a Windows PC manager with local-LLM agents and a 'Know my PC' index. Process manager, security checks, inventory, services, scheduled tasks and reports."
+description = "Procwell (formerly Process Manager, Local AI PC Manager and Windows Toolbox): know what's running on your Windows PC and fix it safely. Processes, signatures, disk usage, startup, services, security score, reversible cleanup, and optional MCP for assistants."
 license = "MIT"
 repository = "https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager"
 readme = "README.md"
-keywords = ["windows", "system-tools", "egui", "ollama", "local-llm"]
+keywords = ["windows", "system-tools", "egui", "ollama", "process-manager"]
 categories = ["command-line-utilities", "gui"]
 authors = ["Krishna Venkataraman"]
 build = "build.rs"
@@ -50,8 +50,6 @@ windows-core = "0.62"
 version = "0.62"
 features = [
     "Win32_Foundation",
-    "Win32_Media",
-    "Win32_Media_MediaFoundation",
     "Win32_Graphics_Gdi",
     "Win32_NetworkManagement_IpHelper",
     "Win32_Networking_WinSock",

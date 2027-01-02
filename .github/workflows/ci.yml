@@ -113,6 +113,8 @@ jobs:
           python3 tools/check_docs.py
           python3 tools/test_check_docs.py
           python3 tools/check_registry_files.py
+          python3 tools/check_no_camera.py
+          python3 tools/test_check_no_camera.py
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

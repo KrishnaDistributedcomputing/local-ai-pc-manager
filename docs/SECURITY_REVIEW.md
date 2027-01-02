@@ -43,7 +43,7 @@ access, network call and LLM tool path.
 
 **Unsafe-code policy (new).** `src/main.rs` has `#![deny(unsafe_code)]` and `#![deny(clippy::undocumented_unsafe_blocks)]`. Modules with no
 Win32/COM/WinRT calls carry `#![forbid(unsafe_code)]` (a compile error if someone adds unsafe there). Modules that must call Windows APIs
-(`cmd`, `secrets`, `startup`, `launch_win`, `trainer_sys`, `dupes_win`, `office`'s `native` submodule, the Media Foundation and
+(`cmd`, `secrets`, `startup`, `launch_win`, `trainer_sys`, `dupes_win`, `office`'s `native` submodule, and
 Windows-event code, among others) carry `#![allow(unsafe_code)]` with a one-line reason, and every block has a `// SAFETY:` comment (two
 missing ones in `launch_win::verify` were added). The `windows` crate has no safe wrapper for these calls; the alternative would be more
 third-party code. `cargo clippy -- -D warnings` passes on Linux and on the MSVC target.
@@ -179,7 +179,7 @@ Scope: `dupes.rs` (logic), `dupes_win.rs`, `dupes_page.rs`, the changes to `laun
 - **Recent files** come from `HKCU\Software\Microsoft\Office\16.0\<app>\User MRU\*\File MRU`. That key is writable by any program running as you, so each entry is treated as untrusted: it must parse as an MRU item, be a plain local path (no UNC, device paths, URLs, `..`, streams, control or bidi characters, length at most 259), have an extension that belongs to that app, and not be macro-enabled (`.docm`, `.xlsm`, `.pptm`, add-ins and macro templates are never offered); the file must exist on a fixed or removable drive (a mapped network drive is skipped so the check cannot hang); at most 6 per app are shown and at most 400 registry values are read per app. The same rules run again at click time. The worst a hostile entry can do is make one existing Word, Excel or PowerPoint document appear in the list, which opens in Office exactly as if you had double-clicked it (with Office's own Protected View and macro prompts).
 - Tests: MRU parsing (valid, malformed, forged groups, oversize), FILETIME conversion bounds, every rejected path shape, sorting, de-duplication and limits, launch command building (including tampered saved paths and the Store Teams case), and property tests (`fuzz_office_mru_items`, `fuzz_office_launch_never_builds_anything_else`) that check nothing but a plain local program path plus `/safe` or one plain local document can ever be produced.
 
-**How local AI works** is static text and drawings; it reads only the GPU name and video memory that the GPU Trainer already reads. A test pins the numbers it quotes (chunk size, overlap, the embedding model, the minimum score) to the code so the page cannot drift from the app.
+**How models work** is static text and drawings; it reads only the GPU name and video memory that the GPU Trainer already reads. A test pins the numbers it quotes (chunk size, overlap, the embedding model, the minimum score) to the code so the page cannot drift from the app.
 
 **Residual risks added by v0.9.2 (honest list).**
 1. The new Windows code has never run on Windows: the WinRT listing and removal of Store packages, `SRSetRestorePoint`, Prefetch reading, the wait for an uninstaller, and the Office detection. Compile and static checks pass; the first real run is the test.
@@ -239,9 +239,13 @@ Residual risks: (a) secret scrubbing is pattern based. (b) The index is unencryp
 
 New unit tests (chunker, globs and exclude rules, walk, config validation, extractors, docx and zip bomb, secrets, incremental re-index, system documents, cosine top-k, index file, open-path safety, prompt fencing and redaction) and fuzz properties (index loader, zip/docx, chunker, glob, scrubber, HTML, embed replies); Linux and MSVC `clippy --all-targets -- -D warnings`; `cargo audit`; `cargo deny check`; `tools/check_pe.py`.
 
+## Note (v0.16.2): camera feature removed
+
+Silent speak (the Chat camera preview added in v0.8.3) was removed in v0.16.2. Procwell no longer accesses the camera, loads Media Foundation, or ships `silent.rs` / `silent_win.rs`. The historical v0.8.3 controls below describe the design that shipped then; they are not current behaviour. `tools/check_no_camera.py` fails if camera / Media Foundation APIs reappear under `src/`.
+
 ## v0.8.3: Explain this, fix suggestions, crash analyzer, Silent speak (Preview)
 
-New code: `explain.rs`, `silent.rs`, `silent_win.rs`, additions in `chat_page.rs`, `agent_runner.rs`, `agent_tools.rs`, `manage.rs`, `manage_win.rs`.
+New code (at the time): `explain.rs`, `silent.rs`, `silent_win.rs`, additions in `chat_page.rs`, `agent_runner.rs`, `agent_tools.rs`, `manage.rs`, `manage_win.rs`.
 
 | Risk | Control |
 |---|---|

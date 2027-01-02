@@ -260,7 +260,7 @@ pub fn build_details(i: &DetailsInput) -> String {
     l.push(format!("Page: {}", i.page));
     let place = if i.cloud { "cloud" } else { "on this PC" };
     let model = if i.model.trim().is_empty() { "no model chosen" } else { i.model.trim() };
-    l.push(format!("AI provider: {}, {place}, model: {model}", i.provider));
+    l.push(format!("Model provider: {}, {place}, model: {model}", i.provider));
     if i.heal_lines.is_empty() {
         l.push("Self-healing log: nothing recorded".to_owned());
     } else {

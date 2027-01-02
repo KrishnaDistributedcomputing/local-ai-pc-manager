@@ -1,4 +1,4 @@
-//! Painter-drawn diagrams for "How local AI works". Each one is a picture with at most a few
+//! Painter-drawn diagrams for "How models work". Each one is a picture with at most a few
 //! words in it; the page puts one short caption under it. The moving parts only animate while the
 //! page is on screen. Numbers that are only there to show an idea are marked as illustrations.
 
@@ -158,7 +158,7 @@ fn token_row(ui: &mut Ui, caption: &str, tokens: &[&str]) {
 }
 
 pub fn tokens(ui: &mut Ui) {
-    token_row(ui, "A sentence", &["Local", " AI", " runs", " on", " your", " PC", "."]);
+    token_row(ui, "A sentence", &["Local", " model", " runs", " on", " your", " PC", "."]);
     token_row(ui, "A rare word is cut into pieces", &["Un", "believ", "ably", " fast"]);
 }
 
@@ -341,19 +341,19 @@ pub fn nearest(k: usize) -> Vec<usize> {
 
 pub fn rag(ui: &mut Ui) {
     let t = clock(ui);
-    let (rect, p) = room(ui, 300.0);
+    let (rect, p) = room(ui, 316.0);
     let w = rect.width();
     let gap = 40.0;
     let bw = ((w - gap * 3.0) / 4.0).max(100.0);
-    let bh = 108.0;
+    let bh = 116.0;
     // lane captions
     label(&p, Pos2::new(rect.left(), rect.top() + 8.0), Align2::LEFT_CENTER, "1  Build the index (in the background)", 13.0, TEAL());
-    label(&p, Pos2::new(rect.left(), rect.top() + 160.0), Align2::LEFT_CENTER, "2  Ask a question", 13.0, VIOLET());
+    label(&p, Pos2::new(rect.left(), rect.top() + 168.0), Align2::LEFT_CENTER, "2  Ask a question", 13.0, VIOLET());
     let lane = |y: f32| -> Vec<Rect> {
         (0..4).map(|i| Rect::from_min_size(Pos2::new(rect.left() + i as f32 * (bw + gap), y), Vec2::new(bw, bh))).collect()
     };
     let a = lane(rect.top() + 22.0);
-    let b = lane(rect.top() + 172.0);
+    let b = lane(rect.top() + 180.0);
     let beat = (t * 1.2) as usize % 4;
     for lane_boxes in [&a, &b] {
         for (i, r) in lane_boxes.iter().enumerate() {
@@ -400,7 +400,8 @@ pub fn rag(ui: &mut Ui) {
         p.rect_filled(r, CornerRadius::same(1), VIOLET().gamma_multiply(0.4 + 0.6 * v));
     }
     node_box(&p, b[2], AMBER(), "Nearest matches", "closest meaning, best 6");
-    let map = Rect::from_min_size(b[2].min + Vec2::new(10.0, 8.0), Vec2::new(b[2].width() - 20.0, bh - 46.0));
+    // Leave room above the title/sub captions painted at the bottom of node_box.
+    let map = Rect::from_min_size(b[2].min + Vec2::new(10.0, 8.0), Vec2::new(b[2].width() - 20.0, bh - 58.0));
     let near = nearest(3);
     let q = Pos2::new(map.left() + QUERY.0 * map.width(), map.top() + QUERY.1 * map.height());
     for (i, (x, y)) in MAP.iter().enumerate() {
@@ -464,7 +465,7 @@ pub fn loss_at(x: f32) -> f32 {
 
 pub fn training(ui: &mut Ui, vram_gb: Option<f32>) {
     let t = clock(ui);
-    let (rect, p) = room(ui, 196.0);
+    let (rect, p) = room(ui, 220.0);
     let gap = 40.0;
     let bw = ((rect.width() - gap * 3.0) / 4.0).max(100.0);
     let bh = 130.0;
@@ -518,17 +519,18 @@ pub fn training(ui: &mut Ui, vram_gb: Option<f32>) {
     p.text(boxes[3].center_top() + Vec2::new(-22.0, 38.0), Align2::CENTER_CENTER, icon::PACKAGE, FontId::proportional(34.0), GREEN());
     label(&p, boxes[3].center_top() + Vec2::new(24.0, 38.0), Align2::CENTER_CENTER, "+", 24.0, MUTED());
     label(&p, boxes[3].center_top() + Vec2::new(46.0, 38.0), Align2::CENTER_CENTER, "model", 12.0, TEXT());
-    // loop arrow under the boxes
-    let y = boxes[0].bottom() + 14.0;
+    // loop arrow under the boxes (clear of "The model" bottom border)
+    let stub_gap = 12.0;
+    let y = boxes[0].bottom() + 22.0;
     p.line_segment(
-        [Pos2::new(boxes[2].center().x, boxes[2].bottom() + 4.0), Pos2::new(boxes[2].center().x, y)],
+        [Pos2::new(boxes[2].center().x, boxes[2].bottom() + stub_gap), Pos2::new(boxes[2].center().x, y)],
         Stroke::new(1.4_f32, MUTED()),
     );
     arrow(&p, Pos2::new(boxes[2].center().x, y), Pos2::new(boxes[1].center().x + 1.0, y), MUTED());
-    arrow(&p, Pos2::new(boxes[1].center().x, y), Pos2::new(boxes[1].center().x, boxes[1].bottom() + 3.0), MUTED());
+    arrow(&p, Pos2::new(boxes[1].center().x, y), Pos2::new(boxes[1].center().x, boxes[1].bottom() + stub_gap), MUTED());
     label(
         &p,
-        Pos2::new(boxes[1].center().x + (boxes[2].center().x - boxes[1].center().x) / 2.0, y + 12.0),
+        Pos2::new(boxes[1].center().x + (boxes[2].center().x - boxes[1].center().x) / 2.0, y + 14.0),
         Align2::CENTER_CENTER,
         "adjust the adapter, repeat (200 steps in the bundled job)",
         11.5,

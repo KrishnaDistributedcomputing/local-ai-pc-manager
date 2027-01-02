@@ -1144,7 +1144,7 @@ pub fn detect(settings: &Settings) -> Detected {
     let openai = match validate_base_url(&settings.openai.base_url) {
         Err(e) => Err(e),
         Ok(_) if !valid_model(&settings.openai.model) || settings.openai.model.contains("your-") => {
-            Err("choose a model in AI providers".to_owned())
+            Err("choose a model in Models".to_owned())
         }
         Ok(u) => {
             if settings.openai.auth == AuthStyle::None || secrets::exists(secrets::OPENAI_KEY) || demo_mode() {
@@ -1398,7 +1398,7 @@ Install the CLI with: winget install GitHub.Copilot , restart Procwell, then pre
             Err(_) => match find_on_path() {
                 Some(p) if is_vscode_shim(&p) => Status::Shim(p),
                 Some(p) => Status::Broken(format!(
-                    "Found {p} on PATH, but it is not in the WinGet location, so it is not started automatically. Set its path under AI providers, or install with: winget install GitHub.Copilot"
+                    "Found {p} on PATH, but it is not in the WinGet location, so it is not started automatically. Set its path under Models, or install with: winget install GitHub.Copilot"
                 )),
                 None => Status::NotFound,
             },
@@ -1427,7 +1427,7 @@ Install the CLI with: winget install GitHub.Copilot , restart Procwell, then pre
             _ if cfg.allow_unsigned => {}
             other => {
                 return Err(format!(
-                    "{} is not digitally signed ({}); it was not started. Reinstall with winget, or allow unsigned builds in AI providers",
+                    "{} is not digitally signed ({}); it was not started. Reinstall with winget, or allow unsigned builds in Models",
                     file.final_path,
                     other.label()
                 ))

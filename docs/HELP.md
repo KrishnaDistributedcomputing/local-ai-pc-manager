@@ -1,8 +1,8 @@
 # Procwell Help Guide
 
-Procwell is a free Windows program that shows what your PC is doing, explains it in plain words, and helps you fix things safely. It runs only on your own PC, it is one file with no installer, and it never changes anything unless you click a button and confirm.
+Procwell helps you know exactly what's running on your PC and fix problems safely. It runs only on your own PC. It is one file with no installer and never changes anything unless you click a button and confirm.
 
-*Formerly Process Manager, Local AI PC Manager and Windows Toolbox.* This guide matches the development app described in `FEATURE_MAP.md` (currently 0.16.1). Published downloads on GitHub may still be an older release such as 0.14.0.
+*Formerly Process Manager, Local AI PC Manager and Windows Toolbox.* This guide matches the development app described in `FEATURE_MAP.md` (currently 0.16.2). Published downloads on GitHub may still be an older release such as 0.16.1.
 
 **On this page**
 
@@ -10,7 +10,7 @@ Procwell is a free Windows program that shows what your PC is doing, explains it
 2. [Your first run](#2-your-first-run)
 3. [A tour of the app](#3-a-tour-of-the-app)
 4. [Common tasks](#4-common-tasks)
-5. [Headless snapshots (for scripts and AI agents)](#5-headless-snapshots-for-scripts-and-ai-agents)
+5. [Headless snapshots (for scripts and assistants)](#5-headless-snapshots-for-scripts-and-assistants)
 6. [Using Procwell with Claude, Copilot and VS Code](#6-using-procwell-with-claude-copilot-and-vs-code)
 7. [Safety and privacy](#7-safety-and-privacy)
 8. [Where Procwell keeps its data](#8-where-procwell-keeps-its-data)
@@ -58,7 +58,7 @@ If a browser or antivirus held the file back, right-click the file, choose **Pro
 | Page | What it is for |
 | --- | --- |
 | **Dashboard** | ![How Dashboard works](images/howto-dashboard.webp) A live overview: CPU, memory, disk and network, the programs using the most, your security score, and a plain-language note on what has been using your PC over the last 7 days, with a **Review** button for the biggest users. |
-| **Processes** | ![How Processes works](images/howto-processes.webp) Every running program, sorted by CPU, memory or disk activity, with a **Signature** column (signed, signed by a Windows catalog, unsigned, invalid). Switch to **Tree** to see which program started which. Select a program to see its details: image path, start time, threads, handles, integrity level, loaded DLLs and a **Command line** that stays on this PC only (press **Reveal**; it is never put in snapshots, MCP or AI prompts). **Find DLL** lists the programs that have a given DLL or file loaded. **Suspend**, **Resume** and **End process tree** each ask you to confirm first. Fields that Windows only shows to administrators say *access denied (needs admin)*. Select one to lower its priority (so it slows down less important work), end it, or press **Explain this** to ask the AI chat what it is. **Export snapshot** saves the whole list as files (see [section 5](#5-headless-snapshots-for-scripts-and-ai-agents)). |
+| **Processes** | ![How Processes works](images/howto-processes.webp) Every running program, sorted by CPU, memory or disk activity, with a **Signature** column (signed, signed by a Windows catalog, unsigned, invalid). Switch to **Tree** to see which program started which. Select a program to see its details: image path, start time, threads, handles, integrity level, loaded DLLs and a **Command line** that stays on this PC only (press **Reveal**; it is never put in snapshots, MCP or cloud model prompts). **Find DLL** lists the programs that have a given DLL or file loaded. **Suspend**, **Resume** and **End process tree** each ask you to confirm first. Fields that Windows only shows to administrators say *access denied (needs admin)*. Select one to lower its priority (so it slows down less important work), end it, or press **Explain this** to ask Chat what it is. **Export snapshot** saves the whole list as files (see [section 5](#5-headless-snapshots-for-scripts-and-assistants)). |
 | **Network** | ![How Network works](images/howto-network.webp) TCP and UDP connections and listening ports, with the local and remote address and port, the state and the program that owns each one. Filter by TCP, UDP or listening, or search by program, address or port. |
 | **System Monitor** | The last 60 seconds of CPU (also per core), memory, disks and network as charts, with alerts for heavy use. |
 | **Visualize** | A live bubble map of running programs: bigger bubbles use more memory, and the colour goes from blue (idle) to red (busy). Hover a bubble for details and click it to open the program. Below it, a heatmap with one tile per CPU core. |
@@ -92,9 +92,9 @@ If a browser or antivirus held the file back, right-click the file, choose **Pro
 
 ![Security](screenshots/security.png)
 
-### Automate (AI, optional)
+### Automate (optional)
 
-These pages use an AI model. You do not need them to use the rest of Procwell. By default they use **Ollama** on your own PC, so your questions stay on the PC. Cloud models are labelled and Procwell asks before it sends anything from your files to one.
+These pages use a language model. You do not need them to use the rest of Procwell. By default they use **Ollama** on your own PC, so your questions stay on the PC. Cloud models are labelled and Procwell asks before it sends anything from your files to one.
 
 | Page | What it is for |
 | --- | --- |
@@ -102,8 +102,8 @@ These pages use an AI model. You do not need them to use the rest of Procwell. B
 | **Know my PC** | A private, searchable index of folders you choose, so Chat can answer from your own documents and show you the file name. You can delete the index at any time. |
 | **Agents** | Scheduled checks (for example a daily health check) that write a summary. Anything they suggest waits in an approval queue for you. |
 | **Self-healing** | ![How Self-healing works](images/howto-self-healing.webp) Every few minutes it checks the things that often go wrong (a stopped service, a nearly full system drive, Ollama not answering) and explains each finding: what it means and what to do. Safe fixes ask first. |
-| **AI providers** | Shows which AI tools are ready on this PC (Ollama, GitHub Copilot CLI, an OpenAI-compatible service) and lets you pick a model. API keys are kept in Windows Credential Manager. |
-| **How local AI works** | A beginner's guide to tokens, context, Ollama, retrieval and fine-tuning. |
+| **Models** | Shows which model providers are ready on this PC (Ollama, GitHub Copilot CLI, an OpenAI-compatible service) and lets you pick a model. API keys are kept in Windows Credential Manager. |
+| **How models work** | A beginner's guide to tokens, context, Ollama, retrieval and fine-tuning. |
 
 ![Self-healing](screenshots/self-healing.png)
 
@@ -120,7 +120,7 @@ These pages use an AI model. You do not need them to use the rest of Procwell. B
 ### Finding things quickly (v0.13.0)
 
 - The **Dashboard** has a **Quick actions** row: *Find what is using CPU*, *See network connections*, *Manage startup entries*, *Check security* and *Create a report*.
-- In the sidebar, the **AI**, **Tools** and **Help** groups start folded. Click a group name to show or hide its pages.
+- In the sidebar, the **Automate**, **Tools** and **Help** groups start folded. Click a group name to show or hide its pages.
 - Buttons with a red outline, such as **End process…**, stop or remove something. Procwell always asks before doing it.
 
 ### Appearance
@@ -180,19 +180,19 @@ Open **Battery**. *Health* compares what the battery holds when full today with 
 
 ### See and manage startup apps
 
-Programs that start with Windows are listed under **Security** (the *startup programs* check) and, for jobs scheduled by Windows, under **Scheduled Tasks**. To turn an app off, use Windows *Settings → Apps → Startup*. Procwell can open that page for an AI assistant on request, but it never changes startup settings on its own.
+Programs that start with Windows are listed under **Security** (the *startup programs* check) and, for jobs scheduled by Windows, under **Scheduled Tasks**. To turn an app off, use Windows *Settings → Apps → Startup*. Procwell can open that page for an MCP client on request, but it never changes startup settings on its own.
 
 ### Export a snapshot of all processes
 
 1. Open **Processes** and press **Export snapshot**.
-2. Procwell writes two files, one JSON file (for programs and AI) and one Markdown report (for people and AI), in `%LocalAppData%\Windows Toolbox\snapshots\`.
+2. Procwell writes two files, one JSON file (for programs and assistants) and one Markdown report (for people and assistants), in `%LocalAppData%\Windows Toolbox\snapshots\`.
 3. Press **Open folder** to see them.
 
 The snapshot (schema version 2 since v0.12.0) has the host (Windows version, CPU, memory, uptime) and every process: PID, parent, name, program path, CPU %, memory, start time, status and digital signature, plus simple flags (*high_cpu*, *high_memory*, *running_from_temp*). It also lists the network endpoints and the startup entries, with signatures. It never contains command lines.
 
 ---
 
-## 5. Headless snapshots (for scripts and AI agents)
+## 5. Headless snapshots (for scripts and assistants)
 
 Procwell can take a snapshot with no window at all, from a terminal, a script or Task Scheduler:
 
@@ -217,17 +217,17 @@ Old files are not deleted for you (each pair is about 150 KB, so 15-minute snaps
 forfiles /P "D:\Snapshots" /M snapshot-*.* /D -7 /C "cmd /c del @path"
 ```
 
-**A prompt for an AI agent:**
+**A prompt for an assistant:**
 
 > Read the newest file in D:\Snapshots (JSON, schema in docs/snapshot.schema.json). Tell me if anything is wrong: processes flagged high_cpu or high_memory, anything running_from_temp, a process that appears many times, or memory use above 85%. Compare with the previous snapshot if there is one. Answer in five lines or fewer and suggest what to look at first. Do not end any process.
 
-The format is documented in [snapshot.schema.json](snapshot.schema.json). More on the AI side is in [MCP.md](MCP.md).
+The format is documented in [snapshot.schema.json](snapshot.schema.json). MCP setup is in [MCP.md](MCP.md).
 
 ---
 
 ## 6. Using Procwell with Claude, Copilot and VS Code
 
-Procwell can act as an **MCP server**, which is how AI assistants ask it about your PC. It is read-only by default. Step-by-step setup for each assistant is in the README: [Use with AI assistants](../README.md#use-with-ai-assistants). In short:
+Procwell can act as an **MCP server**, which is how assistants and MCP clients ask it about your PC. It is read-only by default. Step-by-step setup is in the README: [MCP and assistants](../README.md#mcp-and-assistants). In short:
 
 - **Claude Desktop:** double-click the `procwell-<version>.mcpb` from the latest Releases page (for example `procwell-0.14.0.mcpb`), or add Procwell to `claude_desktop_config.json`.
 - **Claude Code:** `claude mcp add procwell -- C:\Tools\procwell.exe --mcp`.
@@ -242,12 +242,12 @@ Try asking: *"Why is my PC slow?"*, *"How is my battery?"*, *"What starts with W
 
 ## 7. Safety and privacy
 
-- **Local first.** Procwell has no account, no telemetry and no server of its own. The AI pages use Ollama on your PC by default.
-- **What is hidden from AI assistants.** Everything the MCP server and snapshots return passes through a redactor first. It replaces your Windows user name (with `<user>`), the PC name (`<pc>`), profile folder paths, e-mail addresses and IP and MAC addresses. Disk usage answers also replace other people's profile folder names with placeholders such as `<profile-1>` and `<current profile>`. **Command lines and environment variables are never read**, because they often hold passwords.
+- **Local first.** Procwell has no account, no telemetry and no server of its own. Optional Chat and agents use Ollama on your PC by default.
+- **What is hidden from MCP and assistants.** Everything the MCP server and snapshots return passes through a redactor first. It replaces your Windows user name (with `<user>`), the PC name (`<pc>`), profile folder paths, e-mail addresses and IP and MAC addresses. Disk usage answers also replace other people's profile folder names with placeholders such as `<profile-1>` and `<current profile>`. **Command lines and environment variables are never read**, because they often hold passwords.
 - **What redaction cannot do.** It matches your own user and PC name and common patterns. A program called after a project, customer or person's name, or a file path that holds a secret of another kind, is shown as it is. Look at a snapshot before sharing it outside your PC.
-- **Actions always ask.** Ending a process, changing a service, removing an app and the optional AI actions show the exact thing they will do and wait for your confirmation. Windows and security programs are refused. Nothing runs with extra rights and no shell command typed by an AI is ever run.
+- **Actions always ask.** Ending a process, changing a service, removing an app and the optional model-suggested actions show the exact thing they will do and wait for your confirmation. Windows and security programs are refused. Nothing runs with extra rights and no shell command from a model or assistant is ever run.
 - **Logs.** Actions requested through MCP, and refusals, are written to `%AppData%\Windows Toolbox\mcp-actions.log` (the VS Code command *Procwell: Open MCP Action Log* opens it). The duplicate-apps tool keeps an audit log (see section 8).
-- **VirusTotal (optional).** VirusTotal lookups are off until you save your own VirusTotal API key on the Trust check page and turn them on. The key is kept in Windows Credential Manager. A lookup happens only when you press **Check on VirusTotal** for one file, and it sends only the SHA-256 fingerprint of that file, never the file or its path. VirusTotal shows fingerprints to its users. **Turn off and delete key** removes the key after you confirm. AI assistants cannot use VirusTotal through Procwell.
+- **VirusTotal (optional).** VirusTotal lookups are off until you save your own VirusTotal API key on the Trust check page and turn them on. The key is kept in Windows Credential Manager. A lookup happens only when you press **Check on VirusTotal** for one file, and it sends only the SHA-256 fingerprint of that file, never the file or its path. VirusTotal shows fingerprints to its users. **Turn off and delete key** removes the key after you confirm. MCP clients cannot use VirusTotal through Procwell.
 - **Signature.** Unless you use an official signed release, the program is signed with a self-signed certificate. Check the SHA-256 on the release page.
 
 More detail: [SECURITY.md](../SECURITY.md) and [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
@@ -260,7 +260,7 @@ The folders are still called **Windows Toolbox** (the app's first name), so sett
 
 | What | Where |
 | --- | --- |
-| Settings, agents, AI provider list, start-up and crash logs, MCP action log | `%AppData%\Windows Toolbox\` |
+| Settings, agents, model provider list, start-up and crash logs, MCP action log | `%AppData%\Windows Toolbox\` |
 | Appearance (Light, Dark or Same as Windows) | `%LocalAppData%\Windows Toolbox\appearance.txt` |
 | Text size (Small, Default or Large) | `%LocalAppData%\Windows Toolbox\text-size.txt` |
 | **Snapshots** | `%LocalAppData%\Windows Toolbox\snapshots\` |
@@ -285,11 +285,11 @@ The folders are still called **Windows Toolbox** (the app's first name), so sett
 
 **Can I end any process?** No. Windows and security programs are protected.
 
-**Does it send my data anywhere?** No, unless you pick a cloud AI model yourself, and then it asks before sending your own file text. See [section 7](#7-safety-and-privacy).
+**Does it send my data anywhere?** No, unless you pick a cloud model yourself, and then it asks before sending your own file text. See [section 7](#7-safety-and-privacy).
 
-**Does it need the internet?** No. Only the optional AI features that use an online service, and the buttons that open web pages (such as the help guide), do.
+**Does it need the internet?** No. Only optional features that use an online model provider, and buttons that open web pages (such as the help guide), do.
 
-**Chat says it cannot reach the model.** Start Ollama, check that `http://localhost:11434` opens in a browser, and press *Check again* on **AI providers**. A missing model is added with `ollama pull <name>`.
+**Chat says it cannot reach the model.** Start Ollama, check that `http://localhost:11434` opens in a browser, and press *Check again* on **Models**. A missing model is added with `ollama pull <name>`.
 
 **Know my PC finds nothing.** Add a folder first. PDFs are listed but their text is not read yet, and files that look like credentials are never read.
 
@@ -299,7 +299,7 @@ The folders are still called **Windows Toolbox** (the app's first name), so sett
 
 **`--snapshot` prints nothing in my terminal.** Procwell is a window program, so some terminals return to the prompt before it prints. Use `--stdout > file.json` in PowerShell (`.\procwell.exe --snapshot --stdout | Out-File snap.json`), or read the files in the snapshots folder.
 
-**An AI assistant does not see Procwell.** Restart the assistant after adding it, use the full path to `procwell.exe`, and test by running `procwell.exe --mcp` in a terminal (it should wait for input; press Ctrl+C to stop). See [MCP.md](MCP.md).
+**An assistant does not see Procwell.** Restart the client after adding it, use the full path to `procwell.exe`, and test by running `procwell.exe --mcp` in a terminal (it should wait for input; press Ctrl+C to stop). See [MCP.md](MCP.md).
 
 **I found a bug or have an idea.** Open **Feedback & issues** in the menu, or [open an issue](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/issues).
 

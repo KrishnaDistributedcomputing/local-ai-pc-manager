@@ -39,7 +39,7 @@ So the window never waits on anything slow; it only reads finished results.
 | `agents.rs` | Agent model, schedules, redaction, prompt building and fencing, answer parsing, proposal checks, file store (config, runs, approvals, locks) |
 | `agent_tools.rs` | The read-only tools agents use (text formatters over the same data as the pages), grounding of proposals against the live PC, execution of approved actions |
 | `agent_runner.rs` | One run end to end, the scheduler thread, headless mode (`--run-agent <id> --headless`), Task Scheduler registration, notifications |
-| `agents_page.rs` | Agents and AI providers pages (with the *What is ready on this PC* card), approval queue, confirmation dialogs |
+| `agents_page.rs` | Agents and Models pages (with the *What is ready on this PC* card), approval queue, confirmation dialogs |
 | `chat_page.rs` | Chat with your PC: model drop-down, conversation, answer bubbles, friendly error bubbles with fix buttons, Markdown-ish renderer, *Details* expander |
 | `gpu.rs` | `nvidia-smi` sampler thread and parser (utilization, temperature, memory, power, clocks), history for the charts |
 | `knowledge.rs` | Know my PC, retrieval side: `Index` (documents, chunks, unit vectors, brute-force cosine `top_k`, save/load of `index.bin`), `Hit`, `passages_text`, `cited_numbers`, the shared `Knowledge` handle and `Knowledge::search`. The module other apps build on |
@@ -52,7 +52,7 @@ So the window never waits on anything slow; it only reads finished results.
 | `dupes_demo.rs`, `dupes_page.rs` | Linux demo PC for the page; the page itself (group cards, review window, progress) |
 | `office.rs` | Office launcher logic: the ten products, Click-to-Run channel names, Office MRU parsing, what may be launched (pure functions) and Windows detection |
 | `office_page.rs` | The Microsoft Office card on the Launch page |
-| `ai_learn.rs` | "How local AI works": the page, its diagrams and the fit calculator |
+| `ai_learn.rs` | "How models work": the page, its diagrams and the fit calculator |
 | `heal.rs` | Self-healing logic (pure): checks and evaluators, the `Fix` allow-list, `Mode`, cooldown/try `Gate`, the `Engine` state machine (`step(observation, now)` gives orders and events), rotating settings backups, the log |
 | `heal_ops.rs` | Self-healing operations: Ollama probe and start, temp cleaning, index/settings backup and restore, session marker and crash evidence, observation collection, `run_fix` |
 | `heal_page.rs` | Self-healing page and the timer that runs a round on a background thread |
@@ -173,7 +173,8 @@ A `Job<T>` is a small wrapper: `start()` spawns a thread that runs one function 
 1. **Explain this.** A page builds a `Facts` (`explain.rs`: process, event, finding, finding line, service) and calls `App::explain`, which switches to Chat and queues it. When a model is ready, `chat_ask_with` runs the normal chat job with `Tool::Selected` as the only data: the facts become one `ToolOutput`, so redaction, fencing, Details, follow-ups and Retry all work unchanged. The question is fixed wording that never contains the item's name.
 2. **Suggest fixes.** `chat_suggest_fixes` starts a second worker (`Chat::fixing`). `agent_runner::suggest_fixes` collects fresh processes and services, builds the *agent* prompt with `fix_task(question)` and both allowed actions, calls `llm::complete` in JSON mode, parses with `parse_result`, grounds each proposal against the live PC and writes the survivors to `approvals.json` (agent id `@chat`, duplicates skipped). The card shows summary, reasoning, proposals and refused ideas. Approving goes through the same `execute` as agent proposals.
 3. **Crash analyzer.** `Tool::CrashAnalysis` (chosen by words such as crash, blue screen, froze) runs `manage::imp::load_crashes`: two fixed-XPath `wevtutil` queries (Application: 1000, 1002, WER 1001; System: 41, 6008, bugcheck 1001), `Report.wer` files (UTF-16, parsed by `parse_wer`) and `Win32_ReliabilityRecords` over WMI. `crash_text` groups crashes by app, module and exception, names well-known bug checks and exception codes, and lists installs next to crashes.
-4. **Silent speak (Preview).** `silent::Silent` owns an optional capture thread. On Windows `silent_win::run` loads Media Foundation at run time, opens the first camera, asks the source reader for RGB32, shrinks each frame to a 128 px copy and sends it over a channel; the UI draws it. A `Recognizer` trait is the plug-in point for a visual-speech model; the only implementation, `NoModel`, recognises nothing. Stop sets a flag and the state stays "Stopping" until the thread confirms the camera is released; leaving the Chat tab turns it off.
+
+Silent speak (camera preview) was removed in v0.16.2; Procwell no longer opens a camera or loads Media Foundation.
 
 ### How Know my PC works (v0.9.0, pipeline and storage changed in v0.9.1)
 

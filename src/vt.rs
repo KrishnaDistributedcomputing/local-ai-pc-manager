@@ -4,7 +4,7 @@
 //! Privacy by design:
 //! * Opt-in. Nothing is sent until the user turns the feature on and saves an API key.
 //! * Only the SHA-256 hash of a file is sent, never the file or its path.
-//! * The API key lives in the Windows Credential Manager, like the AI provider keys.
+//! * The API key lives in the Windows Credential Manager, like the model provider keys.
 //! * Lookups happen only when the user presses "Check on VirusTotal" for one file.
 //! * The MCP server has no VirusTotal tool, so an AI assistant cannot send hashes.
 

@@ -94,7 +94,7 @@ impl App {
                 match self.scan.score() {
                     Some(score) => {
                         let col = score_color(score);
-                        gauge(ui, "dash_sec", score as f32 / 100.0, col, &score.to_string(), "of 100", 96.0);
+                        gauge(ui, "dash_sec", score as f32 / 100.0, col, &score.to_string(), "out of 100", 96.0);
                         ui.add_space(8.0);
                         ui.vertical(|ui| {
                             ui.add_space(14.0);
@@ -410,7 +410,7 @@ impl App {
                     if ui
                         .add_enabled(self.proc_ops.running == 0, egui::Button::new("Export snapshot"))
                         .on_hover_text(
-                            "Save every running process as JSON and Markdown, for AI assistants and agents to analyse (no command lines)",
+                            "Save every running process as JSON and Markdown, for MCP clients and scripts to analyse (no command lines)",
                         )
                         .clicked()
                     {
@@ -442,7 +442,7 @@ impl App {
                         }
                         if ui
                             .button(format!("{}  Explain this", icon::SPARKLE))
-                            .on_hover_text("Ask the AI chat what this process is, whether it is safe and whether to worry")
+                            .on_hover_text("Ask Chat what this process is, whether it is safe and whether to worry")
                             .clicked()
                         {
                             let same = rows.iter().filter(|x| x.name.eq_ignore_ascii_case(&r.name)).count();

@@ -1,6 +1,6 @@
 # Procwell as an MCP server
 
-Procwell can run as a **Model Context Protocol (MCP) server**, so an AI assistant (GitHub Copilot in VS Code, Claude Desktop, Cursor and others) can look at your PC with real, redacted data: *"Why is my PC slow?"*, *"How healthy is my battery?"*, *"What starts with Windows?"*
+Procwell can run as a **Model Context Protocol (MCP) server**, so an assistant or MCP client (GitHub Copilot in VS Code, Claude Desktop, Cursor and others) can look at your PC with real, redacted data: *"Why is my PC slow?"*, *"How healthy is my battery?"*, *"What starts with Windows?"*
 
 It is the same program you already have, started with a flag:
 
@@ -63,7 +63,7 @@ With `--allow-actions` five more tools appear (`end_process`, `suspend_process`,
 
 ## Process snapshots (headless use)
 
-A snapshot is one document that records **every running process** at one moment, built for people and for AI agents that watch a PC without anyone at the screen. There are three ways to get it, all read-only and all redacted the same way:
+A snapshot is one document that records **every running process** at one moment, built for people and for scripts or assistants that watch a PC without anyone at the screen. There are three ways to get it, all read-only and all redacted the same way:
 
 | How | What |
 | --- | --- |

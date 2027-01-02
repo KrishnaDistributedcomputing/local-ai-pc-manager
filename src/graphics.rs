@@ -46,9 +46,9 @@ pub fn art_name(title: &str) -> Option<&'static str> {
         "Network" => "network",
         "Agents" => "agents",
         "Chat with your PC" => "chat-with-pc",
-        "AI providers" => "ai-providers",
+        "Models" => "ai-providers",
         "Self-healing" => "self-healing",
-        "How local AI works" => "local-ai",
+        "How models work" => "local-ai",
         "Launch" => "launch",
         "Guide" => "help",
         // No Settings art yet: reuse the Services illustration.
@@ -530,8 +530,8 @@ pub fn welcome_window(ctx: &egui::Context) {
                     );
                     ui.label(
                         egui::RichText::new(
-                            "See what your PC is doing, understand it in plain words, and fix small problems safely. \
-                             Everything runs on this PC, and nothing changes unless you confirm it.",
+                            "Know exactly what's running on your PC, and fix it safely. \
+                             Tell lookalike processes apart, see what's eating your disk, and undo any cleanup.",
                         )
                         .size(theme::BODY)
                         .color(theme::MUTED()),
@@ -540,7 +540,7 @@ pub fn welcome_window(ctx: &egui::Context) {
                     for (icon, text) in [
                         (crate::icons::SQUARES_FOUR, "Dashboard, processes, memory and disk usage at a glance"),
                         (crate::icons::SHIELD_CHECK, "Security checks and self-healing that only suggest safe fixes"),
-                        (crate::icons::CHAT_CIRCLE_DOTS, "Chat with your PC, using a local AI model if you have one"),
+                        (crate::icons::CHAT_CIRCLE_DOTS, "Optional Chat with a model you choose; Ollama on this PC preferred"),
                     ] {
                         ui.horizontal(|ui| {
                             ui.label(egui::RichText::new(icon).size(theme::SECTION).color(theme::ACCENT()));
@@ -632,7 +632,7 @@ pub fn about_window(ctx: &egui::Context) {
                 });
                 ui.label(
                     egui::RichText::new(
-                        "A Windows PC manager with local-AI help. Formerly Process Manager, Local AI PC Manager and Windows Toolbox.",
+                        "Know what's running on your Windows PC, and fix it safely. Formerly Process Manager, Local AI PC Manager and Windows Toolbox.",
                     )
                     .size(13.5)
                     .color(theme::MUTED()),
@@ -732,7 +732,7 @@ mod tests {
 
     #[test]
     fn every_mapped_name_is_a_known_page_file() {
-        for t in ["Dashboard", "Guide", "Startup entries", "How local AI works", "Find file or window"] {
+        for t in ["Dashboard", "Guide", "Startup entries", "How models work", "Find file or window"] {
             assert!(art_name(t).is_some(), "{t}");
         }
         assert_eq!(art_name("Feedback & issues"), None);
