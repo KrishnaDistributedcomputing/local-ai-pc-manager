@@ -16,7 +16,17 @@ pub fn signature_of(path: &str) -> SigInfo {
 }
 
 pub fn signatures(paths: &[String]) -> HashMap<String, SigInfo> {
+    signatures_parallel(paths, 1)
+}
+
+pub fn signatures_parallel(paths: &[String], _workers: usize) -> HashMap<String, SigInfo> {
     paths.iter().map(|p| (p.clone(), signature_of(p))).collect()
+}
+
+/// Used through `inspect` on the Linux preview; kept for MCP demo host tests on Windows.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn exe_path(pid: u32) -> Option<String> {
+    Some(format!(r"C:\Program Files\Demo\pid-{pid}.exe"))
 }
 
 fn demo_path(name: &str) -> String {

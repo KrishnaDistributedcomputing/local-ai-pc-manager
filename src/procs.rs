@@ -11,7 +11,9 @@ static EARLY_CTX: std::sync::Mutex<Option<eframe::egui::Context>> = std::sync::M
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use sysinfo::{CpuRefreshKind, DiskRefreshKind, Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{
+    CpuRefreshKind, DiskRefreshKind, Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System, MINIMUM_CPU_UPDATE_INTERVAL,
+};
 
 #[cfg(not(windows))]
 #[path = "procs_demo.rs"]
@@ -298,7 +300,12 @@ impl Sampler {
                 // fuller sysinfo refresh that fills CPU%.
                 engine.prime_cpu_metadata();
                 engine.ensure_io_sources();
-                crate::perf::mark("sampler second refresh starting");
+                // Two CPU usage samples are required; the first after an empty System is often
+                // 0% or 100%. Prime, wait the platform minimum, then take a second before publishing.
+                crate::perf::mark("sampler cpu prime refresh starting");
+                engine.refresh();
+                std::thread::sleep(MINIMUM_CPU_UPDATE_INTERVAL);
+                crate::perf::mark("sampler cpu second refresh starting");
                 engine.refresh();
                 loop {
                     let snap = engine.share();
@@ -386,7 +393,27 @@ struct Engine {
     disks_need_kind: bool,
     /// Surviving-PID cache of GetProcessTimes stamps (avoids OpenProcess on every sample).
     started_cache: HashMap<u32, u64>,
+    /// How many times `refresh_cpu_usage` has run. The first reading after an empty System is
+    /// unreliable (often 0% or 100%); UI CPU stays off until this reaches [`CPU_USAGE_SAMPLES_READY`].
+    cpu_usage_samples: u8,
     s: Stats,
+}
+
+/// Number of `refresh_cpu_usage` calls required before `Stats::cpu_ready` becomes true.
+pub const CPU_USAGE_SAMPLES_READY: u8 = 2;
+
+/// Drops unreliable CPU figures until two usage samples exist. Pure helper for the sampler and tests.
+pub fn hold_cpu_until_ready(s: &mut Stats, usage_samples: u8) {
+    if usage_samples < CPU_USAGE_SAMPLES_READY {
+        s.cpu_ready = false;
+        s.total_cpu = 0.0;
+        s.per_core.clear();
+        for r in &mut s.rows {
+            r.cpu = 0.0;
+        }
+    } else {
+        s.cpu_ready = true;
+    }
 }
 
 impl Engine {
@@ -401,6 +428,7 @@ impl Engine {
             all_io: false,
             disks_need_kind: true,
             started_cache: HashMap::new(),
+            cpu_usage_samples: 0,
             sys,
             disks: None,
             networks: None,
@@ -551,6 +579,7 @@ impl Engine {
             crate::perf::timed_ms("sampler refresh processes", t);
             let t = Instant::now();
             sys.refresh_cpu_usage();
+            self.cpu_usage_samples = self.cpu_usage_samples.saturating_add(1);
             crate::perf::timed_ms("sampler refresh cpu usage", t);
             let t = Instant::now();
             sys.refresh_memory();
@@ -578,8 +607,11 @@ impl Engine {
         self.refresh_disks(secs);
         self.refresh_networks(secs);
         crate::perf::timed_ms("sampler build rows", t);
-        self.s.cpu_ready = true;
-        self.push_history();
+        // Never publish the first sysinfo CPU reading (can be 100% or 0% after empty System::new).
+        hold_cpu_until_ready(&mut self.s, self.cpu_usage_samples);
+        if self.s.cpu_ready {
+            self.push_history();
+        }
         crate::perf::timed_ms("sampler refresh", t0);
     }
 
@@ -1115,6 +1147,35 @@ mod fmt_tests {
         assert!(first.kind() && first.storage() && first.io_usage());
         let later = disk_refresh_kind(false);
         assert!(!later.kind() && later.storage() && later.io_usage());
+    }
+
+    #[test]
+    fn no_cpu_sample_yet_clears_figures_until_two_usage_reads() {
+        let mut s = Stats {
+            rows: vec![
+                ProcRow { pid: 1, name: "a.exe".into(), cpu: 100.0, mem_bytes: 1, disk_bps: 0.0 },
+                ProcRow { pid: 2, name: "b.exe".into(), cpu: 50.0, mem_bytes: 2, disk_bps: 0.0 },
+            ],
+            total_cpu: 100.0,
+            per_core: vec![100.0, 100.0],
+            cpu_ready: true,
+            ..Stats::default()
+        };
+        hold_cpu_until_ready(&mut s, 0);
+        assert!(!s.cpu_ready);
+        assert_eq!(s.total_cpu, 0.0);
+        assert!(s.per_core.is_empty());
+        assert!(s.rows.iter().all(|r| r.cpu == 0.0));
+        hold_cpu_until_ready(&mut s, 1);
+        assert!(!s.cpu_ready, "first sysinfo CPU reading must not be published");
+        s.total_cpu = 42.0;
+        s.per_core = vec![10.0];
+        s.rows[0].cpu = 12.0;
+        hold_cpu_until_ready(&mut s, CPU_USAGE_SAMPLES_READY);
+        assert!(s.cpu_ready);
+        assert_eq!(s.total_cpu, 42.0);
+        assert_eq!(s.per_core, vec![10.0]);
+        assert_eq!(s.rows[0].cpu, 12.0);
     }
 }
 

@@ -162,7 +162,7 @@ impl App {
                             level_color(s.total_cpu / 100.0),
                         )
                     } else {
-                        (0.0, "—".to_owned(), "Collecting first CPU sample…".to_owned(), MUTED())
+                        (0.0, "—".to_owned(), "Measuring…".to_owned(), MUTED())
                     };
                     gauge_card(
                         ui,
@@ -243,7 +243,7 @@ impl App {
                             });
                         });
                         if !self.sampler.cpu_ready {
-                            ui.label(muted("Waiting for the first CPU sample…"));
+                            ui.label(muted("Measuring…"));
                         } else {
                             let top = top_n(rows, 5, TopKey::Cpu);
                             let scale = top.first().map_or(10.0, |r| r.cpu).max(10.0);
@@ -476,7 +476,6 @@ impl App {
         if export_snapshot {
             self.export_snapshot(ui.ctx());
         }
-        self.ensure_signatures(ui.ctx());
         card(ui, |ui| {
             self.inspect_toolbar(ui);
             if let Some(r) = selected_row.as_ref() {
@@ -504,6 +503,12 @@ impl App {
         } else {
             std::rc::Rc::clone(&rows)
         };
+        // Prefer the rows the person can see (and a small lead) so Signature leaves "checking…"
+        // quickly without a full-list WinVerifyTrust pass on the first paint.
+        let sig_all: Vec<u32> = rows.iter().map(|r| r.pid).collect();
+        let visible_guess = ((crate::inspect_page::visible_below(ui) - 8.0) / 32.0).ceil().max(8.0) as usize;
+        let sig_prefer: Vec<u32> = rows.iter().take(visible_guess.saturating_add(4)).map(|r| r.pid).collect();
+        self.ensure_signatures(ui.ctx(), &sig_prefer, &sig_all);
         if self.insp.tree {
             self.process_tree_table(ui);
         } else {
@@ -513,7 +518,7 @@ impl App {
             let total_mem = self.sampler.mem_total.max(1) as f32;
             let sort = self.sort;
             let mut clicked = None;
-            let sig_gen = self.insp.sigs.generation();
+            let sig_gen = self.insp.sig_cache_gen;
             if self.sig_label_cache.as_ref().is_none_or(|(g, _)| *g != sig_gen) {
                 let map = self
                     .insp

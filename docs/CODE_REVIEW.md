@@ -341,3 +341,12 @@ PC at `f84006f`: Dashboard data still ~978 ms. New marks showed `System::new + c
 | 3 | Coarse refresh timing | `--diag` sub-steps: Toolhelp32, system memory, working sets, refresh processes / cpu usage / memory / disks / networks / build rows |
 
 **Left alone.** Release profile already `opt-level=3`, fat LTO, `codegen-units=1`, `strip`; `panic` unchanged. AI visuals 33 ms only on that page. Signature auto-check on Processes kept. Glow stays the Windows default (wgpu allocation not gated in this pass).
+
+## Fourth pass (after PC measure of `8031fbe`)
+
+PC at `8031fbe`: Dashboard process data median ~189 ms (kept Toolhelp-first). Two regressions fixed on this head:
+
+| Rank | Finding | Fix in this head |
+| --- | --- | --- |
+| 1 | First sysinfo CPU reading after empty `System::new` could publish 100% with an empty "Most CPU now" | Hold CPU until two `refresh_cpu_usage` samples; UI shows `—` / `Measuring…` (no red bar); unit test for the no-sample state |
+| 2 | Processes Signature stayed on "checking…" past 5 s (full `proc_meta` + sequential WinVerifyTrust) | Visible-row-first batches via `QueryFullProcessImageNameW`, path cache, ≤3 workers; must not delay first paint |

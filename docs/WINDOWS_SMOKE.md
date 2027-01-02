@@ -79,10 +79,10 @@ Use a release build. Capture stderr or `startup.log`. Baseline on an i7-11370H (
 
 | # | Steps | Record |
 | --- | --- | --- |
-| E1 | `$env:TOOLBOX_PERF='1'; .\procwell.exe` (or `--diag`) | `perf: sampler thread started`, `sampler System::new`, `sampler Toolhelp32`, `sampler system memory`, `sampler working sets`, `sampler sent first snapshot`, `first frame`, `dashboard has process data` (target under 500 ms warm, ideally ~250 ms); later lines include `sampler refresh processes` / `cpu usage` / `memory` sub-steps |
+| E1 | `$env:TOOLBOX_PERF='1'; .\procwell.exe` (or `--diag`) | `perf: sampler thread started`, `sampler System::new`, `sampler Toolhelp32`, `sampler system memory`, `sampler working sets`, `sampler sent first snapshot`, `first frame`, `dashboard has process data` (pass 3 median ~189 ms; keep under 500 ms); CPU card shows `—` / `Measuring…` until two usage samples (never a red 100% bar on the first reading); later lines include `sampler refresh processes` / `cpu usage` / `memory` sub-steps |
 | E2 | Leave Dashboard focused, idle 30 s | `N frames in 5.0 s` lines — expect a low count (not ~300) |
 | E3 | Minimise for 30 s | Frames should nearly stop; sampler ~10 s; CPU below the focused idle figure |
-| E4 | Open Processes, wait for signatures | Note time to a populated Signature column; UI should stay responsive (paced spinner, not locked) |
+| E4 | Open Processes, wait for signatures | Visible rows leave "checking…" first (well under 5 s); UI stays responsive; full list may fill in batches |
 | E5 | Task Manager: Procwell CPU / WS while idle on Dashboard and while minimised | Compare to the previous build on the same PC |
 
 ### Testing hazard: closing the process
