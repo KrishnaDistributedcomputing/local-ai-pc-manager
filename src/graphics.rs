@@ -600,7 +600,7 @@ pub fn open_about(ctx: &egui::Context) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::unique("procwell-about-open"), true));
 }
 
-/// The About dialog: About illustration, version, and credits for the generated images.
+/// The About dialog: About illustration, version, and font/icon credits.
 pub fn about_window(ctx: &egui::Context) {
     let id = egui::Id::unique("procwell-about-open");
     let mut open = ctx.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
@@ -653,11 +653,6 @@ pub fn about_window(ctx: &egui::Context) {
                     .color(theme::MUTED()),
                 );
                 ui.add_space(6.0);
-                ui.label(
-                    egui::RichText::new("Illustrations and app icon generated with ChatGPT (GPT-6.3 Astra).")
-                        .size(13.0)
-                        .color(theme::TEXT()),
-                );
                 ui.label(
                     egui::RichText::new("Fonts: Inter and JetBrains Mono (SIL Open Font License 1.1). Icons: Phosphor (MIT).")
                         .size(12.5)

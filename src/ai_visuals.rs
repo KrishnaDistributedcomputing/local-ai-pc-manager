@@ -55,6 +55,41 @@ fn label(p: &Painter, pos: Pos2, align: Align2, text: &str, size: f32, color: Co
     p.text(pos, align, text, FontId::proportional(size), color);
 }
 
+/// Approximate painted width of proportional text (no wrap). Matches the Guide diagram helper.
+fn approx_text_width(text: &str, size: f32) -> f32 {
+    text.chars().count() as f32 * size * 0.55
+}
+
+/// Gap and box width for a four-box row that always fits inside `width`.
+/// Shrinks the preferred gap when needed so boxes stay readable without overflowing.
+fn four_box_metrics(width: f32, gap_prefer: f32) -> (f32 /*gap*/, f32 /*bw*/) {
+    let width = width.max(1.0);
+    let mut gap = gap_prefer.clamp(0.0, width / 3.0);
+    let mut bw = (width - gap * 3.0) / 4.0;
+    // Prefer ~48 px boxes; shrink the gap before letting boxes get thinner.
+    if bw < 48.0 && gap > 8.0 {
+        gap = ((width - 48.0 * 4.0) / 3.0).clamp(8.0, gap_prefer);
+        bw = (width - gap * 3.0) / 4.0;
+    }
+    (gap.max(0.0), bw.max(1.0))
+}
+
+fn four_boxes(left: f32, top: f32, width: f32, height: f32, gap_prefer: f32) -> ([Rect; 4], f32, f32) {
+    let (gap, bw) = four_box_metrics(width, gap_prefer);
+    let boxes = std::array::from_fn(|i| Rect::from_min_size(Pos2::new(left + i as f32 * (bw + gap), top), Vec2::new(bw, height)));
+    (boxes, gap, bw)
+}
+
+/// Content column width for a How models work card at the minimum window with the icon rail.
+/// Used by geometry tests so diagrams stay valid at the real narrow layout.
+#[cfg(test)]
+fn min_how_models_diagram_width() -> f32 {
+    let window = crate::layout::MIN_WINDOW_WIDTH;
+    let (ml, mr) = crate::layout::content_margin(window);
+    let card_pad = 36.0; // theme::card inner_margin 18 on each side
+    (window - crate::layout::sidebar_width(window) - ml - mr - card_pad).max(1.0)
+}
+
 // ---------------------------------------------------------------------------------------------
 // 1 The journey of a question
 // ---------------------------------------------------------------------------------------------
@@ -95,17 +130,14 @@ pub fn flow(ui: &mut Ui, info: &FlowInfo) {
             if info.cloud { AMBER() } else { GREEN() },
         ),
     ];
-    let gap = 46.0;
-    let w = ((rect.width() - gap * 3.0) / 4.0).max(90.0);
-    let boxes: Vec<Rect> =
-        (0..4).map(|i| Rect::from_min_size(Pos2::new(rect.left() + i as f32 * (w + gap), rect.top() + 8.0), Vec2::new(w, 118.0))).collect();
+    let (boxes, gap, w) = four_boxes(rect.left(), rect.top() + 8.0, rect.width(), 118.0, 46.0);
     for (i, ((ic, title, sub, color), r)) in nodes.iter().zip(&boxes).enumerate() {
         panel(&p, *r, *color);
         p.text(Pos2::new(r.center().x, r.top() + 26.0), Align2::CENTER_CENTER, *ic, FontId::proportional(26.0), *color);
-        let tg = p.layout(title.clone(), FontId::new(13.5, theme::semibold_family()), TEXT(), w - 14.0);
+        let tg = p.layout(title.clone(), FontId::new(13.5, theme::semibold_family()), TEXT(), (w - 14.0).max(20.0));
         let th = tg.size().y;
         p.galley(Pos2::new(r.center().x - tg.size().x / 2.0, r.top() + 48.0), tg, TEXT());
-        let sg = p.layout(sub.clone(), FontId::proportional(11.5), MUTED(), w - 14.0);
+        let sg = p.layout(sub.clone(), FontId::proportional(11.5), MUTED(), (w - 14.0).max(20.0));
         p.galley(Pos2::new(r.center().x - sg.size().x / 2.0, r.top() + 52.0 + th), sg, MUTED());
         if i < 3 {
             let y = r.center().y;
@@ -172,18 +204,15 @@ pub const NEXT_TOKEN: [(&str, f32); 5] = [(" Paris", 0.90), (" the", 0.04), (" a
 pub fn next_token(ui: &mut Ui) {
     let t = clock(ui);
     let (rect, p) = room(ui, 190.0);
-    label(
-        &p,
-        Pos2::new(rect.left(), rect.top() + 10.0),
-        Align2::LEFT_CENTER,
-        "“The capital of France is …”  →  the model scores every possible next token",
-        13.0,
-        TEXT(),
-    );
+    let title = "“The capital of France is …”  →  the model scores every possible next token";
+    let title_g = p.layout(title.to_owned(), FontId::proportional(13.0), TEXT(), (rect.width() - 4.0).max(40.0));
+    p.galley(Pos2::new(rect.left(), rect.top() + 4.0), title_g, TEXT());
     let base = rect.bottom() - 34.0;
     let top = rect.top() + 56.0;
-    let bw = 74.0;
-    let gap = 26.0;
+    // Scale the five bars so they stay inside the canvas at the minimum window width.
+    let n_bars = NEXT_TOKEN.len() as f32;
+    let gap = ((rect.width() - 28.0) * 0.04).clamp(10.0, 26.0);
+    let bw = (((rect.width() - 28.0) - gap * (n_bars - 1.0)) / n_bars).clamp(36.0, 74.0);
     let pulse = 0.5 + 0.5 * (t * 2.2).sin();
     for (i, (tok, share)) in NEXT_TOKEN.iter().enumerate() {
         let x = rect.left() + 14.0 + i as f32 * (bw + gap);
@@ -201,13 +230,14 @@ pub fn next_token(ui: &mut Ui) {
             if chosen { GREEN() } else { MUTED() },
         );
     }
-    p.line_segment([Pos2::new(rect.left(), base), Pos2::new(rect.left() + 14.0 + 5.0 * (bw + gap), base)], Stroke::new(1.0_f32, BORDER()));
-    let x = rect.left() + 14.0 + 5.0 * (bw + gap) + 8.0;
-    if x + 150.0 < rect.right() {
+    let bars_right = rect.left() + 14.0 + n_bars * bw + (n_bars - 1.0) * gap;
+    p.line_segment([Pos2::new(rect.left(), base), Pos2::new(bars_right, base)], Stroke::new(1.0_f32, BORDER()));
+    let x = bars_right + 8.0;
+    if x + 120.0 < rect.right() {
         label(&p, Pos2::new(x, top + 20.0), Align2::LEFT_CENTER, "picks one, adds it to", 12.0, MUTED());
         label(&p, Pos2::new(x, top + 38.0), Align2::LEFT_CENTER, "the text, and repeats", 12.0, MUTED());
     }
-    label(&p, Pos2::new(rect.right(), rect.top() + 32.0), Align2::RIGHT_CENTER, "illustrative numbers", 11.5, FAINT());
+    label(&p, Pos2::new(rect.right(), rect.top() + 36.0), Align2::RIGHT_CENTER, "illustrative numbers", 11.5, FAINT());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -224,7 +254,8 @@ pub fn context_usage(parts: &[u32; 4], window: u32, built: f32) -> (u32, u32) {
 
 pub fn context(ui: &mut Ui) {
     let t = clock(ui);
-    let (rect, p) = room(ui, 128.0);
+    // Extra height so a two-row legend at the minimum window still clears the footnote.
+    let (rect, p) = room(ui, 146.0);
     let window = CONTEXT_TOKENS as f32;
     let bar = Rect::from_min_size(Pos2::new(rect.left(), rect.top() + 26.0), Vec2::new(rect.width(), 38.0));
     p.rect_filled(bar, CornerRadius::same(8), TRACK());
@@ -262,17 +293,34 @@ pub fn context(ui: &mut Ui) {
         12.5,
         TEXT(),
     );
-    let mut lx = rect.left();
-    for (i, n) in names.iter().enumerate() {
-        p.rect_filled(Rect::from_min_size(Pos2::new(lx, rect.top() + 80.0), Vec2::new(12.0, 12.0)), CornerRadius::same(3), colors[i]);
-        let g = p.layout_no_wrap(format!("{n} ≈ {}", fmt_k(EXAMPLE_TOKENS[i])), FontId::proportional(12.5), TEXT());
-        let w = g.size().x;
-        p.galley(Pos2::new(lx + 18.0, rect.top() + 79.0), g, TEXT());
-        lx += 18.0 + w + 22.0;
+    // Legend: one row when it fits, otherwise two rows of two so it stays in the canvas.
+    let legend_y0 = rect.top() + 80.0;
+    let entries: Vec<(usize, String)> = names.iter().enumerate().map(|(i, n)| (i, format!("{n} ≈ {}", fmt_k(EXAMPLE_TOKENS[i])))).collect();
+    let one_row: f32 = entries.iter().map(|(_, s)| 18.0 + approx_text_width(s, 12.5) + 22.0).sum();
+    if one_row <= rect.width() + 8.0 {
+        let mut lx = rect.left();
+        for (i, s) in &entries {
+            p.rect_filled(Rect::from_min_size(Pos2::new(lx, legend_y0), Vec2::new(12.0, 12.0)), CornerRadius::same(3), colors[*i]);
+            let g = p.layout_no_wrap(s.clone(), FontId::proportional(12.5), TEXT());
+            let w = g.size().x;
+            p.galley(Pos2::new(lx + 18.0, legend_y0 - 1.0), g, TEXT());
+            lx += 18.0 + w + 22.0;
+        }
+    } else {
+        let half = rect.width() / 2.0;
+        for (idx, (i, s)) in entries.iter().enumerate() {
+            let col = idx % 2;
+            let row = idx / 2;
+            let lx = rect.left() + col as f32 * half;
+            let ly = legend_y0 + row as f32 * 18.0;
+            p.rect_filled(Rect::from_min_size(Pos2::new(lx, ly), Vec2::new(12.0, 12.0)), CornerRadius::same(3), colors[*i]);
+            let g = p.layout(s.clone(), FontId::proportional(12.5), TEXT(), (half - 22.0).max(40.0));
+            p.galley(Pos2::new(lx + 18.0, ly - 1.0), g, TEXT());
+        }
     }
     label(
         &p,
-        Pos2::new(rect.left(), rect.top() + 108.0),
+        Pos2::new(rect.left(), rect.bottom() - 10.0),
         Align2::LEFT_CENTER,
         "example request: the sizes are typical, not measured",
         11.5,
@@ -298,8 +346,17 @@ pub fn fmt_k(n: u32) -> String {
 
 fn node_box(p: &Painter, r: Rect, color: Color32, title: &str, sub: &str) {
     panel(p, r, color);
-    label(p, Pos2::new(r.center().x, r.bottom() - 26.0), Align2::CENTER_CENTER, title, 12.5, TEXT());
-    label(p, Pos2::new(r.center().x, r.bottom() - 11.0), Align2::CENTER_CENTER, sub, 10.5, MUTED());
+    // Wrap to the box so long titles stay inside at the minimum window width.
+    let wrap = (r.width() - 10.0).max(20.0);
+    let tg = p.layout(title.to_owned(), FontId::proportional(12.5), TEXT(), wrap);
+    let sg = p.layout(sub.to_owned(), FontId::proportional(11.0), MUTED(), wrap);
+    let th = tg.size().y;
+    let tw = tg.size().x;
+    let sw = sg.size().x;
+    let sh = sg.size().y;
+    let top = r.bottom() - 6.0 - (th + 2.0 + sh);
+    p.galley(Pos2::new(r.center().x - tw / 2.0, top), tg, TEXT());
+    p.galley(Pos2::new(r.center().x - sw / 2.0, top + th + 2.0), sg, MUTED());
 }
 
 fn doc(p: &Painter, c: Pos2, color: Color32, lines: usize) {
@@ -342,18 +399,12 @@ pub fn nearest(k: usize) -> Vec<usize> {
 pub fn rag(ui: &mut Ui) {
     let t = clock(ui);
     let (rect, p) = room(ui, 316.0);
-    let w = rect.width();
-    let gap = 40.0;
-    let bw = ((w - gap * 3.0) / 4.0).max(100.0);
     let bh = 116.0;
     // lane captions
     label(&p, Pos2::new(rect.left(), rect.top() + 8.0), Align2::LEFT_CENTER, "1  Build the index (in the background)", 13.0, TEAL());
     label(&p, Pos2::new(rect.left(), rect.top() + 168.0), Align2::LEFT_CENTER, "2  Ask a question", 13.0, VIOLET());
-    let lane = |y: f32| -> Vec<Rect> {
-        (0..4).map(|i| Rect::from_min_size(Pos2::new(rect.left() + i as f32 * (bw + gap), y), Vec2::new(bw, bh))).collect()
-    };
-    let a = lane(rect.top() + 22.0);
-    let b = lane(rect.top() + 180.0);
+    let (a, gap, bw) = four_boxes(rect.left(), rect.top() + 22.0, rect.width(), bh, 40.0);
+    let (b, _, _) = four_boxes(rect.left(), rect.top() + 180.0, rect.width(), bh, 40.0);
     let beat = (t * 1.2) as usize % 4;
     for lane_boxes in [&a, &b] {
         for (i, r) in lane_boxes.iter().enumerate() {
@@ -379,14 +430,17 @@ pub fn rag(ui: &mut Ui) {
         p.rect_stroke(r, CornerRadius::same(3), Stroke::new(1.0_f32, AMBER()), egui::StrokeKind::Inside);
     }
     node_box(&p, a[2], TEAL(), "Numbers", "768 per chunk, from nomic-embed-text");
+    let cols = ((bw - 28.0) / 9.0).floor().clamp(4.0, 9.0) as usize;
     for i in 0..3 {
         let y = a[2].top() + 20.0 + i as f32 * 17.0;
-        for j in 0..9 {
-            let v = (((i * 9 + j) as f32 * 1.7).sin() * 0.5 + 0.5).clamp(0.1, 1.0);
+        for j in 0..cols {
+            let v = (((i * cols + j) as f32 * 1.7).sin() * 0.5 + 0.5).clamp(0.1, 1.0);
             let r = Rect::from_min_size(Pos2::new(a[2].left() + 14.0 + j as f32 * 9.0, y), Vec2::new(7.0, 12.0 * v + 2.0));
             p.rect_filled(r, CornerRadius::same(1), TEAL().gamma_multiply(0.4 + 0.6 * v));
         }
-        label(&p, Pos2::new(a[2].left() + 14.0 + 9.0 * 9.0 + 8.0, y + 6.0), Align2::LEFT_CENTER, "…", 12.0, MUTED());
+        if a[2].left() + 14.0 + cols as f32 * 9.0 + 14.0 <= a[2].right() {
+            label(&p, Pos2::new(a[2].left() + 14.0 + cols as f32 * 9.0 + 4.0, y + 6.0), Align2::LEFT_CENTER, "…", 12.0, MUTED());
+        }
     }
     node_box(&p, a[3], GREEN(), "Index on this PC", "text + numbers, one file");
     p.text(a[3].center_top() + Vec2::new(0.0, 36.0), Align2::CENTER_CENTER, icon::HARD_DRIVE, FontId::proportional(34.0), GREEN());
@@ -394,9 +448,10 @@ pub fn rag(ui: &mut Ui) {
     node_box(&p, b[0], ACCENT(), "Your question", "“when is the invoice due?”");
     p.text(b[0].center_top() + Vec2::new(0.0, 36.0), Align2::CENTER_CENTER, icon::CHAT_CIRCLE_DOTS, FontId::proportional(34.0), ACCENT());
     node_box(&p, b[1], TEAL(), "Same kind of numbers", "so meanings can be compared");
-    for j in 0..9 {
+    let bcols = ((bw - 40.0) / 11.0).floor().clamp(4.0, 9.0) as usize;
+    for j in 0..bcols {
         let v = (((j) as f32 * 2.3).cos() * 0.5 + 0.5).clamp(0.1, 1.0);
-        let r = Rect::from_min_size(Pos2::new(b[1].left() + 22.0 + j as f32 * 11.0, b[1].top() + 22.0), Vec2::new(8.0, 30.0 * v + 3.0));
+        let r = Rect::from_min_size(Pos2::new(b[1].left() + 16.0 + j as f32 * 11.0, b[1].top() + 22.0), Vec2::new(8.0, 30.0 * v + 3.0));
         p.rect_filled(r, CornerRadius::same(1), VIOLET().gamma_multiply(0.4 + 0.6 * v));
     }
     node_box(&p, b[2], AMBER(), "Nearest matches", "closest meaning, best 6");
@@ -463,14 +518,37 @@ pub fn loss_at(x: f32) -> f32 {
     2.4 * (-3.2 * x).exp() + 0.35 + 0.05 * (x * 38.0).sin() * (1.0 - x)
 }
 
+/// Geometry for the section-5 training diagram (four boxes + loop label wrap width).
+#[derive(Clone, Debug)]
+pub struct TrainingGeom {
+    pub width: f32,
+    pub height: f32,
+    pub gap: f32,
+    pub box_w: f32,
+    pub box_h: f32,
+    pub boxes: [Rect; 4],
+    /// Max width available for the under-row loop caption (full canvas).
+    pub loop_wrap: f32,
+    /// Inner width for labels painted inside a box.
+    pub inner_wrap: f32,
+}
+
+/// Pure layout for the training diagram at `width`. Boxes always fit inside the canvas.
+pub fn training_geom(origin: Pos2, width: f32) -> TrainingGeom {
+    let height = 220.0;
+    let box_h = 130.0;
+    let (boxes, gap, box_w) = four_boxes(origin.x, origin.y + 6.0, width, box_h, 40.0);
+    TrainingGeom { width, height, gap, box_w, box_h, boxes, loop_wrap: (width - 8.0).max(20.0), inner_wrap: (box_w - 28.0).max(20.0) }
+}
+
 pub fn training(ui: &mut Ui, vram_gb: Option<f32>) {
     let t = clock(ui);
-    let (rect, p) = room(ui, 220.0);
-    let gap = 40.0;
-    let bw = ((rect.width() - gap * 3.0) / 4.0).max(100.0);
-    let bh = 130.0;
-    let boxes: Vec<Rect> =
-        (0..4).map(|i| Rect::from_min_size(Pos2::new(rect.left() + i as f32 * (bw + gap), rect.top() + 6.0), Vec2::new(bw, bh))).collect();
+    let avail_w = ui.available_width();
+    let probe = training_geom(Pos2::ZERO, avail_w);
+    let (rect, p) = room(ui, probe.height);
+    let g = training_geom(rect.min, rect.width());
+    debug_assert!((g.width - rect.width()).abs() < 1.0 && (g.height - probe.height).abs() < 1.0);
+    let (boxes, gap, bw, bh) = (g.boxes, g.gap, g.box_w, g.box_h);
     let beat = (t * 1.2) as usize % 4;
     for (i, r) in boxes.iter().enumerate().take(3) {
         arrow(
@@ -483,23 +561,32 @@ pub fn training(ui: &mut Ui, vram_gb: Option<f32>) {
     // 1 data
     node_box(&p, boxes[0], ACCENT(), "Your examples", "a question + the answer you want");
     for i in 0..3 {
-        let r = Rect::from_min_size(boxes[0].min + Vec2::new(14.0, 10.0 + i as f32 * 22.0), Vec2::new(bw - 28.0, 18.0));
+        let r = Rect::from_min_size(boxes[0].min + Vec2::new(14.0, 10.0 + i as f32 * 22.0), Vec2::new(g.inner_wrap, 18.0));
         p.rect_filled(r, CornerRadius::same(4), ACCENT().gamma_multiply(0.25));
         label(&p, r.left_center() + Vec2::new(6.0, 0.0), Align2::LEFT_CENTER, ["Q → A", "Q → A", "Q → A …"][i], 11.0, TEXT());
     }
     // 2 model + adapter
     node_box(&p, boxes[1], VIOLET(), "The model", "base frozen, adapter learns");
-    let base = Rect::from_min_size(boxes[1].min + Vec2::new(14.0, 12.0), Vec2::new(bw - 28.0, 52.0));
+    let base = Rect::from_min_size(boxes[1].min + Vec2::new(14.0, 12.0), Vec2::new(g.inner_wrap, 48.0));
     p.rect_filled(base, CornerRadius::same(6), MUTED().gamma_multiply(0.25));
     p.rect_stroke(base, CornerRadius::same(6), Stroke::new(1.0_f32, MUTED()), egui::StrokeKind::Inside);
-    label(&p, base.center(), Align2::CENTER_CENTER, "base model, 4-bit (frozen)", 11.0, TEXT());
+    let base_txt = p.layout("base model, 4-bit (frozen)".to_owned(), FontId::proportional(11.0), TEXT(), g.inner_wrap - 8.0);
+    p.galley(Pos2::new(base.center().x - base_txt.size().x / 2.0, base.center().y - base_txt.size().y / 2.0), base_txt, TEXT());
     let glow = 0.55 + 0.35 * (t * 3.0).sin();
-    let ad = Rect::from_min_size(Pos2::new(base.left() + 10.0, base.bottom() + 6.0), Vec2::new((bw - 28.0) * 0.38, 12.0));
+    let ad_w = (g.inner_wrap * 0.38).min(g.inner_wrap);
+    let ad = Rect::from_min_size(Pos2::new(base.left() + 4.0, base.bottom() + 6.0), Vec2::new(ad_w, 12.0));
     p.rect_filled(ad, CornerRadius::same(4), GREEN().gamma_multiply(glow));
-    label(&p, ad.right_center() + Vec2::new(6.0, 0.0), Align2::LEFT_CENTER, "small LoRA adapter", 10.5, GREEN());
+    let adapter = "small LoRA adapter";
+    // Side label when there is room; otherwise wrap under the bar inside the box.
+    if ad.right() + 6.0 + approx_text_width(adapter, 11.0) <= boxes[1].right() - 6.0 {
+        label(&p, ad.right_center() + Vec2::new(6.0, 0.0), Align2::LEFT_CENTER, adapter, 11.0, GREEN());
+    } else {
+        let ag = p.layout(adapter.to_owned(), FontId::proportional(11.0), GREEN(), g.inner_wrap);
+        p.galley(Pos2::new(base.left(), ad.bottom() + 2.0), ag, GREEN());
+    }
     // 3 loss chart
     node_box(&p, boxes[2], AMBER(), "Loss goes down", "how wrong the guesses are");
-    let chart = Rect::from_min_size(boxes[2].min + Vec2::new(12.0, 10.0), Vec2::new(bw - 24.0, bh - 52.0));
+    let chart = Rect::from_min_size(boxes[2].min + Vec2::new(12.0, 10.0), Vec2::new((bw - 24.0).max(8.0), bh - 58.0));
     p.rect_stroke(chart, CornerRadius::same(3), Stroke::new(1.0_f32, BORDER()), egui::StrokeKind::Inside);
     let prog = ((t * 0.25) % 1.4 / 1.1).min(1.0);
     let n = 60;
@@ -528,37 +615,41 @@ pub fn training(ui: &mut Ui, vram_gb: Option<f32>) {
     );
     arrow(&p, Pos2::new(boxes[2].center().x, y), Pos2::new(boxes[1].center().x + 1.0, y), MUTED());
     arrow(&p, Pos2::new(boxes[1].center().x, y), Pos2::new(boxes[1].center().x, boxes[1].bottom() + stub_gap), MUTED());
-    label(
-        &p,
-        Pos2::new(boxes[1].center().x + (boxes[2].center().x - boxes[1].center().x) / 2.0, y + 14.0),
-        Align2::CENTER_CENTER,
-        "adjust the adapter, repeat (200 steps in the bundled job)",
-        11.5,
-        MUTED(),
-    );
+    let loop_txt = "adjust the adapter, repeat (200 steps in the bundled job)";
+    let loop_g = p.layout(loop_txt.to_owned(), FontId::proportional(11.5), MUTED(), g.loop_wrap);
+    let loop_x = boxes[1].center().x + (boxes[2].center().x - boxes[1].center().x) / 2.0;
+    // Keep the wrapped block centred on the loop and inside the canvas.
+    let loop_w = loop_g.size().x;
+    let mut loop_left = loop_x - loop_w / 2.0;
+    let right_limit = (rect.left() + g.width - loop_w).max(rect.left());
+    loop_left = loop_left.clamp(rect.left(), right_limit);
+    p.galley(Pos2::new(loop_left, y + 8.0), loop_g, MUTED());
     let _ = (RED(), vram_gb);
+}
+
+/// Left / right gutters and bar length for the training-fit chart at a given canvas width.
+pub fn training_fit_metrics(width: f32) -> (f32 /*left*/, f32 /*bar*/, f32 /*right*/) {
+    let left = 118.0_f32.min(width * 0.22).max(72.0);
+    let right = 118.0_f32.min(width * 0.24).max(72.0);
+    let bar = (width - left - right).max(40.0);
+    (left, bar, right)
 }
 
 /// Bars of "how much video memory training needs" for four model sizes against this GPU.
 pub fn training_fit(ui: &mut Ui, vram_gb: Option<f32>) {
     let vram = vram_gb.unwrap_or(4.0);
-    let (rect, p) = room(ui, 160.0);
-    label(
-        &p,
-        Pos2::new(rect.left(), rect.top() + 8.0),
-        Align2::LEFT_CENTER,
-        &format!(
-            "QLoRA training memory vs your {} video memory (rule of thumb)",
-            if vram_gb.is_some() { format!("{vram:.0} GB") } else { "4 GB (typical laptop)".to_owned() }
-        ),
-        12.5,
-        TEXT(),
+    let (rect, p) = room(ui, 168.0);
+    let title = format!(
+        "QLoRA training memory vs your {} video memory (rule of thumb)",
+        if vram_gb.is_some() { format!("{vram:.0} GB") } else { "4 GB (typical laptop)".to_owned() }
     );
-    let scale = rect.width().min(560.0) - 160.0;
+    let title_g = p.layout(title, FontId::proportional(12.5), TEXT(), (rect.width() - 4.0).max(40.0));
+    p.galley(Pos2::new(rect.left(), rect.top() + 2.0), title_g, TEXT());
+    let (left, scale, _right) = training_fit_metrics(rect.width());
     let maxgb = (vram * 1.8).max(8.0);
-    let x0 = rect.left() + 120.0;
+    let x0 = rect.left() + left;
     for (i, (name, params)) in [("0.5B (bundled job)", 0.5_f32), ("1.5B", 1.5), ("3B", 3.0), ("7B", 7.0)].iter().enumerate() {
-        let y = rect.top() + 40.0 + i as f32 * 28.0;
+        let y = rect.top() + 44.0 + i as f32 * 28.0;
         let need = qlora_need_gb(*params);
         let f = qlora_fit(*params, vram);
         let color = match f {
@@ -566,7 +657,8 @@ pub fn training_fit(ui: &mut Ui, vram_gb: Option<f32>) {
             TrainFit::Tight => AMBER(),
             TrainFit::No => RED(),
         };
-        label(&p, Pos2::new(rect.left(), y + 10.0), Align2::LEFT_CENTER, name, 12.5, TEXT());
+        let name_g = p.layout((*name).to_owned(), FontId::proportional(12.5), TEXT(), (left - 4.0).max(40.0));
+        p.galley(Pos2::new(rect.left(), y + 10.0 - name_g.size().y / 2.0), name_g, TEXT());
         let track = Rect::from_min_size(Pos2::new(x0, y + 2.0), Vec2::new(scale, 16.0));
         p.rect_filled(track, CornerRadius::same(4), TRACK());
         p.rect_filled(
@@ -576,23 +668,25 @@ pub fn training_fit(ui: &mut Ui, vram_gb: Option<f32>) {
         );
         let vx = x0 + scale * vram / maxgb;
         p.line_segment([Pos2::new(vx, y - 2.0), Pos2::new(vx, y + 22.0)], Stroke::new(1.6_f32, TEXT()));
-        label(
-            &p,
-            Pos2::new(x0 + scale + 10.0, y + 10.0),
-            Align2::LEFT_CENTER,
-            &format!(
-                "≈{need:.1} GB  {}",
-                match f {
-                    TrainFit::Fits => "fits",
-                    TrainFit::Tight => "tight",
-                    TrainFit::No => "does not fit",
-                }
-            ),
-            12.0,
-            color,
+        let fit_txt = format!(
+            "≈{need:.1} GB  {}",
+            match f {
+                TrainFit::Fits => "fits",
+                TrainFit::Tight => "tight",
+                TrainFit::No => "does not fit",
+            }
         );
+        let right_wrap = (rect.right() - (x0 + scale + 8.0)).max(40.0);
+        let fit_g = p.layout(fit_txt, FontId::proportional(12.0), color, right_wrap);
+        p.galley(Pos2::new(x0 + scale + 8.0, y + 10.0 - fit_g.size().y / 2.0), fit_g, color);
     }
-    label(&p, Pos2::new(x0 + scale * vram / maxgb + 4.0, rect.top() + 28.0), Align2::LEFT_CENTER, "your video memory", 10.5, TEXT());
+    let mem_label = "your video memory";
+    let mem_x = x0 + scale * vram / maxgb + 4.0;
+    if mem_x + approx_text_width(mem_label, 10.5) <= rect.right() {
+        label(&p, Pos2::new(mem_x, rect.top() + 32.0), Align2::LEFT_CENTER, mem_label, 10.5, TEXT());
+    } else {
+        label(&p, Pos2::new(x0 + scale * vram / maxgb, rect.top() + 32.0), Align2::CENTER_CENTER, mem_label, 10.5, TEXT());
+    }
 }
 
 #[cfg(test)]
@@ -637,5 +731,70 @@ mod tests {
         // the bundled default job (0.5B) is the one the page says fits
         let (a, b) = (loss_at(0.0), loss_at(1.0));
         assert!(a > b + 1.5, "loss falls: {a} -> {b}");
+    }
+
+    #[test]
+    fn four_box_rows_fit_inside_the_canvas() {
+        for (width, prefer) in [(min_how_models_diagram_width(), 40.0), (480.0, 40.0), (600.0, 40.0), (900.0, 46.0)] {
+            let (gap, bw) = four_box_metrics(width, prefer);
+            let total = 4.0 * bw + 3.0 * gap;
+            assert!(
+                (total - width).abs() < 0.75,
+                "four boxes must fill width without overflow: width={width} gap={gap} bw={bw} total={total}"
+            );
+            assert!(bw >= 1.0 && gap >= 0.0);
+        }
+    }
+
+    #[test]
+    fn training_diagram_geometry_fits_at_minimum_window() {
+        let width = min_how_models_diagram_width();
+        assert!(width >= 580.0, "expected ~600 px content at 720 with rail, got {width}");
+        let origin = Pos2::new(0.0, 0.0);
+        let g = training_geom(origin, width);
+        let canvas = Rect::from_min_size(origin, Vec2::new(g.width, g.height));
+        for (i, b) in g.boxes.iter().enumerate() {
+            assert!(
+                b.left() >= canvas.left() - 0.5 && b.right() <= canvas.right() + 0.5,
+                "box {i} overflows canvas: box={b:?} canvas right={}",
+                canvas.right()
+            );
+            assert!(b.top() >= canvas.top() - 0.5 && b.bottom() <= canvas.bottom() + 0.5, "box {i} vertically outside canvas: box={b:?}");
+        }
+        // Titles that used to paint past the box edge now wrap to inner_wrap.
+        for title in ["Your examples", "The model", "Loss goes down", "Result: a tiny add-on file"] {
+            let unwrapped = approx_text_width(title, 12.5);
+            if unwrapped > g.box_w - 10.0 {
+                assert!(
+                    g.inner_wrap + 8.0 <= g.box_w + 0.5,
+                    "long title {title:?} needs a wrap width inside the box (inner={}, box={})",
+                    g.inner_wrap,
+                    g.box_w
+                );
+            }
+        }
+        // Base-model and loop captions wrap to widths that stay in the canvas.
+        assert!(g.inner_wrap <= g.box_w);
+        assert!(g.loop_wrap <= g.width + 0.5);
+        let loop_txt = "adjust the adapter, repeat (200 steps in the bundled job)";
+        let loop_one_line = approx_text_width(loop_txt, 11.5);
+        if loop_one_line > g.loop_wrap {
+            // Wrapping is required; the wrap width itself must still fit.
+            assert!(g.loop_wrap <= width);
+        }
+        // Wide layout still keeps a comfortable gap.
+        let wide = training_geom(origin, 960.0);
+        assert!(wide.gap >= 24.0 && wide.box_w > g.box_w);
+    }
+
+    #[test]
+    fn training_fit_bars_leave_room_for_side_labels() {
+        let width = min_how_models_diagram_width();
+        let (left, bar, right) = training_fit_metrics(width);
+        assert!((left + bar + right - width).abs() < 1.0 || left + bar + right <= width + 0.5);
+        assert!(left >= 70.0 && right >= 70.0 && bar >= 40.0, "left={left} bar={bar} right={right}");
+        // Longest right-hand caption must be able to wrap into the reserved gutter.
+        let longest = "≈5.4 GB  does not fit";
+        assert!(approx_text_width(longest, 12.0) <= right * 2.2, "right gutter {right} too tight for {longest:?}");
     }
 }

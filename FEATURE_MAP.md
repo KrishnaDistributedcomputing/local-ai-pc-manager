@@ -21,6 +21,7 @@ added, removed or materially changed. Current version: 0.16.2.
 - How it works / Guide panel text is plain language for PC users; `**` and backticks are banned in PageGuide fields (`guide.rs` unit test).
 - Guide architecture diagram offsets arrow labels so “checks” and “confirmed actions” do not sit on the lines.
 - Narrow windows: sidebar collapses to an icon rail below 900 logical px (tooltips and accessible labels); prose pages scroll vertically only; minimum inner size is 720×520; remembered window sizes are clamped to that minimum.
+- How models work diagrams (training, RAG, journey, next-token, context legend, training-fit) scale or wrap to the content width so labels are not clipped at the 720 px minimum with the icon rail (`ai_visuals` geometry tests).
 
 
 ## Changes in 0.16.0
