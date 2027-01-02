@@ -117,6 +117,70 @@ fn loader() -> &'static Mutex<Loader> {
     })
 }
 
+/// Baked light fill in page illustrations (`#f3f3f3`). Matched with a small tolerance so WebP
+/// edges still count as background.
+const ART_BG_RGB: [u8; 3] = [243, 243, 243];
+const ART_BG_TOL: i16 = 18;
+
+fn near_art_bg(c: Color32) -> bool {
+    if c.a() == 0 {
+        return false;
+    }
+    let dr = (i16::from(c.r()) - i16::from(ART_BG_RGB[0])).abs();
+    let dg = (i16::from(c.g()) - i16::from(ART_BG_RGB[1])).abs();
+    let db = (i16::from(c.b()) - i16::from(ART_BG_RGB[2])).abs();
+    dr <= ART_BG_TOL && dg <= ART_BG_TOL && db <= ART_BG_TOL
+}
+
+/// Flood-fills from the image edges: near-`#f3f3f3` background becomes transparent so a dark
+/// banner fill shows through. Light mode still looks the same because the banner behind is
+/// `ART_BG`. Interior art that happens to use a similar grey is left alone.
+pub(crate) fn key_out_art_bg(img: &mut ColorImage) {
+    let w = img.width();
+    let h = img.height();
+    if w == 0 || h == 0 {
+        return;
+    }
+    let mut seen = vec![false; w * h];
+    let mut stack: Vec<(usize, usize)> = Vec::with_capacity(w * 2 + h * 2);
+    for x in 0..w {
+        stack.push((x, 0));
+        if h > 1 {
+            stack.push((x, h - 1));
+        }
+    }
+    for y in 1..h.saturating_sub(1) {
+        stack.push((0, y));
+        if w > 1 {
+            stack.push((w - 1, y));
+        }
+    }
+    let pixels = img.pixels_mut();
+    while let Some((x, y)) = stack.pop() {
+        let i = y * w + x;
+        if seen[i] {
+            continue;
+        }
+        seen[i] = true;
+        if !near_art_bg(pixels[i]) {
+            continue;
+        }
+        pixels[i] = Color32::TRANSPARENT;
+        if x > 0 {
+            stack.push((x - 1, y));
+        }
+        if x + 1 < w {
+            stack.push((x + 1, y));
+        }
+        if y > 0 {
+            stack.push((x, y - 1));
+        }
+        if y + 1 < h {
+            stack.push((x, y + 1));
+        }
+    }
+}
+
 fn decode(bytes: &[u8]) -> Option<([usize; 2], ColorImage)> {
     let img = image::load_from_memory_with_format(bytes, image::ImageFormat::WebP).ok()?.into_rgba8();
     let (w, h) = img.dimensions();
@@ -125,7 +189,9 @@ fn decode(bytes: &[u8]) -> Option<([usize; 2], ColorImage)> {
         return None;
     }
     let size = [w as usize, h as usize];
-    Some((size, ColorImage::from_rgba_unmultiplied(size, img.as_raw())))
+    let mut color = ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+    key_out_art_bg(&mut color);
+    Some((size, color))
 }
 
 impl Loader {
@@ -299,7 +365,7 @@ pub fn banner(ui: &mut Ui, title: &str, subtitle: &str, right: &mut dyn FnMut(&m
     let sub_galley = if subtitle.is_empty() {
         None
     } else {
-        Some(painter.layout(subtitle.to_owned(), FontId::proportional(theme::CAPTION), muted, text_w))
+        Some(painter.layout(subtitle.to_owned(), FontId::proportional(theme::BODY), muted, text_w))
     };
     let mut block_h = title_galley.size().y + sub_galley.as_ref().map_or(0.0, |g| g.size().y + 3.0);
     let buttons_h = 28.0;
@@ -649,6 +715,21 @@ pub fn howto_image(ui: &mut Ui, title: &str) {
 mod tests {
     use super::*;
 
+    /// True when every edge pixel is either transparent or not near the baked light art fill.
+    fn edges_free_of_opaque_art_bg(img: &ColorImage) -> bool {
+        let w = img.width();
+        let h = img.height();
+        if w == 0 || h == 0 {
+            return true;
+        }
+        let px = img.pixels();
+        let check = |x: usize, y: usize| {
+            let c = px[y * w + x];
+            c.a() == 0 || !near_art_bg(c)
+        };
+        (0..w).all(|x| check(x, 0) && check(x, h - 1)) && (0..h).all(|y| check(0, y) && check(w - 1, y))
+    }
+
     #[test]
     fn every_mapped_name_is_a_known_page_file() {
         for t in ["Dashboard", "Guide", "Startup entries", "How local AI works", "Find file or window"] {
@@ -726,5 +807,35 @@ mod tests {
         assert_eq!(p.dest, narrow);
         assert!((p.uv.left() - (1.0 - 300.0 / 360.0)).abs() < 0.001);
         assert_eq!(p.uv.right(), 1.0);
+    }
+
+    #[test]
+    fn art_bg_key_out_clears_edge_fill_and_keeps_interior_colour() {
+        let bg = Color32::from_rgb(ART_BG_RGB[0], ART_BG_RGB[1], ART_BG_RGB[2]);
+        let accent = Color32::from_rgb(0, 120, 212); // lint-colors: allow synthetic art test colour
+        let w = 8usize;
+        let h = 6usize;
+        let mut pixels = vec![bg; w * h];
+        // Opaque “drawing” in the middle that must stay.
+        for y in 2..4 {
+            for x in 3..5 {
+                pixels[y * w + x] = accent;
+            }
+        }
+        let mut img = ColorImage::new([w, h], pixels);
+        assert!(!edges_free_of_opaque_art_bg(&img));
+        key_out_art_bg(&mut img);
+        assert!(edges_free_of_opaque_art_bg(&img), "edges must not keep opaque #f3f3f3");
+        assert_eq!(img.pixels()[2 * w + 3], accent);
+        assert_eq!(img.pixels()[0].a(), 0);
+        assert_eq!(img.pixels()[w - 1].a(), 0);
+    }
+
+    #[test]
+    fn decoded_page_art_has_no_opaque_art_bg_on_edges() {
+        for (name, bytes) in PAGE_ART {
+            let (_, img) = decode(bytes).unwrap_or_else(|| panic!("{name} should decode"));
+            assert!(edges_free_of_opaque_art_bg(&img), "{name}: opaque light fill still on an edge");
+        }
     }
 }

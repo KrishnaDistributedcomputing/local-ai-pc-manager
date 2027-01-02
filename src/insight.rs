@@ -207,7 +207,7 @@ pub fn sentences(cpu: Reading, ram: Reading, cpu_top: Option<&Group>, ram_top: O
             let mut s = format!("Memory: {level}. Averages {:.0}%", st.avg);
             if ram.busy.over > 0 {
                 let freq = if share >= 50.0 { "most of the time" } else { "some of the time" };
-                s.push_str(&format!(", and at {RAM_TIGHT_PCT:.0}% or more {freq}"));
+                s.push_str(&format!(" and stays above {RAM_TIGHT_PCT:.0}% {freq}"));
             }
             s.push('.');
             out.push(s);

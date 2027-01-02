@@ -410,17 +410,18 @@ pub struct UiFonts {
     pub source: &'static str,
 }
 
-/// Tries Segoe UI (variable, then classic). Never panics; returns empty fonts on failure.
+/// Tries Segoe UI (variable, then classic). Always prefers `seguisb.ttf` for the semibold family
+/// when present, because the variable font's default instance is regular weight. Never panics.
 pub fn load_windows_ui_fonts(read: impl Fn(&Path) -> Option<Vec<u8>>) -> UiFonts {
     let win = Path::new(r"C:\Windows\Fonts");
     let var = win.join("SegUIVar.ttf");
-    if let Some(bytes) = read(&var) {
-        return UiFonts { regular: Some(FontData::from_owned(bytes)), semibold: None, source: "segoe-variable" };
-    }
     let ui = win.join("segoeui.ttf");
     let sb = win.join("seguisb.ttf");
-    let regular = read(&ui).map(FontData::from_owned);
     let semibold = read(&sb).map(FontData::from_owned);
+    if let Some(bytes) = read(&var) {
+        return UiFonts { regular: Some(FontData::from_owned(bytes)), semibold, source: "segoe-variable" };
+    }
+    let regular = read(&ui).map(FontData::from_owned);
     if regular.is_some() || semibold.is_some() {
         return UiFonts { regular, semibold, source: "segoe" };
     }
@@ -447,7 +448,14 @@ fn load_fonts(ctx: &egui::Context) {
             if let Some(reg) = ui_fonts.regular {
                 insert(&mut fonts, "segoe-var", reg);
                 prop_first.push("segoe-var");
-                semi_first.push("segoe-var");
+                // Variable default instance is regular; only use it for headings when seguisb is missing.
+                if ui_fonts.semibold.is_none() {
+                    semi_first.push("segoe-var");
+                }
+            }
+            if let Some(sb) = ui_fonts.semibold {
+                insert(&mut fonts, "segoe-ui-semibold", sb);
+                semi_first.push("segoe-ui-semibold");
             }
         }
         "segoe" => {
@@ -1370,13 +1378,27 @@ mod font_loader_tests {
     use std::path::Path;
 
     #[test]
-    fn segoe_variable_preferred_when_present() {
+    fn segoe_variable_still_loads_seguisb_for_headings() {
         let fonts = load_windows_ui_fonts(|p| {
             let name = p.file_name()?.to_str()?;
             match name {
                 "SegUIVar.ttf" => Some(vec![9, 9, 9]),
                 "segoeui.ttf" => Some(vec![1, 2, 3]),
                 "seguisb.ttf" => Some(vec![4, 5, 6]),
+                _ => None,
+            }
+        });
+        assert_eq!(fonts.source, "segoe-variable");
+        assert!(fonts.regular.is_some());
+        assert!(fonts.semibold.is_some(), "headings need seguisb; variable default is regular");
+    }
+
+    #[test]
+    fn segoe_variable_without_seguisb_still_loads() {
+        let fonts = load_windows_ui_fonts(|p| {
+            let name = p.file_name()?.to_str()?;
+            match name {
+                "SegUIVar.ttf" => Some(vec![9, 9, 9]),
                 _ => None,
             }
         });

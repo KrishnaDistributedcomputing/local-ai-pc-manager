@@ -101,10 +101,23 @@ fn the_sentences_say_how_often_when_and_who() {
     let t = s.join("\n");
     assert!(t.contains("CPU: often busy. Above 90% 40% of the time over the last"), "{t}");
     assert!(t.contains("Busiest around 4 PM") || t.contains("Busiest around 5 PM"), "{t}");
-    assert!(t.contains("Memory: usually high. Averages 80%"), "{t}");
+    assert!(t.contains("Memory: usually high. Averages 80%."), "{t}");
+    assert!(!t.contains("stays above"), "{t}");
     assert!(t.contains("Top CPU now: Microsoft Edge (39 processes, 6%)"), "{t}");
     assert!(t.contains("Top memory now: Microsoft Edge, 5.0 GB across 39 processes"), "{t}");
     assert!(!t.contains("this app"));
+}
+
+#[test]
+fn memory_line_reads_naturally_when_often_tight() {
+    let cpu = Reading { busy: Busy { covered: 100, over: 0 }, stat: None, hour: None };
+    let ram = Reading {
+        busy: Busy { covered: 200, over: 150 },
+        stat: Some(crate::usage::Stat { avg: 89.0, peak: 95.0, minutes: 200 }),
+        hour: None,
+    };
+    let t = sentences(cpu, ram, None, None, 32 * GB).join("\n");
+    assert!(t.contains("Memory: usually high. Averages 89% and stays above 85% most of the time."), "{t}");
 }
 
 #[test]

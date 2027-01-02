@@ -548,7 +548,13 @@ impl App {
                     h.col(|ui| head(ui, "PID", false, true));
                     h.col(|ui| head(ui, "CPU", sort == SortBy::Cpu, false));
                     h.col(|ui| head(ui, "Memory", sort == SortBy::Memory, false));
-                    h.col(|ui| head(ui, "Disk I/O", sort == SortBy::Disk, true));
+                    h.col(|ui| {
+                        // A little space before Signature so the two headers do not touch.
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.add_space(10.0);
+                            head(ui, "Disk I/O", sort == SortBy::Disk, false);
+                        });
+                    });
                     h.col(|ui| head(ui, "Signature", false, false));
                 })
                 .body(|body| {
