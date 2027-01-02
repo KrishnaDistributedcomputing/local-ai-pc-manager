@@ -182,7 +182,7 @@ TOOLBOX_DEMO=1 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1600x1000x24" t
 ```
 
 `TOOLBOX_DEMO=1` turns on synthetic CPU, process and security data and a **mock language model**
-(every answer is labelled "DEMO — mock LLM response"; no model or network is contacted).
+(every answer is labelled "Demo — mock model response"; no model or network is contacted).
 `TOOLBOX_DEMO` is **ignored by the Windows build at run time**. Other preview-only variables:
 `TOOLBOX_CONFIG_DIR`, `TOOLBOX_SHOT_DIR`, `TOOLBOX_SHOT_HEIGHT`, `TOOLBOX_PPP`, `TOOLBOX_REPORT_DIR`
 (see [FEATURES.md](FEATURES.md#preview-on-linux-for-design-review)).

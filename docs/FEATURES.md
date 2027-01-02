@@ -200,7 +200,7 @@ TOOLBOX_DEMO=1 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1600x1000x24" t
 ```
 
 Extra environment variables (Linux preview only): `TOOLBOX_DEMO=1` synthetic CPU/process/security data and a
-**mock language model** (every answer is labelled "DEMO — mock LLM response"), `TOOLBOX_CONFIG_DIR=<dir>` settings and agents folder,
+**mock language model** (every answer is labelled "Demo — mock model response"), `TOOLBOX_CONFIG_DIR=<dir>` settings and agents folder,
 `TOOLBOX_SHOT_DIR=<dir>` saves PNGs of every page then exits, `TOOLBOX_SHOT_HEIGHT=<px>` makes the
 window taller for full-page shots, `TOOLBOX_PPP=<n>` forces pixels-per-point, `TOOLBOX_REPORT_DIR=<dir>` is where the preview writes reports. Screenshots in
 `docs/screenshots/` were produced this way (demo data, not real measurements).
