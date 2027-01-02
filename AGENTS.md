@@ -31,6 +31,9 @@ Text style: follow [docs/TEXT_STYLE.md](docs/TEXT_STYLE.md) (Krishna's text styl
     python3 tools/check_docs.py
     python3 tools/test_check_docs.py
     python3 tools/check_registry_files.py
+    python3 tools/check_signing_hygiene.py
+    python3 tools/test_check_signing_hygiene.py
+    python3 tools/make_msix_assets.py --check
     cargo fmt --all -- --check
     cargo clippy --locked --all-targets -- -D warnings
     cargo test --locked

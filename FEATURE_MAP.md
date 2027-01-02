@@ -60,6 +60,14 @@ Deferred in 0.16.0: per-user Startup enable/disable (separate PR); system tray; 
 
 ## Visual refresh (Fluent palette), v0.16.1
 
+### Microsoft Store packaging (MSIX)
+- Feature name: Microsoft Store / MSIX packaging.
+- Purpose: produce an unsigned Store package and `.msixupload` for Partner Center, with Store-safe app gates.
+- Entry point: `.github/workflows/msix.yml` (pull requests and manual dispatch only); `tools/build_msix.ps1`; guide in `docs/MICROSOFT_STORE.md`.
+- Expected behavior: identity comes from `packaging/msix/identity.json` (PLACEHOLDER until Product identity is pasted). Version is `Cargo.toml` as `x.y.z.0`. Assets are generated from `assets/icon.png` by `tools/make_msix_assets.py` and committed under `packaging/msix/Assets/`. The AppxManifest targets `Windows.Desktop` (MinVersion 10.0.17763.0), `runFullTrust`, `Executable=procwell.exe`, `EntryPoint=Windows.FullTrustApplication`. CI builds with `--features store`, packs with `makeappx`, uploads `.msix` / `.msixupload` artifacts, and never publishes. Optional test-PFX signing yields a sideload copy only. App data stays under `%AppData%` / `%LocalAppData%\Windows Toolbox`. Packaged / `store` builds refuse in-app winget installs of other exes and Task Scheduler registration that pins this exe; crash watchdog defaults off and does not spawn when packaged. No self-updater; exe manifest stays `asInvoker`.
+- Acceptance criteria: `makeappx pack` succeeds; `tools/check_signing_hygiene.py` fails if a `.pfx` / `.key` is tracked; `cargo test --features store` covers package-identity gates; WACK absence on hosted runners is documented.
+- Verification: `python3 tools/make_msix_assets.py --check`; `python3 tools/check_signing_hygiene.py`; MSIX workflow artifact `procwell-msix-<sha>`.
+
 ### Windows 11 Fluent colour and density refresh
 - Feature name: Fluent theme palette (light / dark).
 - Purpose: a calm, dense Windows 11 look from the Claude Design prototype Krishna liked — visual only; no feature or behaviour changes.

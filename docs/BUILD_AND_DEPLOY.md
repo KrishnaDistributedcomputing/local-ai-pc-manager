@@ -19,6 +19,7 @@ Contents
 6. [Running the tests and checks](#6-running-the-tests-and-checks)
 7. [Signing](#7-signing)
 8. [Packaging a release](#8-packaging-a-release)
+8b. [Microsoft Store (MSIX)](#8b-microsoft-store-msix)
 9. [SmartScreen](#9-smartscreen)
 10. [Installing and first run](#10-installing-and-first-run)
 11. [Diagnostics: `--diag`, renderers, logs](#11-diagnostics---diag-renderers-logs)
@@ -275,6 +276,13 @@ Pop-Location
 Compress-Archive -Path $d -DestinationPath "$d.zip"
 Get-FileHash "$d.zip" -Algorithm SHA256
 ```
+
+### 8b. Microsoft Store (MSIX)
+
+For Partner Center, use the MSIX pipeline instead of the zip above: `docs/MICROSOFT_STORE.md`,
+`packaging/msix/`, `tools/build_msix.ps1`, and the **MSIX package** GitHub Actions workflow. That path
+builds an unsigned `.msix` / `.msixupload` (the Store re-signs). It does not replace Authenticode
+signing for the portable GitHub Release zip.
 
 Checklist before uploading: the exe passes `tools/check_pe.py`; `Get-AuthenticodeSignature` shows the expected thumbprint; the version in
 `Cargo.toml`, `CHANGELOG.md` and the release tag match; the SHA-256 of the zip is in the release notes.

@@ -487,9 +487,24 @@ pub fn app_config_dir() -> std::path::PathBuf {
     }
     #[cfg(windows)]
     {
-        use windows::Win32::UI::Shell::FOLDERID_RoamingAppData;
+        use windows::Win32::UI::Shell::{FOLDERID_LocalAppData, FOLDERID_RoamingAppData};
         if let Some(s) = known_folder(&FOLDERID_RoamingAppData) {
             return std::path::PathBuf::from(s).join("Windows Toolbox");
+        }
+        // Known-folder lookup can fail under rare profiles; never fall back to the MSIX
+        // install directory ("."), which is read-only under WindowsApps.
+        if let Ok(s) = std::env::var("APPDATA") {
+            if !s.is_empty() {
+                return std::path::PathBuf::from(s).join("Windows Toolbox");
+            }
+        }
+        if let Some(s) = known_folder(&FOLDERID_LocalAppData) {
+            return std::path::PathBuf::from(s).join("Windows Toolbox");
+        }
+        if let Ok(s) = std::env::var("LOCALAPPDATA") {
+            if !s.is_empty() {
+                return std::path::PathBuf::from(s).join("Windows Toolbox");
+            }
         }
     }
     std::path::PathBuf::from(".")

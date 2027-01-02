@@ -4,3 +4,5 @@ POST GET PUT DELETE   # HTTP methods
 PATH                  # the PATH environment variable
 RAMMap                # Microsoft Sysinternals tool name
 SYSTEM                # Modelfile keyword
+WACK                  # Windows App Certification Kit
+CN                    # X.509 certificate common-name prefix (Partner Center publisher)

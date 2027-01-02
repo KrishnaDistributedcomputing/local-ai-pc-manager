@@ -448,6 +448,9 @@ fn schtasks(args: &[String]) -> Result<String, String> {
 
 /// Registers (or updates) the agent's user-level scheduled task. Not elevated (no /RL HIGHEST).
 pub fn register_task(agent: &Agent) -> Result<String, String> {
+    if let Some(why) = crate::package_identity::refuse_scheduled_agent_reason(crate::package_identity::store_restrictions_active()) {
+        return Err(why.to_owned());
+    }
     #[cfg(windows)]
     {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?.display().to_string();
@@ -632,5 +635,18 @@ mod tests {
         assert_eq!(headless(&["x".into()]), None);
         assert_eq!(headless(&["x".into(), "--run-agent".into(), "a".into()]), None);
         assert_eq!(headless(&["x".into(), "--run-agent".into(), "../evil".into(), "--headless".into()]), Some(2));
+    }
+
+    #[test]
+    fn store_build_refuses_scheduled_agent_registration() {
+        let prev = std::env::var_os("TOOLBOX_FORCE_PACKAGED");
+        std::env::set_var("TOOLBOX_FORCE_PACKAGED", "1");
+        let a = Agent { id: "daily-health".into(), schedule: Schedule::Daily { hour: 8, minute: 0 }, ..Agent::default() };
+        let err = register_task(&a).unwrap_err();
+        assert!(err.contains("Microsoft Store"), "{err}");
+        match prev {
+            Some(v) => std::env::set_var("TOOLBOX_FORCE_PACKAGED", v),
+            None => std::env::remove_var("TOOLBOX_FORCE_PACKAGED"),
+        }
     }
 }

@@ -68,6 +68,9 @@ pub fn install(id: &str, progress: &Arc<Mutex<String>>) -> Result<String, String
     use std::io::Read;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
+    if let Some(why) = crate::package_identity::refuse_exe_install_reason(crate::package_identity::store_restrictions_active()) {
+        return Err(why.to_owned());
+    }
     let set = |t: &str| {
         if let Ok(mut g) = progress.lock() {
             *g = t.to_owned();
@@ -159,5 +162,17 @@ mod tests {
         assert_eq!(last_line("Downloading\rInstalling 10%\r\n   \r\n"), Some("Installing 10%".to_owned()));
         assert_eq!(last_line("\r\n\r\n"), None);
         assert!(clean_progress(&"x".repeat(500)).chars().count() <= 102);
+    }
+
+    #[test]
+    fn store_build_refuses_install() {
+        let prev = std::env::var_os("TOOLBOX_FORCE_PACKAGED");
+        std::env::set_var("TOOLBOX_FORCE_PACKAGED", "1");
+        let err = install(COPILOT_ID, &Arc::new(Mutex::new(String::new()))).unwrap_err();
+        assert!(err.contains("Microsoft Store"), "{err}");
+        match prev {
+            Some(v) => std::env::set_var("TOOLBOX_FORCE_PACKAGED", v),
+            None => std::env::remove_var("TOOLBOX_FORCE_PACKAGED"),
+        }
     }
 }

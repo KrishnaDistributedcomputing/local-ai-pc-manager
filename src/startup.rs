@@ -378,10 +378,13 @@ pub fn run() -> Result<(), eframe::Error> {
             while !crate::perf::first_frame_done() {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
-            if crate::heal::HealSettings::load().watchdog {
+            let settings = crate::heal::HealSettings::load();
+            if crate::package_identity::watchdog_spawn_allowed(settings.watchdog, crate::package_identity::store_restrictions_active()) {
                 if let Err(e) = crate::watchdog::spawn_helper() {
                     diag(&e);
                 }
+            } else if settings.watchdog && crate::package_identity::store_restrictions_active() {
+                diag("crash watchdog left off in the Microsoft Store / packaged build");
             }
             crate::perf::mark("watchdog started (after first frame)");
         });
