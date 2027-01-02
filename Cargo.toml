@@ -86,6 +86,13 @@ features = [
     "System",
 ]
 
+[features]
+default = []
+# Microsoft Store / MSIX build: disables crash-watchdog-by-default and gates Store-hostile
+# actions (winget install of other exes, Task Scheduler registration that pins this exe path).
+# The MSIX CI job builds with this feature. Runtime package identity is also checked.
+store = []
+
 [dev-dependencies]
 # Property-based fuzz tests for the parsers (src/fuzz_tests.rs). Run more cases with
 # PROPTEST_CASES=20000 cargo test --release fuzz_

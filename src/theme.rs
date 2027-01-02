@@ -111,9 +111,23 @@ pub fn appearance_path() -> std::path::PathBuf {
     }
     #[cfg(windows)]
     {
-        use windows::Win32::UI::Shell::FOLDERID_LocalAppData;
+        use windows::Win32::UI::Shell::{FOLDERID_LocalAppData, FOLDERID_RoamingAppData};
         if let Some(s) = crate::cmd::known_folder(&FOLDERID_LocalAppData) {
             return std::path::PathBuf::from(s).join("Windows Toolbox").join("appearance.txt");
+        }
+        // Never write next to the exe (MSIX package dir is read-only).
+        if let Ok(s) = std::env::var("LOCALAPPDATA") {
+            if !s.is_empty() {
+                return std::path::PathBuf::from(s).join("Windows Toolbox").join("appearance.txt");
+            }
+        }
+        if let Some(s) = crate::cmd::known_folder(&FOLDERID_RoamingAppData) {
+            return std::path::PathBuf::from(s).join("Windows Toolbox").join("appearance.txt");
+        }
+        if let Ok(s) = std::env::var("APPDATA") {
+            if !s.is_empty() {
+                return std::path::PathBuf::from(s).join("Windows Toolbox").join("appearance.txt");
+            }
         }
         std::path::PathBuf::from("appearance.txt")
     }

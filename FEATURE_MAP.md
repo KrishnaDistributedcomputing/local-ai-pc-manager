@@ -22,6 +22,14 @@ added, removed or materially changed. Current version: 0.16.2.
 - Guide architecture diagram offsets arrow labels so “checks” and “confirmed actions” do not sit on the lines.
 - Narrow windows: sidebar collapses to an icon rail below 900 logical px (tooltips and accessible labels); prose pages scroll vertically only; minimum inner size is 720×520; remembered window sizes are clamped to that minimum.
 
+## Microsoft Store packaging (MSIX), v0.16.2
+
+- Feature name: Microsoft Store / MSIX packaging.
+- Purpose: produce an unsigned Store package and `.msixupload` for Partner Center, with Store-safe app gates.
+- Entry point: `.github/workflows/msix.yml` (pull requests and manual dispatch only); `tools/build_msix.ps1`; guide in `docs/MICROSOFT_STORE.md`.
+- Expected behavior: identity comes from `packaging/msix/identity.json` (PLACEHOLDER until Product identity is pasted). Version is `Cargo.toml` as `x.y.z.0` (0.16.2.0 on this branch). Assets are generated from `assets/icon.png` by `tools/make_msix_assets.py` and committed under `packaging/msix/Assets/`. The AppxManifest targets `Windows.Desktop` (MinVersion 10.0.17763.0), `runFullTrust`, `Executable=procwell.exe`, `EntryPoint=Windows.FullTrustApplication`. CI builds with `--features store`, packs with `makeappx`, uploads `.msix` / `.msixupload` artifacts, and never publishes. Optional test-PFX signing yields a sideload copy only. App data stays under `%AppData%` / `%LocalAppData%\Windows Toolbox` (including `window.txt` from `winplace.rs`). Packaged / `store` builds refuse in-app winget installs of other exes and Task Scheduler registration that pins this exe; crash watchdog defaults off and does not spawn when packaged. No self-updater; exe manifest stays `asInvoker`.
+- Acceptance criteria: `makeappx pack` succeeds; `tools/check_signing_hygiene.py` fails if a `.pfx` / `.key` is tracked; `cargo test --features store` covers package-identity gates; WACK absence on hosted runners is documented.
+- Verification: `python3 tools/make_msix_assets.py --check`; `python3 tools/check_signing_hygiene.py`; MSIX workflow artifact `procwell-msix-<sha>`.
 
 ## Changes in 0.16.0
 

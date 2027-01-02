@@ -395,7 +395,8 @@ impl App {
         let is_default = self.agents.settings.default_provider == ProviderKind::Copilot;
         let (mut install, mut sign_in, mut use_it, mut copy) = (false, false, false, false);
         let (mut save_token, mut remove_token) = (false, false);
-        let winget = crate::winget::winget_path().is_some() || llm::demo_mode();
+        let store_blocked = crate::package_identity::store_restrictions_active();
+        let winget = !store_blocked && (crate::winget::winget_path().is_some() || llm::demo_mode());
         let progress = self.agents.install_prog.lock().map(|g| g.clone()).unwrap_or_default();
         let elapsed = self.agents.copilot_install_at.map_or(0, |t| t.elapsed().as_secs());
         card(ui, |ui| {
@@ -432,17 +433,23 @@ impl App {
                     {
                         install = true;
                     }
-                    if !winget {
+                    if store_blocked {
+                        ui.label(caption(
+                            "The Microsoft Store build cannot install other programs. Install the CLI yourself, then return here.",
+                        ));
+                    } else if !winget {
                         ui.label(caption("winget was not found on this PC"));
                     }
                 });
-                if !winget {
+                if !store_blocked && !winget {
                     ui.horizontal(|ui| {
                         ui.label(caption("Install “App Installer” from the Microsoft Store, or run:"));
                         ui.label(num("npm install -g @github/copilot"));
                     });
-                } else if let Some(Err(e)) = self.agents.copilot_install.data.as_ref().map(|r| r.as_ref().map(|_| ())) {
-                    ui.add(egui::Label::new(RichText::new(format!("{} {e}", icon::WARNING)).color(RED()).size(12.5)).wrap());
+                } else if !store_blocked {
+                    if let Some(Err(e)) = self.agents.copilot_install.data.as_ref().map(|r| r.as_ref().map(|_| ())) {
+                        ui.add(egui::Label::new(RichText::new(format!("{} {e}", icon::WARNING)).color(RED()).size(12.5)).wrap());
+                    }
                 }
                 if let Some(s) = &st {
                     ui.label(caption(copilot_short(s)));

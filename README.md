@@ -503,6 +503,8 @@ Chat, agents and Know my PC). No installer and no administrator rights: one file
 `%AppData%\Windows Toolbox`. The full compile guide, with checks and signing using **your own** certificate, is in
 [docs/BUILDING.md](docs/BUILDING.md).
 
+Microsoft Store (MSIX) packaging is documented in [docs/MICROSOFT_STORE.md](docs/MICROSOFT_STORE.md).
+
 ### On Windows (native)
 
 Install [Rust](https://rustup.rs) (accept the default `stable-x86_64-pc-windows-msvc`), or `winget install Rustlang.Rustup`, plus

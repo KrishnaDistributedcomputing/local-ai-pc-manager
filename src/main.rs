@@ -85,6 +85,9 @@ mod netconn_win;
 mod office;
 mod office_page;
 mod pace;
+mod package_identity;
+#[cfg(windows)]
+mod package_identity_win;
 mod pages;
 mod perf;
 mod pick;

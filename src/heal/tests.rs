@@ -288,6 +288,7 @@ fn settings_are_clamped_and_cleaned() {
     let json = serde_json::to_string(&HealSettings::default()).unwrap();
     assert_eq!(serde_json::from_str::<HealSettings>(&json).unwrap(), HealSettings::default());
     assert_eq!(serde_json::from_str::<HealSettings>("{}").unwrap(), HealSettings::default());
+    assert_eq!(HealSettings::default().watchdog, !cfg!(feature = "store"));
 }
 
 // ---------------------------------------------------------------- cooldown and retries

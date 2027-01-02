@@ -245,7 +245,8 @@ impl Default for HealSettings {
             disk_min_gb: 10,
             disk_min_pct: 10,
             ignore_services: Vec::new(),
-            watchdog: true,
+            // Store builds default the keep-alive helper off; portable builds keep it on.
+            watchdog: !cfg!(feature = "store"),
         }
     }
 }

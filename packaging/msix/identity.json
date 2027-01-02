@@ -1,0 +1,9 @@
+{
+  "_comment": "Copy Identity Name, Publisher (CN=...) and Publisher display name from Partner Center → Product identity. Do not invent values; the Store rejects a mismatch.",
+  "identity_name": "PLACEHOLDER.Publisher.Procwell",
+  "publisher": "CN=PLACEHOLDER-PARTNER-CENTER-PUBLISHER-ID",
+  "publisher_display_name": "PLACEHOLDER Publisher Display Name",
+  "display_name": "Procwell",
+  "description": "Know what's running on your PC, and fix it safely.",
+  "application_id": "App"
+}

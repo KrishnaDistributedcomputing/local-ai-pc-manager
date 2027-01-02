@@ -10,9 +10,13 @@
 *.dll
 *.pdb
 *.msi
+*.msix
+*.msixupload
+*.appxsym
 *.zip
 *.7z
 *.tar.gz
+/packaging/msix/out/
 
 # Signing material: keys, certificates with private parts, passwords. These live OUTSIDE the repository.
 *.pfx
