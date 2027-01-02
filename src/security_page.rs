@@ -133,7 +133,7 @@ impl App {
                             }
                             if ui
                                 .button(format!("{}  Explain this", icon::SPARKLE))
-                                .on_hover_text("Ask the AI chat what this result means, whether it is safe and whether to worry")
+                                .on_hover_text("Ask Chat what this result means, whether it is safe and whether to worry")
                                 .clicked()
                             {
                                 explain = Some(crate::explain::finding(c));
@@ -158,7 +158,7 @@ impl App {
                                         if (startup || d.sev != Sev::Info)
                                             && ui
                                                 .small_button(format!("{} Explain", icon::SPARKLE))
-                                                .on_hover_text("Ask the AI chat about this line")
+                                                .on_hover_text("Ask Chat about this line")
                                                 .clicked()
                                         {
                                             explain = Some(crate::explain::finding_detail(c, d));

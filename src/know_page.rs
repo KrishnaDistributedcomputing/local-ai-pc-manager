@@ -371,7 +371,12 @@ impl App {
                         .color(AMBER())
                         .family(theme::semibold_family()),
                 );
-                ui.add(egui::Label::new(muted("Ollama is the free program that runs AI models locally. Install it, open it once, and this page notices by itself.")).wrap());
+                ui.add(
+                    egui::Label::new(muted(
+                        "Ollama is the free program that runs models locally. Install it, open it once, and this page notices by itself.",
+                    ))
+                    .wrap(),
+                );
                 ui.horizontal_wrapped(|ui| {
                     if primary_button(ui, true, format!("{}  Get Ollama (ollama.com)", icon::ARROW_SQUARE_OUT)).clicked() {
                         self.status = match crate::cmd::open_uri("https://ollama.com/download") {

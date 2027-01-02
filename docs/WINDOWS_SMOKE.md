@@ -1,4 +1,4 @@
-# Windows smoke checklist (v0.16.1 preview)
+# Windows smoke checklist (v0.16.2 preview)
 
 Owner-run verification on a real Windows 10/11 PC. Linux CI and `cargo-xwin` cannot close these items. Record build SHA, account type (standard / admin), and pass/fail with a short note.
 

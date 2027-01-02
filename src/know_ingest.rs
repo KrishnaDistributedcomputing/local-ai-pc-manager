@@ -1999,9 +1999,7 @@ impl Worker {
             return Ok(());
         }
         if !crate::llm::validate_base_url(&ol.base_url)?.local {
-            return Err(
-                "Know my PC only uses an Ollama server on this PC for embeddings (change the Ollama address in AI providers)".to_owned()
-            );
+            return Err("Know my PC only uses an Ollama server on this PC for embeddings (change the Ollama address in Models)".to_owned());
         }
         let installed = crate::llm::ollama_models(ol)?;
         let Some(model) = crate::llm::pick_installed(&cfg.model, &installed) else {

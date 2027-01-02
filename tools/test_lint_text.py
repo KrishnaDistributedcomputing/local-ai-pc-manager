@@ -183,6 +183,44 @@ class LintTextTests(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("src/a.rs:1:all-caps: error", r.stdout)
 
+    def test_branding_ai_readme_title_and_first_paragraph(self):
+        bad = make_root({
+            "README.md": "# Procwell AI Manager\n\nAn AI desktop app for your PC.\n\nLater AI is fine here.\n",
+            "src/a.rs": 'fn ui(ui: &mut Ui) { ui.label("Hello"); }\n',
+        })
+        self.assertGreaterEqual(count(bad, "branding-ai", "error"), 2)
+        good = make_root({
+            "README.md": (
+                "# Procwell\n\n"
+                "Know exactly what is running on your PC, and fix it safely.\n\n"
+                "Chat is optional. It uses a model you choose.\n"
+            ),
+            "src/a.rs": 'fn ui(ui: &mut Ui) { ui.label("Hello"); }\n',
+        })
+        self.assertEqual(count(good, "branding-ai"), 0)
+
+    def test_branding_ai_extension_and_server_description(self):
+        bad = make_root({
+            "README.md": "# Procwell\n\nOutcome first copy here.\n",
+            "vscode-extension/package.json": (
+                '{"displayName":"Procwell AI","description":"Other AI tools ask about your PC.","version":"0.0.1"}\n'
+            ),
+            "server.json": '{"description":"Read-only view of your Windows PC for AI assistants.","version":"0.0.1"}\n',
+            "src/a.rs": 'fn ui(ui: &mut Ui) { ui.label("Hello"); }\n',
+        })
+        self.assertEqual(count(bad, "branding-ai", "error"), 3)
+        good = make_root({
+            "README.md": "# Procwell\n\nOutcome first copy here.\n",
+            "vscode-extension/package.json": (
+                '{"displayName":"Procwell","description":"See what is using your Windows PC in VS Code.","version":"0.0.1"}\n'
+            ),
+            "server.json": (
+                '{"description":"Read-only view of your Windows PC for assistants: processes and status.","version":"0.0.1"}\n'
+            ),
+            "src/a.rs": 'fn ui(ui: &mut Ui) { ui.label("Hello"); }\n',
+        })
+        self.assertEqual(count(good, "branding-ai"), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

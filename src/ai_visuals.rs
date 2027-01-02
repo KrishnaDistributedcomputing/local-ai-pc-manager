@@ -1,4 +1,4 @@
-//! Painter-drawn diagrams for "How local AI works". Each one is a picture with at most a few
+//! Painter-drawn diagrams for "How models work". Each one is a picture with at most a few
 //! words in it; the page puts one short caption under it. The moving parts only animate while the
 //! page is on screen. Numbers that are only there to show an idea are marked as illustrations.
 
@@ -158,7 +158,7 @@ fn token_row(ui: &mut Ui, caption: &str, tokens: &[&str]) {
 }
 
 pub fn tokens(ui: &mut Ui) {
-    token_row(ui, "A sentence", &["Local", " AI", " runs", " on", " your", " PC", "."]);
+    token_row(ui, "A sentence", &["Local", " model", " runs", " on", " your", " PC", "."]);
     token_row(ui, "A rare word is cut into pieces", &["Un", "believ", "ably", " fast"]);
 }
 

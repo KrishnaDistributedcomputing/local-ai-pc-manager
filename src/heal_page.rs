@@ -358,7 +358,7 @@ impl App {
                                         }
                                         if ui
                                             .button(format!("{}  Explain", icon::SPARKLE))
-                                            .on_hover_text("Ask the AI chat to explain this in plain English")
+                                            .on_hover_text("Open Chat to explain this in plain English")
                                             .clicked()
                                         {
                                             explain = true;
@@ -393,7 +393,7 @@ impl App {
                                     }
                                     if ui
                                         .button(format!("{}  Explain", icon::SPARKLE))
-                                        .on_hover_text("Ask the AI chat to explain this in plain English")
+                                        .on_hover_text("Open Chat to explain this in plain English")
                                         .clicked()
                                     {
                                         explain = true;
@@ -433,7 +433,7 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .button(format!("{}  Explain", icon::SPARKLE))
-                    .on_hover_text("Ask the AI chat to explain this timeline in plain English")
+                    .on_hover_text("Open Chat to explain this timeline in plain English")
                     .clicked()
                 {
                     let f = crate::explain::heal(&self.heal.engine, now);

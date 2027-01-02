@@ -1,5 +1,5 @@
 //! UI for the AUTOMATE pages: Agents (list, result, editor, history, approval queue), Chat with
-//! your PC, and AI providers (settings). The work itself happens in `agent_runner` on worker
+//! your PC, and Models (settings). The work itself happens in `agent_runner` on worker
 //! threads; this file only shows state and turns clicks into requests.
 
 #![forbid(unsafe_code)]
@@ -72,7 +72,7 @@ pub struct AgentsState {
     pub install_prog: std::sync::Arc<std::sync::Mutex<String>>,
     /// When settings were last saved, for the “Saved” tick.
     pub saved_at: Option<Instant>,
-    /// Open/closed state of the AI providers page sections.
+    /// Open/closed state of the Models page sections.
     pub open: [bool; 6],
     pub key_input: String,
     pub token_input: String,
@@ -372,7 +372,7 @@ impl App {
     pub(crate) fn agents_ui(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         ui.spacing_mut().item_spacing.y = 14.0;
         let mut new_agent = false;
-        page_header(ui, icon::ROBOT, "Agents", "Scheduled checks: read-only data in, an AI model's summary and suggestions out", |ui| {
+        page_header(ui, icon::ROBOT, "Agents", "Scheduled checks: read-only data in, a model's summary and suggestions out", |ui| {
             if primary_button(ui, true, format!("{}  New agent", icon::PLUS)).clicked() {
                 new_agent = true;
             }
@@ -442,7 +442,7 @@ impl App {
                     )));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button(format!("{}  AI providers", icon::PLUGS_CONNECTED)).clicked() {
+                    if ui.button(format!("{}  Models", icon::PLUGS_CONNECTED)).clicked() {
                         self.tab = Tab::AgentSettings;
                     }
                     if ui.button(format!("{}  Chat with your PC", icon::CHAT_CIRCLE_DOTS)).clicked() {

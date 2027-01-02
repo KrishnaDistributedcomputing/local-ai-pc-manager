@@ -42,7 +42,13 @@ RULES = {
     "font-size": "Body text is 14-16 px; no text outside 11-40 px.",
     "font-family": "No decorative, script or novelty fonts.",
     "text-size-adjustable": "The user can change the text size (a zoom or text scale setting).",
+    "branding-ai": "Branding surfaces must not use AI as a headline or product pitch "
+                   "(README title/first paragraph, extension displayName/description, "
+                   "server.json description).",
 }
+
+# Word-boundary "AI" used as branding hype (not "Local AI PC Manager" historical names elsewhere).
+AI_WORD_RE = re.compile(r"(?<![A-Za-z0-9])AI(?![A-Za-z0-9])")
 
 DEFAULT_ACRONYMS = """
 CPU GPU RAM MCP USB SSD HDD DNS TCP UDP VPN JSON CSV PDF API URL SHA MSIX UAC BIOS NTFS
@@ -665,6 +671,98 @@ def load_acronyms(root):
     return {a.upper() for a in acr}
 
 
+def _strip_md_noise(text: str) -> str:
+    """Drop badges/images/links markup so branding checks read plain words."""
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text)
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"`[^`]*`", " ", text)
+    text = re.sub(r"<[^>]+>", " ", text)
+    return text
+
+
+def readme_title_and_first_paragraph(text: str):
+    """Return (title_line_no, title, first_para_line_no, first_para) from README.md."""
+    lines = text.splitlines()
+    title = ""
+    title_ln = 1
+    i = 0
+    while i < len(lines):
+        ln = lines[i].strip()
+        if ln.startswith("# "):
+            title = _strip_md_noise(ln[2:].strip())
+            title_ln = i + 1
+            i += 1
+            break
+        i += 1
+    # First non-empty paragraph after the title (skip blank lines and HTML comments).
+    para_lines = []
+    para_ln = None
+    while i < len(lines):
+        raw = lines[i]
+        s = raw.strip()
+        if not s or s.startswith("<!--"):
+            if para_lines:
+                break
+            i += 1
+            continue
+        if s.startswith("#"):
+            break
+        if para_ln is None:
+            para_ln = i + 1
+        para_lines.append(s)
+        i += 1
+        # Paragraph ends at blank line.
+        if i < len(lines) and not lines[i].strip():
+            break
+    para = _strip_md_noise(" ".join(para_lines))
+    return title_ln, title, para_ln or title_ln, para
+
+
+def check_branding_surfaces(ck: Checker, root: str) -> None:
+    """Fail if branding surfaces pitch the product as AI."""
+    import json
+
+    readme = os.path.join(root, "README.md")
+    if os.path.exists(readme):
+        with open(readme, encoding="utf-8") as f:
+            text = f.read()
+        title_ln, title, para_ln, para = readme_title_and_first_paragraph(text)
+        if AI_WORD_RE.search(title):
+            ck.add(readme, title_ln, "branding-ai", "error",
+                   "README title must not use AI as branding; lead with the outcome")
+        if AI_WORD_RE.search(para):
+            ck.add(readme, para_ln, "branding-ai", "error",
+                   "README first paragraph must not use AI as branding; put the optional "
+                   "model line lower down")
+
+    pkg = os.path.join(root, "vscode-extension", "package.json")
+    if os.path.exists(pkg):
+        try:
+            with open(pkg, encoding="utf-8") as f:
+                data = json.loads(f.read())
+        except Exception as e:  # noqa: BLE001 — surface parse failures as lint
+            ck.add(pkg, 1, "branding-ai", "error", f"could not parse package.json: {e}")
+            data = {}
+        for key in ("displayName", "description"):
+            val = data.get(key) or ""
+            if AI_WORD_RE.search(val):
+                ck.add(pkg, 1, "branding-ai", "error",
+                       f"vscode-extension package.json {key} must not use AI as branding")
+
+    srv = os.path.join(root, "server.json")
+    if os.path.exists(srv):
+        try:
+            with open(srv, encoding="utf-8") as f:
+                data = json.loads(f.read())
+        except Exception as e:  # noqa: BLE001
+            ck.add(srv, 1, "branding-ai", "error", f"could not parse server.json: {e}")
+            data = {}
+        desc = data.get("description") or ""
+        if AI_WORD_RE.search(desc):
+            ck.add(srv, 1, "branding-ai", "error",
+                   "server.json description must not use AI as branding")
+
+
 def run(root):
     ck = Checker(root, load_acronyms(root))
     src_dir = os.path.join(root, "src")
@@ -677,6 +775,7 @@ def run(root):
         if os.path.exists(p):
             check_markdown(ck, p)
     check_text_size_setting(ck, root)
+    check_branding_surfaces(ck, root)
     ck.findings.sort(key=lambda f: (f.path, f.line, f.rule, f.message))
     return ck.findings
 

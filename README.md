@@ -1,11 +1,17 @@
 # Procwell [![Beta](https://img.shields.io/badge/status-beta-orange)](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager)
 
-*Formerly **Process Manager**, **Local AI PC Manager** and, before that, **Windows Toolbox**.* A single-file Windows desktop app (Rust, egui) that watches, checks and explains **your own PC**.
-It can also use **local AI models** (Ollama) to do it privately: chat about your PC, ask questions of your own files, and run scheduled
-AI "agents".
+**Know exactly what's running on your PC, and fix it safely.**
 
-It manages **this PC only**: no server, no installed service, no driver, no telemetry. Everything is read-only until you click an
-action and confirm it.
+Tell lookalike processes apart, see what's eating your disk, and undo any cleanup.
+
+*Formerly **Process Manager**, **Local AI PC Manager** and, before that, **Windows Toolbox**.*
+
+Procwell is a single-file Windows desktop app (Rust, egui) for **this PC only**. There is no server, no installed service, no driver and no telemetry. Everything is read-only until you click an action and confirm it.
+
+- Tells same-name processes apart by path and signature.
+- Keeps cleanup safe and reversible, with a preview and Put back.
+- One app for processes, disk usage, startup items, services, scheduled tasks, battery, network and a security score.
+- Offers read-only MCP tools for Claude Desktop and VS Code.
 
 **New to Procwell? Read the [Procwell Help Guide](docs/HELP.md)**: download, first run, a tour of every page, common tasks, safety and privacy, troubleshooting.
 
@@ -17,7 +23,7 @@ action and confirm it.
 > uninstalling programs or cleaning files.
 
 <p align="center">
-  <img src="docs/images/hero.png" alt="Procwell: dashboard and Chat with your PC" width="1000"><br>
+  <img src="docs/images/hero.png" alt="Procwell dashboard on a Windows PC" width="1000"><br>
   <sub>Demo build with simulated data. The names, files and numbers in all screenshots are made up.</sub>
 </p>
 
@@ -50,8 +56,12 @@ The result should be `2c9c7595f0ed71eec4310d8e5a0f41b9eca6b907d927ec544d868dcec9
 | **Monitor** | Dashboard. Processes (priority, end, tree, details, signatures, find DLL, suspend/resume, end tree, live per-process charts). **Network** (TCP/UDP endpoints per process). System Monitor (live charts and per-core heatmap), **Visualize** (process bubble map and CPU core heatmap), **Memory** (breakdown and treemap), **Battery** (charge, health, wear, cycles, rate, time left, 24 h / 7 day chart) |
 | **Manage this PC** | Inventory, Software, **Duplicate apps** (safe removal), Patches, Services, Event Logs, Scheduled Tasks, **Startup entries** (read-only, with signatures), **Disk usage** (folder sizes as a treemap), **Find file or window** (who has a file open, which program owns a window) |
 | **Security** | Read-only security score (Defender, firewall, updates, start-up items), **Trust check** (unsigned or invalid signatures, optional VirusTotal hash lookup), Reports you can keep or print |
-| **Automate (AI)** | **Agents** (scheduled checks with a model's summary, actions wait for your approval), **Chat with your PC**, **Know my PC** (private index of folders you choose), **AI providers**, **How local AI works**, **Self-healing** |
+| **Automate** | **Agents** (scheduled checks with a model's summary, actions wait for your approval), **Chat with your PC**, **Know my PC** (private index of folders you choose), **Models**, **How models work**, **Self-healing** |
 | **Tools** | Launch (browsers and Microsoft Office with safe mode and recent files), Guide |
+
+### Optional: Chat, models and agents
+
+Chat, **Explain this**, scheduled agents and **Know my PC** knowledge search are optional. They use a model you choose: Ollama on this PC (preferred), GitHub Copilot, or an OpenAI-compatible service. Usernames, paths and secrets are removed before anything is sent. Cloud providers receive that cleaned-up text. Everything else works with no model.
 
 ## Screenshots
 
@@ -91,7 +101,7 @@ All of these are from the Linux design preview (`TOOLBOX_DEMO=1`) of v0.9.8. The
 <td><img src="docs/screenshots/know-chat.png" alt="Answer from your own files with sources"><br><sub>Know my PC: answers cite the file they came from</sub></td>
 </tr>
 <tr>
-<td><img src="docs/screenshots/ai-settings.png" alt="AI providers page"><br><sub>AI providers: local (Ollama) or cloud, labelled</sub></td>
+<td><img src="docs/screenshots/ai-settings.png" alt="Models page"><br><sub>Models: Ollama on this PC or a labelled cloud provider</sub></td>
 <td><img src="docs/images/feedback-rating.png" alt="Feedback and issues page with a Feedback report and a 4 of 5 rating"><br><sub>Feedback &amp; issues: type, title, rating, and a preview of exactly what will be sent</sub></td>
 </tr>
 </table>
@@ -218,9 +228,9 @@ flowchart TD
   Files["Answers written from your files"] --> Block["Never reach this path: file text is untrusted"]
 ```
 
-## Use with AI assistants
+## MCP and assistants
 
-Procwell is also an **MCP server** (`procwell.exe --mcp`), so an AI assistant can look at your PC with real, redacted data: *why is it slow, how is the battery, what starts with Windows, what is running right now*. It is **read-only by default**. It has 24 read tools, including `snapshot_processes` (v0.11.0), which returns every running process as JSON or a Markdown report, and, new in v0.12.0, `process_modules`, `find_dll`, `process_signatures`, `network_endpoints` and `startup_entries`, plus, new in v0.14.0, `memory_breakdown`, `disk_usage`, `who_uses_file` and `trust_check`. See [docs/MCP.md](docs/MCP.md) for the full list.
+Procwell is also an **MCP server** (`procwell.exe --mcp`), so an assistant or MCP client can look at your PC with real, redacted data: *why is it slow, how is the battery, what starts with Windows, what is running right now*. It is **read-only by default**. It has 24 read tools, including `snapshot_processes` (v0.11.0), which returns every running process as JSON or a Markdown report, and, new in v0.12.0, `process_modules`, `find_dll`, `process_signatures`, `network_endpoints` and `startup_entries`, plus, new in v0.14.0, `memory_breakdown`, `disk_usage`, `who_uses_file` and `trust_check`. See [docs/MCP.md](docs/MCP.md) for the full list.
 
 In the steps below, replace `C:\Tools\procwell.exe` with the place where you saved the program (use the full path; in JSON files double every backslash). New to Procwell? Start with the [Help Guide](docs/HELP.md).
 
@@ -281,7 +291,7 @@ The **VS Code extension** (`vscode-extension/`, in this repository): activity-ba
 
 ## Headless process snapshots (v0.11.0)
 
-`procwell.exe --snapshot` captures **every running process** as a JSON file and a Markdown report and exits, with no window. It is made for scripts and AI agents that monitor a PC without a person at the screen.
+`procwell.exe --snapshot` captures **every running process** as a JSON file and a Markdown report and exits, with no window. It is made for scripts and agents that monitor a PC without a person at the screen.
 
 ```
 procwell.exe --snapshot [--format json|md|both] [--out <folder>] [--stdout]
@@ -335,7 +345,7 @@ Self-healing (these open the form with the message filled in).
 
 - **Type:** Bug, Idea, Question or Feedback. A title and a description; bugs also take *steps to reproduce*; feedback takes an optional 1-5 rating.
 - **Include system details** (off by default, and you can edit the text first): app version, Windows version and build, CPU, RAM, GPU name, VRAM
-  and driver, the page you were on, the AI provider and model name, and the newest 10 self-healing log lines.
+  and driver, the page you were on, the model provider and model name, and the newest 10 self-healing log lines.
 - **Redacted before you see it.** Your Windows user name, PC name, profile paths, e-mail, IPv4 and MAC addresses are replaced (`<user>`, `<pc>`, ...)
   by the same redactor used before anything goes to a cloud model. It is pattern based, so read the preview: reports on GitHub are public.
 - **Send (opens GitHub)** opens your browser at this repository's new-issue page with the title, label and text filled in. You press *Submit* there
@@ -356,7 +366,7 @@ Self-healing (these open the form with the message filled in).
 flowchart TD
   Entry["Feedback and issues page,<br/>Report a problem link, or Report this problem on an error box"] --> Form["Form: type, title, description,<br/>steps for bugs, rating for feedback"]
   Form --> Det{"Include system details?<br/>off by default"}
-  Det -->|Yes| Build["Build from data the app already has:<br/>version, Windows, CPU, RAM, GPU, page, AI provider and model,<br/>last 10 self-healing lines. You can edit it."]
+  Det -->|Yes| Build["Build from data the app already has:<br/>version, Windows, CPU, RAM, GPU, page, model provider and model,<br/>last 10 self-healing lines. You can edit it."]
   Det -->|No| Red
   Build --> Red["Redactor replaces user name, PC name,<br/>profile paths, e-mail, IPv4 and MAC"]
   Red --> Prev["Preview shows the exact text"]
@@ -383,7 +393,7 @@ OpenAI-compatible / GitHub Copilot endpoint you choose.
 
 - Release builds are signed with a **self-signed** certificate. Windows SmartScreen will warn, and the signature only proves the
   file has not changed since it was signed if you trust that certificate. See [why SmartScreen warns](docs/BUILD_AND_DEPLOY.md#9-smartscreen).
-- **AI answers can be wrong.** Read them. Review every proposed action before you approve it. A local or cloud model can
+- **Model answers can be wrong.** Read them. Review every proposed action before you approve it. A local or cloud model can
   hallucinate, omit context, or sound confident while being mistaken.
 - **Back up your data** before uninstalling programs, removing duplicate apps, or allowing temp cleanup. Some of those steps
   cannot be undone.
@@ -461,7 +471,7 @@ On Windows, `cargo test --locked` after `cargo build --release --locked` is the 
 6. Services: list services; if you start one, pick a non-protected service you understand, or cancel.
 7. Chat: Start Ollama if needed, download or select a model, ask a question, confirm tokens stream, press Stop.
 8. Know my PC: pick a small test folder, wait for the index, ask a question that should cite a file.
-9. AI providers: with a cloud model selected and Use my files on, confirm the app asks before any passage would leave the PC.
+9. Models: with a cloud model selected and Use my files on, confirm the app asks before any passage would leave the PC.
 10. Processes: switch to Tree, check signatures, open Network and Autoruns; confirm Suspend and End process tree ask first.
 11. Self-healing: leave it on Ask me for destructive checks; confirm a preview for temp cleanup; do not turn on Fix automatically for services or disk until you have watched a cycle.
 12. After an intentional crash test, confirm the watchdog relaunches once and does not loop.
@@ -550,8 +560,8 @@ Windows SmartScreen will warn ([why](docs/BUILD_AND_DEPLOY.md#9-smartscreen)).
 **If the window does not open:** `procwell.exe --diag`, then `--renderer=glow` (old GPUs, VMs, Remote Desktop). Logs are in
 `%AppData%\Windows Toolbox\` (`startup.log`, `crash.log`).
 
-**AI on a PC without a GPU:** install Ollama, then `ollama pull llama3.2:3b` (or `qwen2.5:1.5b`) and `ollama pull nomic-embed-text`,
-or use the one-click download on the *AI providers* or *Chat with your PC* page. Answers are slower on a CPU; they appear as they
+**Models on a PC without a GPU:** install Ollama, then `ollama pull llama3.2:3b` (or `qwen2.5:1.5b`) and `ollama pull nomic-embed-text`,
+or use the one-click download on the *Models* or *Chat with your PC* page. Answers are slower on a CPU; they appear as they
 are written, and you can press Stop.
 
 ## Documentation
@@ -564,7 +574,7 @@ are written, and you can press Stop.
 | [docs/BUILD_AND_DEPLOY.md](docs/BUILD_AND_DEPLOY.md) | Longer guide: signing and packaging a release, install, GPU and no-GPU setup, enterprise deployment, troubleshooting |
 | [docs/MCP.md](docs/MCP.md) | The MCP server: install in VS Code, Claude Desktop and Cursor, every tool, privacy, the confirmation rules for actions |
 | [docs/PUBLISHING-VSCODE.md](docs/PUBLISHING-VSCODE.md) | Packaging and publishing the VS Code extension to the Marketplace (web upload, Trusted Publishing) |
-| [docs/FEATURES.md](docs/FEATURES.md) | Look and feel, every page, AI agent setup, limitations, the Linux preview |
+| [docs/FEATURES.md](docs/FEATURES.md) | Look and feel, every page, agent setup, limitations, the Linux preview |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Threads, data flow, Windows APIs, diagrams |
 | [docs/diagrams](docs/diagrams) | Mermaid sources for the diagrams in this README |
 | [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) | Threat model, findings, fixes and residual risks per version |

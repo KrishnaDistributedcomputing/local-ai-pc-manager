@@ -4,7 +4,7 @@
 //! 4 days on record, mostly around 4 PM*, and the three programs that use the most CPU and memory
 //! right now, with every instance of a program added together (Edge is 39 processes). The buttons
 //! only open the existing Processes page with that program selected (where ending or lowering a
-//! process still asks first) or ask the AI chat to explain it. Nothing is ended from here.
+//! process still asks first) or ask Chat to explain it. Nothing is ended from here.
 //!
 //! The text and the grouping are pure functions (tested in `insight/tests.rs`); `insight_card`
 //! only draws them.
@@ -271,7 +271,7 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.add(egui::Label::new(format!("{}  {:.0}%", g.friendly_name, g.cpu)).truncate());
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.small_button("Explain").on_hover_text("Ask the AI chat what this is and whether to worry").clicked() {
+                                if ui.small_button("Explain").on_hover_text("Ask Chat what this is and whether to worry").clicked() {
                                     explain = Some(g.top_cpu_pid);
                                 }
                                 if ui.small_button("Review").on_hover_text("Open it in Processes (ending it still asks first)").clicked() {
@@ -287,7 +287,7 @@ impl App {
                             let pct = g.mem_bytes as f64 * 100.0 / total;
                             ui.add(egui::Label::new(format!("{}  {} ({pct:.0}%)", g.friendly_name, fmt_bytes(g.mem_bytes))).truncate());
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.small_button("Explain").on_hover_text("Ask the AI chat what this is and whether to worry").clicked() {
+                                if ui.small_button("Explain").on_hover_text("Ask Chat what this is and whether to worry").clicked() {
                                     explain = Some(g.top_mem_pid);
                                 }
                                 if ui.small_button("Review").on_hover_text("Open it in Processes (ending it still asks first)").clicked() {

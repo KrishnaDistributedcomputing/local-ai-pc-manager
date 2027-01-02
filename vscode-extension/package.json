@@ -1,8 +1,8 @@
 {
   "name": "procwell",
   "displayName": "Procwell",
-  "description": "See what is using your Windows PC (processes, CPU, memory, battery, health) in VS Code, and let Copilot and other AI tools ask Procwell about it through MCP.",
-  "version": "0.16.1",
+  "description": "Know what's running on your Windows PC from VS Code: processes, CPU, memory, battery and health. Read-only MCP tools let Copilot and other assistants query Procwell on this machine.",
+  "version": "0.16.2",
   "publisher": "krishna-venkataraman",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -24,8 +24,7 @@
   },
   "categories": [
     "Other",
-    "Visualization",
-    "AI"
+    "Visualization"
   ],
   "keywords": [
     "process manager",
@@ -289,12 +288,12 @@
           "type": "boolean",
           "default": false,
           "scope": "machine",
-          "markdownDescription": "Let this extension and AI tools use the **actions**: end a process and open a Settings page. Every action still asks you to confirm, and Windows and security programs are always refused. Off by default. Can only be set in user settings."
+          "markdownDescription": "Let this extension and MCP clients (for example Copilot agent mode) use the **actions**: end a process and open a Settings page. Every action still asks you to confirm, and Windows and security programs are always refused. Off by default. Can only be set in user settings."
         },
         "procwell.mcp.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Offer Procwell to VS Code's AI features (Copilot agent mode) as an MCP server."
+          "description": "Register Procwell as an MCP server for Copilot agent mode and other MCP clients in VS Code."
         }
       }
     },

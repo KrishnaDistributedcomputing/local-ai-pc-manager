@@ -1085,7 +1085,7 @@ pub fn explain(c: HealCheck) -> (&'static str, &'static str) {
             "Look at it with services_summary. Start it from Procwell's Services page (it may need administrator rights). If it stops again, check the Windows event log.",
         ),
         HealCheck::Ollama => (
-            "The local AI runtime (Ollama) is installed but is not answering, so local-model features in the app will fail.",
+            "The local model runtime (Ollama) is installed but is not answering, so local-model features in the app will fail.",
             "Start Ollama again (the app can restart it). If it keeps failing, check for a port clash or a model that does not fit in memory.",
         ),
         HealCheck::Disk => (

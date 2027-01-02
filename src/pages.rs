@@ -410,7 +410,7 @@ impl App {
                     if ui
                         .add_enabled(self.proc_ops.running == 0, egui::Button::new("Export snapshot"))
                         .on_hover_text(
-                            "Save every running process as JSON and Markdown, for AI assistants and agents to analyse (no command lines)",
+                            "Save every running process as JSON and Markdown, for MCP clients and scripts to analyse (no command lines)",
                         )
                         .clicked()
                     {
@@ -442,7 +442,7 @@ impl App {
                         }
                         if ui
                             .button(format!("{}  Explain this", icon::SPARKLE))
-                            .on_hover_text("Ask the AI chat what this process is, whether it is safe and whether to worry")
+                            .on_hover_text("Ask Chat what this process is, whether it is safe and whether to worry")
                             .clicked()
                         {
                             let same = rows.iter().filter(|x| x.name.eq_ignore_ascii_case(&r.name)).count();

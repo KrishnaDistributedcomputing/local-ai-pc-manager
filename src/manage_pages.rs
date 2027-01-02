@@ -816,7 +816,7 @@ impl App {
                     }
                     if ui
                         .button(format!("{}  Explain this", icon::SPARKLE))
-                        .on_hover_text("Ask the AI chat what this service is and whether to worry")
+                        .on_hover_text("Ask Chat what this service is and whether to worry")
                         .clicked()
                     {
                         explain_svc = Some(crate::explain::service(s));
@@ -912,9 +912,7 @@ impl App {
             refresh = refresh_button(ui, busy);
             if ui
                 .button(format!("{}  Analyze crashes", icon::SPARKLE))
-                .on_hover_text(
-                    "Read recent crashes, blue screens and reliability history (read-only) and ask the AI chat for the likely cause",
-                )
+                .on_hover_text("Read recent crashes, blue screens and reliability history (read-only) and ask Chat for the likely cause")
                 .clicked()
             {
                 analyze = true;
@@ -1037,7 +1035,7 @@ impl App {
                 );
                 if ui
                     .button(format!("{}  Explain this", icon::SPARKLE))
-                    .on_hover_text("Ask the AI chat what this entry means and whether to worry")
+                    .on_hover_text("Ask Chat what this entry means and whether to worry")
                     .clicked()
                 {
                     explain = Some(crate::explain::event(ev));

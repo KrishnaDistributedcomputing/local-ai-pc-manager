@@ -71,7 +71,7 @@ impl Check {
     pub fn title(self) -> &'static str {
         match self {
             Check::Services => "Stopped Windows services",
-            Check::Ollama => "Ollama (local AI)",
+            Check::Ollama => "Ollama (local model)",
             Check::Disk => "Free space on the system drive",
             Check::Hog => "A program hogging the PC",
             Check::GpuTemp => "GPU temperature",

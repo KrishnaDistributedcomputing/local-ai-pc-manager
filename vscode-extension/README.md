@@ -1,19 +1,19 @@
 # Procwell for VS Code
 
-See what is using your Windows PC without leaving the editor, and let your AI assistant look at it too.
+Know what's running on your Windows PC without leaving the editor. Optional MCP tools let assistants such as Copilot read redacted live data from Procwell on your machine.
 
 **New to Procwell? Read the [Procwell Help Guide](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/blob/main/docs/HELP.md).** *Formerly Process Manager.*
 
 ![Procwell dashboard](media/dashboard.png)
 
-This extension is a companion to **Procwell**, a free Windows app that watches your PC (processes, CPU, memory, disk, GPU, battery, security checks and self-healing findings). Everything stays on your PC: the extension talks to the program on your machine and sends nothing anywhere.
+This extension is a companion to **Procwell**, a free Windows app that watches your PC: processes, CPU, memory, disk, GPU, battery, security checks and self-healing findings. Everything stays on your PC. The extension talks to the program locally and sends nothing elsewhere.
 
 ## What you get
 
 - **Activity-bar views**: *Processes* (top programs by CPU, memory or disk), *System* (CPU, memory, disks, network, GPU, uptime), *Battery* (charge, health, cycles, typical runtime) and *Health* (what the self-healing checks found, with what it means and what to do).
 - **Status bar**: CPU, memory and battery at a glance. It turns amber when CPU or memory is above 90%, or the battery is under 20% and unplugged.
 - **Commands** (Ctrl+Shift+P, type *Procwell*): refresh, sort, show process details, copy a PID, open the full app, show a health report, export a snapshot of all processes (JSON and Markdown, no command lines), open the action log.
-- **MCP server for AI assistants**: the extension registers Procwell as an MCP server, so Copilot's agent mode (and other MCP clients inside VS Code) can answer *"why is my PC slow?"*, *"how is my battery?"* or *"what starts with Windows?"* from real data. See [the MCP guide](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/blob/main/docs/MCP.md).
+- **MCP server**: the extension registers Procwell as an MCP server, so Copilot's agent mode (and other MCP clients inside VS Code) can answer *"why is my PC slow?"*, *"how is my battery?"* or *"what starts with Windows?"* from real data. See [the MCP guide](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/blob/main/docs/MCP.md).
 - **A guided walkthrough**: *Get Started with Procwell* on the Welcome page.
 
 ![Self-healing findings](media/self-healing.png)
@@ -25,7 +25,7 @@ This extension is a companion to **Procwell**, a free Windows app that watches y
 
 ## Safe by default
 
-- Everything the views and the assistant can read is **redacted** first: your Windows user name, the PC name, profile paths, e-mail, IP and MAC addresses.
+- Everything the views and MCP clients can read is **redacted** first: your Windows user name, the PC name, profile paths, e-mail, IP and MAC addresses.
 - **Nothing can be changed unless you turn on `procwell.allowActions`** (off by default; user settings only, not a workspace). Even then every change asks you first in a dialog that names exactly what will happen, Windows and security programs are always refused, there is no admin elevation, no shell, and every action and refusal is written to a log you can open with *Procwell: Open MCP Action Log*.
 - Unless you installed an official signed release, the program is not signed by a public certificate authority. Check the SHA-256 on the release page against the file.
 
@@ -38,8 +38,8 @@ This extension is a companion to **Procwell**, a free Windows app that watches y
 | `procwell.showStatusBar` | true | Show CPU, memory and battery in the status bar. |
 | `procwell.processCount` | 15 | Programs shown in the Processes view. |
 | `procwell.processSort` | cpu | cpu, memory or disk. |
-| `procwell.allowActions` | false | Allow *End Process* from the view and the assistant (always with a confirmation). |
-| `procwell.mcp.enabled` | true | Offer Procwell to VS Code as an MCP server. |
+| `procwell.allowActions` | false | Allow *End Process* from the view and MCP clients (always with a confirmation). |
+| `procwell.mcp.enabled` | true | Register Procwell as an MCP server in VS Code. |
 
 ## Known limits
 

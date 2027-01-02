@@ -267,7 +267,7 @@ impl App {
                         toggled_on = true;
                     }
                 });
-                ui.label(caption("App version, Windows version and build, CPU, memory, graphics card and video memory, the page you were on, which AI provider and model name is chosen, and the last self-healing log lines. Off by default. Names, paths, e-mail, IP and MAC addresses are replaced automatically."));
+                ui.label(caption("App version, Windows version and build, CPU, memory, graphics card and video memory, the page you were on, which model provider and model name is chosen, and the last self-healing log lines. Off by default. Names, paths, e-mail, IP and MAC addresses are replaced automatically."));
                 if fb.draft.include_details {
                     ui.add_space(2.0);
                     ui.horizontal(|ui| {

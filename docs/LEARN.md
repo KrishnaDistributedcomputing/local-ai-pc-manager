@@ -15,7 +15,7 @@ Companion docs: [`ARCHITECTURE.md`](ARCHITECTURE.md) (shorter reference), [`CODE
 ## Contents
 
 1. [The big picture](#1-the-big-picture)
-2. [Feature walkthroughs](#2-feature-walkthroughs): Browsers, Processes, System Monitor, Alerts, Security, Inventory, Software, Patches, Services, Event Logs, Scheduled Tasks, Reports, Agents and LLMs (2.13), GPU Trainer and the chat redesign (2.14), Explain / fixes / crash analyzer / camera preview (2.15), Know my PC and RAG (2.16), Duplicate apps (2.17), the Office launcher (2.18), How local AI works (2.19)
+2. [Feature walkthroughs](#2-feature-walkthroughs): Browsers, Processes, System Monitor, Alerts, Security, Inventory, Software, Patches, Services, Event Logs, Scheduled Tasks, Reports, Agents and LLMs (2.13), GPU Trainer and the chat redesign (2.14), Explain / fixes / crash analyzer / camera preview (2.15), Know my PC and RAG (2.16), Duplicate apps (2.17), the Office launcher (2.18), How models work (2.19)
 3. [Core engineering lessons](#3-core-engineering-lessons) (with exercises)
 4. [Learning path and next steps](#4-learning-path-and-next-steps)
 
@@ -902,9 +902,9 @@ Office programs are registered under `HKLM\SOFTWARE\Microsoft\Windows\CurrentVer
 
 Exercises: (1) Add Visio recent files (what extensions are safe?). (2) Show the Office build number per app by reading the file version of each `.exe`.
 
-### 2.19 How local AI works (v0.9.2)
+### 2.19 How models work (v0.9.2)
 
-The in-app page *How local AI works* (Automate) has the same content with pictures and a calculator. The Chat, Know my PC and GPU Trainer pages have a **How this works** button that opens it at the right section. In short:
+The in-app page *How models work* (Automate) has the same content with pictures and a calculator. The Chat, Know my PC and GPU Trainer pages have a **How this works** button that opens it at the right section. In short:
 
 **Tokens and context.** A model reads tokens (pieces of words), not letters. It predicts the next token from everything before it, picks one (this app asks for temperature 0.2, so it picks likely ones), and repeats. The context window (Chat asks Ollama for 12,288 tokens) is the most text it can see at once: rules, your question, the data, and the answer being written. The model keeps no memory of you between questions.
 

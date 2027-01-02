@@ -317,7 +317,7 @@ $s.Save()
 ```
 
 First run needs nothing else. Monitoring, security checks, inventory, services, scheduled tasks and reports work immediately.
-AI features need a model provider that you set up on the **AI providers** page (section 12/13).
+Optional Chat and agents need a model provider that you set up on the **Models** page (section 12/13).
 
 Command-line options (all optional):
 
@@ -383,7 +383,7 @@ ollama pull nomic-embed-text     # roughly 270 MB
 ollama list
 ```
 
-Then open **AI providers** in the app, click *Check again*, and choose the model with *Use this model*.
+Then open **Models** in the app, click *Check again*, and choose the model with *Use this model*.
 
 What to expect without a GPU (no benchmark numbers are given because they depend entirely on your CPU, RAM and the model):
 
@@ -396,7 +396,7 @@ What to expect without a GPU (no benchmark numbers are given because they depend
 - **Know my PC** indexing embeds your files in chunks (about 3,200 characters, 480 overlap) with `nomic-embed-text`. On a CPU the
   first index of a large folder is slow. It runs at below-normal priority, can be paused, can be set to run only while you are away,
   and later scans only embed changed files. Start with one small folder to see how long it takes on your PC.
-- Prefer **local** models for private questions. If you use a cloud provider instead, the AI providers page labels it as cloud and
+- Prefer **local** models for private questions. If you use a cloud provider instead, the Models page labels it as cloud and
   the app asks before sending passages of your files to it (see [SECURITY.md](../SECURITY.md)).
 
 ## 13. Running with an NVIDIA GPU
@@ -407,8 +407,8 @@ What to expect without a GPU (no benchmark numbers are given because they depend
 2. **Ollama.** Ollama uses a supported NVIDIA GPU automatically (it needs a recent driver and enough video memory; see Ollama's
    documentation for the current minimum compute capability and driver version). Check where a model runs with `ollama ps`
    (the `PROCESSOR` column shows `100% GPU`, a CPU/GPU split, or `100% CPU`). A model that does not fit in video memory is split between GPU
-   and CPU and is slower; pick a smaller or more quantised model (the *How local AI works* page has a "will it fit?" calculator).
-4. **Turning a trained adapter into an Ollama model** is covered by *How local AI works* (merge, convert to GGUF, quantise, write a
+   and CPU and is slower; pick a smaller or more quantised model (the *How models work* page has a "will it fit?" calculator).
+4. **Turning a trained adapter into an Ollama model** is covered by *How models work* (merge, convert to GGUF, quantise, write a
    `Modelfile`, `ollama create`).
 
 ## 14. AMD and Intel GPUs
@@ -499,7 +499,7 @@ Review each path before deleting; the commands remove whatever is there.
 | Blank or black window, over Remote Desktop or in a VM | No GPU API in the session | `--renderer=glow` with a guest display driver; see section 12.1. |
 | Message "could not open its window" | Both renderers failed | Update the GPU driver; check `crash.log`; in a VM install the guest display driver. |
 | Crash with `0xC0000409` in Event Viewer | Old build with Control Flow Guard (v0.8.0) | Use v0.8.1 or later. |
-| *Chat* says it cannot reach the model | Ollama not running, or a different port | Start Ollama (`ollama serve` or the tray app), check `http://localhost:11434` in a browser, press *Check again* on AI providers. |
+| *Chat* says it cannot reach the model | Ollama not running, or a different port | Start Ollama (`ollama serve` or the tray app), check `http://localhost:11434` in a browser, press *Check again* on Models. |
 | Model not listed | Not pulled | `ollama pull <name>`, then *Check again*. |
 | Answers are very slow | CPU-only, model too large, long context | Use a smaller model (`llama3.2:3b`, `qwen2.5:1.5b`), turn off *Use my files* for simple questions, close other programs. Check `ollama ps` for CPU/GPU split. |
 | Ollama uses the CPU although you have a GPU | Unsupported card or old driver, model too big for video memory | Update the driver, check Ollama's GPU docs for your card, try a smaller model. |

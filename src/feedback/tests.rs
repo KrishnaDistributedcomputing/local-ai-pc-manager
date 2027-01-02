@@ -193,7 +193,7 @@ fn details_list_the_things_that_help_and_nothing_secret() {
         "RAM: 32.0 GB",
         "GPU: Demo GPU, 8.0 GB VRAM, driver 555.01",
         "Page: Software",
-        "AI provider: Ollama, on this PC, model: llama3.2:3b",
+        "Model provider: Ollama, on this PC, model: llama3.2:3b",
         "2026-12-02 14:20 fixed ollama: started Ollama for dana",
     ] {
         assert!(t.contains(want), "{want}\n{t}");

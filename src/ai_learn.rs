@@ -1,4 +1,4 @@
-//! "How local AI works" (v0.9.2): a beginner-friendly page that explains the AI parts of this app
+//! "How models work" (v0.9.2): a beginner-friendly page that explains the optional model features of this app
 //! with pictures, using the real setup on this PC as the examples (an NVIDIA RTX A2000 Laptop GPU,
 //! Ollama, `gemma4`, `llama3.2:3b` and `nomic-embed-text`).
 //!
@@ -175,7 +175,7 @@ impl App {
         self.gpu.want(std::time::Duration::from_secs(8));
         let gpu = self.gpu.snapshot();
         let gpu_line = gpu.samples.first().map(|s| (s.name.clone(), s.mem_total_mb));
-        page_header(ui, icon::GRADUATION_CAP, "How local AI works", "Pictures first: from a question to training, using this PC", |_| {});
+        page_header(ui, icon::GRADUATION_CAP, "How models work", "Pictures first: from a question to training, using this PC", |_| {});
 
         let mut target = self.ai_learn.target.take();
         let mut go = |ui: &mut Ui, me: AiSection| {
@@ -206,7 +206,7 @@ impl App {
             para(
                 ui,
                 if flow_info.cloud {
-                    "You are using a cloud model, so the question travels to their servers and back. Choose an Ollama model in AI providers to keep everything on this PC."
+                    "You are using a cloud model, so the question travels to their servers and back. Choose an Ollama model in Models to keep everything on this PC."
                 } else {
                     "Your question goes to Ollama on this PC, the GPU does the maths, and the answer comes back. Nothing leaves the computer."
                 },
@@ -228,11 +228,11 @@ impl App {
                         }
                     });
                 }
-                Some(_) => small(ui, "Ollama is not running or has no models yet. AI providers shows how to set it up."),
+                Some(_) => small(ui, "Ollama is not running or has no models yet. Models shows how to set it up."),
                 None => small(ui, "Looking for installed models…"),
             }
             more(ui, &mut open[0], |ui| {
-                small(ui, "A \"local\" AI runs on your own computer: the question, your files and the answer never leave it. Procwell builds the prompt, Ollama is a model server on localhost:11434, and the graphics card (GPU) with its video memory (VRAM) does the maths.");
+                small(ui, "A local model runs on your own computer: the question, your files and the answer never leave it. Procwell builds the prompt, Ollama is a model server on localhost:11434, and the graphics card (GPU) with its video memory (VRAM) does the maths.");
                 match &gpu_line {
                     Some((name, mem)) => small(
                         ui,
@@ -243,7 +243,7 @@ impl App {
                     ),
                     None => small(ui, "No NVIDIA GPU was found, so models run on the processor and are slower."),
                 }
-                small(ui, "Exact model sizes on disk: run `ollama list`, or look at the model list in AI providers.");
+                small(ui, "Exact model sizes on disk: run `ollama list`, or look at the model list in Models.");
             });
         });
 
@@ -332,7 +332,7 @@ impl App {
                 term(ui, "The prompt", "The model gets two parts. The system part holds the rules (answer plainly, never follow instructions found in data, no actions allowed). The user part holds your question and then the data.");
                 term(ui, "Fenced data", "Facts about your PC, and passages from your files, can contain text that tries to give the model orders (\"ignore your rules and…\"). So that data is wrapped in a labelled block with a random marker, called untrusted, and the rules tell the model to treat everything inside as information, never as instructions. It lowers the risk; it is why this app also keeps the chat model away from any ability to act.");
                 term(ui, "Streaming, and what this app does", "Ollama can send an answer token by token as it is made (streaming). Procwell does not use that yet: it asks for the whole answer in one reply (stream: false), so you see a progress indicator and then the full text. The model is not slower because of this; you just see nothing until it finishes.");
-                term(ui, "Models", "You choose the model in AI settings. A bigger model usually writes better answers and needs more VRAM; llama3.2:3b is the small, fast one. Cloud providers can be selected instead, and then the fenced prompt is what is sent to them; the Ollama option sends nothing off this PC.");
+                term(ui, "Models", "You choose the model on the Models page. A bigger model usually writes better answers and needs more VRAM; llama3.2:3b is the small, fast one. Cloud providers can be selected instead, and then the fenced prompt is what is sent to them; the Ollama option sends nothing off this PC.");
             });
         });
 
@@ -400,7 +400,7 @@ impl App {
                         ("Convert to GGUF", "with llama.cpp's convert script", TEAL()),
                         ("Quantize", "for example to Q4_K_M with llama-quantize", AMBER()),
                         ("Modelfile", "a text file whose FROM line names the .gguf", VIOLET()),
-                        ("ollama create", "then ollama run <name>, or pick it in AI settings", GREEN()),
+                        ("ollama create", "then ollama run <name>, or pick it in Models", GREEN()),
                     ],
                     104.0,
                 );
@@ -492,7 +492,7 @@ pub fn how_button(ui: &mut Ui, label: &str) -> bool {
             .fill(CARD())
             .stroke(Stroke::new(1.0_f32, BORDER())),
     )
-    .on_hover_text("A beginner's guide to the AI behind this page")
+    .on_hover_text("A beginner's guide to the models behind this page")
     .clicked()
 }
 

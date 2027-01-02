@@ -470,7 +470,10 @@ impl App {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.add(egui::Label::new(theme::semi("Procwell").size(13.5)).extend());
-                        theme::pill(ui, None, "Preview", AMBER());
+                        ui.horizontal(|ui| {
+                            theme::pill(ui, None, "Preview", AMBER());
+                            ui.add(egui::Label::new(theme::caption("Know what's running").size(11.0)).extend());
+                        });
                     });
                 });
                 ui.add_space(16.0);
@@ -520,14 +523,14 @@ impl App {
                         ],
                     ),
                     (
-                        "AI",
+                        "Automate",
                         vec![
                             (Tab::AgentChat, icon::CHAT_CIRCLE_DOTS, "Chat with your PC", None),
                             (Tab::Knowledge, icon::LAPTOP, "Know my PC", None),
                             (Tab::Agents, icon::ROBOT, "Agents", agents_badge),
                             (Tab::Heal, icon::HEARTBEAT, "Self-healing", heal_badge),
-                            (Tab::AgentSettings, icon::PLUGS_CONNECTED, "AI providers", None),
-                            (Tab::LocalAi, icon::GRADUATION_CAP, "How local AI works", None),
+                            (Tab::AgentSettings, icon::PLUGS_CONNECTED, "Models", None),
+                            (Tab::LocalAi, icon::GRADUATION_CAP, "How models work", None),
                         ],
                     ),
                     ("Tools", vec![(Tab::Browsers, icon::GLOBE_SIMPLE, "Launch", None)]),
@@ -547,9 +550,9 @@ impl App {
                         if g > 0 {
                             ui.add_space(10.0);
                         }
-                        // Secondary groups (AI, Tools, Help) fold away so the sidebar stays short.
+                        // Secondary groups (Automate, Tools, Help) fold away so the sidebar stays short.
                         // A group always opens when one of its pages is showing.
-                        let foldable = matches!(title, "AI" | "Tools" | "Help");
+                        let foldable = matches!(title, "Automate" | "Tools" | "Help");
                         let holds_current = items.iter().any(|(tab, ..)| *tab == self.tab);
                         let key = egui::Id::unique(("nav_group_open", title));
                         let mut open = !foldable || holds_current || ui.data_mut(|d| d.get_persisted::<bool>(key).unwrap_or(false));

@@ -1,4 +1,4 @@
-//! "Get AI ready" in one place: the readiness check shown at the top of Chat and on AI providers,
+//! "Get a local model ready" in one place: the readiness check shown at the top of Chat and on Models,
 //! with one button for whatever is missing (start Ollama, download a model, get Ollama).
 //!
 //! Nothing here runs an installer or asks for administrator rights. Starting Ollama runs the copy
@@ -172,15 +172,15 @@ impl App {
             let (title, text) = match state {
                 Readiness::Stopped => (
                     "Ollama is installed but not running",
-                    "Ollama is the free engine that runs AI models on this PC. Start it and you can ask right away.",
+                    "Ollama is the free engine that runs models on this PC. Start it and you can ask right away.",
                 ),
                 Readiness::NoModel => (
                     "One step left: download a model",
                     "Ollama is running but has no model to answer with. The recommended one is small, free and works on a 4 GB graphics card or the processor.",
                 ),
                 _ => (
-                    "Set up AI on this PC (free, about 5 minutes)",
-                    "Install Ollama, the free engine that runs AI models on this PC. Come back here and press Check again; the app downloads a model for you.",
+                    "Set up a local model (Ollama) — free, about 5 minutes",
+                    "Install Ollama, the free engine that runs models on this PC. Come back here and press Check again; the app downloads a model for you.",
                 ),
             };
             ui.horizontal(|ui| {

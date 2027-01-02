@@ -1,4 +1,4 @@
-//! AI providers page: one card that says what Chat and agents use right now, a model picker
+//! Models page: one card that says what Chat and agents use right now, a model picker
 //! (with sizes and what fits this PC), and collapsed “add another provider” cards. Every change
 //! saves by itself; there is no Save button.
 
@@ -103,17 +103,23 @@ impl App {
         self.gpu.want(Duration::from_secs(10));
         let mut refresh = false;
         let recent_save = self.agents.saved_at.is_some_and(|t| t.elapsed() < Duration::from_secs(4));
-        page_header(ui, icon::PLUGS_CONNECTED, "AI providers", "Which model Chat and agents use. Changes save by themselves.", |ui| {
-            if recent_save {
-                pill(ui, Some(icon::CHECK_CIRCLE), "Saved", GREEN());
-                ui.ctx().request_repaint_after(Duration::from_millis(500));
-            }
-            if self.agents.detect.loading() {
-                crate::theme::spinner(ui);
-            } else if ui.button(format!("{}  Check again", icon::ARROW_CLOCKWISE)).clicked() {
-                refresh = true;
-            }
-        });
+        page_header(
+            ui,
+            icon::PLUGS_CONNECTED,
+            "Models",
+            "Optional: your chosen model; Ollama on this PC is preferred. Personal details are removed first for cloud.",
+            |ui| {
+                if recent_save {
+                    pill(ui, Some(icon::CHECK_CIRCLE), "Saved", GREEN());
+                    ui.ctx().request_repaint_after(Duration::from_millis(500));
+                }
+                if self.agents.detect.loading() {
+                    crate::theme::spinner(ui);
+                } else if ui.button(format!("{}  Check again", icon::ARROW_CLOCKWISE)).clicked() {
+                    refresh = true;
+                }
+            },
+        );
         demo_banner(ui);
         self.ai_setup_poll(ctx);
         self.ai_setup_card(ui, ctx);
@@ -147,7 +153,7 @@ impl App {
                 a.redetect();
                 a.chat.chosen = false;
                 a.chat.selected = None;
-                self.status = "AI provider settings saved".to_owned();
+                self.status = "Model settings saved".to_owned();
             }
             Err(e) => a.settings_msg = Some((false, e)),
         }
@@ -231,7 +237,7 @@ impl App {
                     }
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
-                        ui.label(theme::h2("No AI model is ready yet"));
+                        ui.label(theme::h2("No model is ready yet"));
                         ui.add(
                             egui::Label::new(muted(
                                 "The easiest start is free and runs on this PC: install Ollama, then download one model.",

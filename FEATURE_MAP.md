@@ -1,7 +1,13 @@
 # Procwell feature map
 
 Authoritative inventory of user-facing features (engineering rules, section 8). Update it whenever a feature is
-added, removed or materially changed. Current version: 0.16.1.
+added, removed or materially changed. Current version: 0.16.2.
+
+## Copy reposition, v0.16.2
+
+- User-facing docs and registry text lead with outcomes (what is running, safe cleanup, signatures) instead of AI branding.
+- Optional Chat, **Explain this**, agents and **Know my PC** are described once as model-backed features; **AI providers** and **How local AI works** are renamed to **Models** and **How models work** in docs (in-app labels match in the same release).
+- No behaviour change; packaging versions bump to 0.16.2.
 
 ## Changes in 0.16.0
 
@@ -165,12 +171,12 @@ Removed:
 | Battery | Sidebar > Monitor > Battery | Charge, health, wear, cycles, history. |
 | Inventory, Software, Duplicate apps, Patches, Services, Event Logs, Scheduled Tasks | Sidebar > Manage | Inspect and manage the PC; changes ask first. |
 | Security, Reports | Sidebar > Security | Read-only security score and saved reports. |
-| Agents, Chat with your PC, Know my PC, AI providers, Self-healing, How local AI works | Sidebar > Automate | Optional local or cloud AI help; actions wait for approval. |
+| Agents, Chat with your PC, Know my PC, Models, Self-healing, How models work | Sidebar > Automate | Optional Chat and models; actions wait for approval. |
 | Launch | Sidebar > Tools | Start browsers and Office, including safe mode. |
 | Guide, Help guide, Feedback | Sidebar | In-app help and feedback. |
 | Watchdog and safe mode | Automatic | Relaunch once after a crash; safe mode after repeated crashes. |
 | Headless snapshot | procwell.exe --snapshot | JSON and Markdown capture for scripts and agents. |
-| MCP server | procwell.exe --mcp | Read-only tools for AI assistants; actions only with --allow-actions. |
+| MCP server | procwell.exe --mcp | Read-only tools for assistants; actions only with --allow-actions. |
 | VS Code extension | vscode-extension/ | Views in VS Code and MCP registration. |
 | Appearance | Settings page: Appearance | Light (default), Dark, or Same as Windows (follows Windows). |
 | Text size | Settings page: Text size | Small, Default or Large. Saved between runs. |

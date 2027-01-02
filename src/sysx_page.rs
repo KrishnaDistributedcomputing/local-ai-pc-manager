@@ -1397,7 +1397,7 @@ impl App {
                 }
             });
             ui.label(caption(
-                "When you press \"Check on VirusTotal\", Procwell sends only the SHA-256 fingerprint of that one file to virustotal.com, never the file or its path. VirusTotal shows the fingerprint to its users. Nothing is sent automatically, and AI assistants cannot use this. You need your own free VirusTotal API key.",
+                "When you press \"Check on VirusTotal\", Procwell sends only the SHA-256 fingerprint of that one file to virustotal.com, never the file or its path. VirusTotal shows the fingerprint to its users. Nothing is sent automatically, and MCP clients cannot use this. You need your own free VirusTotal API key.",
             ));
             let saved = vt::key_saved();
             ui.horizontal_wrapped(|ui| {

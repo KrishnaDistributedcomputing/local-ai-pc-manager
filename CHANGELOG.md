@@ -3,7 +3,14 @@
 All notable changes, newest first. The project is called **Procwell** since v0.11.0 (formerly **Process Manager**, then **Local AI PC Manager** and, before that, **Windows Toolbox**). Entries below keep the names that were current at the time. Until v0.11.0 the program file was `windows-toolbox.exe`; the data folders are still named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
 GitHub releases page.
 
-## [Unreleased] — v0.16.1 preview
+## [Unreleased] — v0.16.2 preview
+
+- **Copy reposition:** README, help guide, VS Code extension, MCP package, Cargo metadata and in-app strings lead with outcomes instead of AI branding.
+- **In-app labels:** sidebar group **Automate**; pages **Models** and **How models work**; Chat / Explain tooltips and empty states say model, not AI.
+- **Docs:** Automate section no longer says AI; **Models** and **How models work** replace **AI providers** and **How local AI works**.
+- **MCP and assistants:** registry and extension text describe read-only MCP for Claude Desktop, VS Code and other clients.
+
+## v0.16.1 preview
 
 - **Fluent colours:** light and dark themes use the Claude Design Fluent palette. Light-mode controls now use that palette too.
 - **Typography:** Segoe UI Variable on Windows, with semibold headings and a 28/16/14/12 type scale.

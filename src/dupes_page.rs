@@ -622,7 +622,7 @@ fn group_card(
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .button(format!("{}  Explain this", icon::SPARKLE))
-                    .on_hover_text("Ask the AI chat to explain this group in plain English")
+                    .on_hover_text("Ask Chat to explain this group in plain English")
                     .clicked()
                 {
                     *explain = Some(crate::explain::duplicate_group(g, now));

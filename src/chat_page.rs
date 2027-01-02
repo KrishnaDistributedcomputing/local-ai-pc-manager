@@ -5,7 +5,7 @@
 //! prompt is never shown unless someone opens that.
 //!
 //! Every failure becomes a friendly bubble with a button that fixes it (use a local model,
-//! open AI providers, copy the install command, try again).
+//! open Models, copy the install command, try again).
 
 #![forbid(unsafe_code)]
 use std::collections::VecDeque;
@@ -85,7 +85,7 @@ impl Fix {
                 icon::CHECK_CIRCLE,
                 if s.is_cloud(o.kind) { o.label() } else { format!("local model {}", o.model) }
             ),
-            Fix::OpenProviders => format!("{}  Open AI providers", icon::PLUGS_CONNECTED),
+            Fix::OpenProviders => format!("{}  Open Models", icon::PLUGS_CONNECTED),
             Fix::Retry => format!("{}  Try again", icon::ARROW_CLOCKWISE),
             Fix::CopyInstall => format!("{}  Copy install command", icon::FILE_TEXT),
             Fix::SuggestFixes => format!("{}  Suggest fixes", icon::WRENCH),
@@ -194,7 +194,7 @@ pub struct Chat {
     pub files_touched: bool,
     /// The owner agreed, for this session only, to send file passages to a cloud model.
     pub files_cloud_ok: bool,
-    /// Start Ollama / download a model, shared with AI providers.
+    /// Start Ollama / download a model, shared with Models.
     pub setup: crate::ai_setup::Setup,
     next_id: u64,
     scroll_down: bool,
@@ -316,7 +316,7 @@ pub fn friendly_problem(
         let (title, text, fixes) = match local_trouble(err) {
             LocalTrouble::NotRunning => (
                 "Ollama isn't running",
-                "The engine that runs AI on this PC (Ollama) is not answering. Start it and the app asks your question again.",
+                "The engine that runs models on this PC (Ollama) is not answering. Start it and the app asks your question again.",
                 vec![Fix::StartOllama, Fix::Retry],
             ),
             LocalTrouble::NoModel => (
@@ -338,7 +338,7 @@ pub fn friendly_problem(
             ),
             LocalTrouble::Other => (
                 "The local model could not answer",
-                "Something went wrong talking to Ollama on this PC. Ask again; if it keeps happening, check AI providers.",
+                "Something went wrong talking to Ollama on this PC. Ask again; if it keeps happening, check Models.",
                 vec![Fix::Retry, Fix::OpenProviders],
             ),
         };
@@ -871,7 +871,7 @@ impl App {
                 {
                     refresh = true;
                 }
-                if ui.button(format!("{}  AI providers", icon::PLUGS_CONNECTED)).clicked() {
+                if ui.button(format!("{}  Models", icon::PLUGS_CONNECTED)).clicked() {
                     open_providers = true;
                 }
             });
@@ -1108,19 +1108,16 @@ impl App {
             let installed = crate::heal_ops::ollama_installed().is_some() || c.setup.shot_installed == Some(true);
             let (text, fixes) = match crate::ai_setup::readiness(detected.as_ref(), &settings, installed) {
                 crate::ai_setup::Readiness::Stopped => (
-                    "Ollama, the engine that runs AI on this PC, is installed but not running.",
+                    "Ollama, the engine that runs models on this PC, is installed but not running.",
                     vec![Fix::StartOllama, Fix::OpenProviders],
                 ),
                 crate::ai_setup::Readiness::NoModel => (
                     "Ollama is running but has no model yet. The recommended one is small and free.",
                     vec![Fix::PullModel(crate::ai_setup::STARTER_MODEL.to_owned()), Fix::OpenProviders],
                 ),
-                _ => (
-                    "Follow the setup card above (free, runs on this PC), or connect a cloud model in AI providers.",
-                    vec![Fix::OpenProviders],
-                ),
+                _ => ("Follow the setup card above (free, runs on this PC), or connect a cloud model in Models.", vec![Fix::OpenProviders]),
             };
-            let m = c.push(Role::Problem, "No AI model is ready yet", text.to_owned());
+            let m = c.push(Role::Problem, "No model is ready yet", text.to_owned());
             m.fixes = fixes;
             return;
         };
@@ -1255,7 +1252,7 @@ impl App {
             Fix::OpenProviders => self.tab = Tab::AgentSettings,
             Fix::CopyInstall => {
                 ctx.copy_text(INSTALL_COMMAND.to_owned());
-                self.status = format!("Copied: {INSTALL_COMMAND} — paste it into Terminal, then sign in under AI providers");
+                self.status = format!("Copied: {INSTALL_COMMAND} — paste it into Terminal, then sign in under Models");
             }
             Fix::UseModel(o) => {
                 let c = &mut self.agents.chat;
@@ -1456,7 +1453,7 @@ fn chat_bubble(ui: &mut Ui, m: &Msg, settings: &Settings, last_answer: bool, bus
                             }
                         }
                     });
-                    ui.label(caption("AI answers can be wrong. Nothing on this PC changes unless you approve it."));
+                    ui.label(caption("Model answers can be wrong. Nothing on this PC changes unless you approve it."));
                     if let Some(d) = &m.details {
                         details_ui(ui, m.id, d, settings);
                     }
