@@ -350,3 +350,13 @@ PC at `8031fbe`: Dashboard process data median ~189 ms (kept Toolhelp-first). Tw
 | --- | --- | --- |
 | 1 | First sysinfo CPU reading after empty `System::new` could publish 100% with an empty "Most CPU now" | Hold CPU until two `refresh_cpu_usage` samples; UI shows `—` / `Measuring…` (no red bar); unit test for the no-sample state |
 | 2 | Processes Signature stayed on "checking…" past 5 s (full `proc_meta` + sequential WinVerifyTrust) | Visible-row-first batches via `QueryFullProcessImageNameW`, path cache, ≤3 workers; must not delay first paint |
+
+## Fifth pass (after PC measure of `8af8586`)
+
+PC at `8af8586`: E1 3/3 (CPU placeholders OK; Dashboard data 209/184/195 ms); E4 signatures OK. Warm-up launches still 825–1,393 ms to Dashboard data.
+
+| Rank | Finding | Fix / note |
+| --- | --- | --- |
+| 1 | Early frames showed `Unknown CPU`, Disk `0%` / `No disk found`, Network `0 B/s` before sources existed | `cpu_brand_ready` / `disks_ready` / `net_ready`; Dashboard uses `—` + `Measuring…`/`Loading…`; "No disk found" only after empty enum |
+| 2 | First snapshot opened every PID for working sets (`OpenProcess`) — cold AV can stall the first send | Toolhelp + system memory first; working sets on the next send (`sampler working sets` mark) |
+| — | App::new logo is embedded RGBA; icons/browser scan already off-thread; watchdog already after first frame; session_begin races the sampler but does not run on it | Left as-is; warm-up gap attributed mainly to per-PID opens + cold AV |

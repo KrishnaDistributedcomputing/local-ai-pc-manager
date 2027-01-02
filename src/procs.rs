@@ -194,14 +194,20 @@ pub struct Stats {
     pub per_core: Vec<f32>,
     /// False until a sample that measured CPU usage has landed; the UI shows "—" until then.
     pub cpu_ready: bool,
+    /// False until the CPU brand list has been read (not the usage PDH query).
+    pub cpu_brand_ready: bool,
     pub cpu_brand: String,
     pub mem_used: u64,
     pub mem_total: u64,
     pub swap_used: u64,
     pub swap_total: u64,
+    /// False until disks have been enumerated at least once (empty list then means none found).
+    pub disks_ready: bool,
     pub disk_rows: Vec<DiskRow>,
     pub disk_read_bps: f64,
     pub disk_write_bps: f64,
+    /// False until the first network byte delta after adapter init has been computed.
+    pub net_ready: bool,
     pub nic_rows: Vec<NicRow>,
     pub net_down_bps: f64,
     pub net_up_bps: f64,
@@ -288,6 +294,8 @@ impl Sampler {
                 // sysinfo process open of every PID.
                 crate::perf::mark("sampler thread started");
                 let mut engine = Engine::new();
+                // Toolhelp + system memory only — no per-PID OpenProcess (working sets). Cold AV
+                // scanning of every process handle delayed the first send on warm-up launches.
                 engine.take_first_snapshot();
                 let first = engine.share();
                 let n = first.rows.len();
@@ -296,14 +304,25 @@ impl Sampler {
                 }
                 crate::perf::mark(&format!("sampler sent first snapshot ({n} processes)"));
                 ctx_repaint();
-                // After the Dashboard can paint: CPU brand list (no usage), disks/networks, then a
-                // fuller sysinfo refresh that fills CPU%.
+                // Working sets next (still before CPU PDH), then brand / disks / networks, then CPU%.
+                engine.fill_working_sets();
+                if tx.send(engine.share()).is_err() {
+                    return;
+                }
+                crate::perf::mark("sampler sent working-set snapshot");
+                ctx_repaint();
                 engine.prime_cpu_metadata();
                 engine.ensure_io_sources();
                 // Two CPU usage samples are required; the first after an empty System is often
-                // 0% or 100%. Prime, wait the platform minimum, then take a second before publishing.
+                // 0% or 100%. Publish brand/disks/first network delta after the prime refresh while
+                // CPU% stays held; then wait and take the second sample before marking cpu_ready.
                 crate::perf::mark("sampler cpu prime refresh starting");
                 engine.refresh();
+                if tx.send(engine.share()).is_err() {
+                    return;
+                }
+                crate::perf::mark("sampler sent brand/disks/network snapshot");
+                ctx_repaint();
                 std::thread::sleep(MINIMUM_CPU_UPDATE_INTERVAL);
                 crate::perf::mark("sampler cpu second refresh starting");
                 engine.refresh();
@@ -349,7 +368,7 @@ pub fn snapshot_blocking() -> Stats {
     let mut e = Engine::new();
     e.prime_cpu_metadata();
     e.ensure_io_sources();
-    e.refresh(); // primes CPU counters
+    e.refresh(); // primes CPU counters / first network delta / disk enum
     std::thread::sleep(Duration::from_millis(1000));
     e.refresh();
     e.s
@@ -438,17 +457,23 @@ impl Engine {
                 cpu_brand: "Unknown CPU".to_owned(),
                 uptime_secs: System::uptime().unwrap_or(0),
                 cpu_ready: false,
+                cpu_brand_ready: false,
+                disks_ready: false,
+                net_ready: false,
                 ..Stats::default()
             },
         }
     }
 
-    /// Fast first Dashboard payload: names/PIDs/(memory) without blocking on CPU usage.
+    /// Fast first Dashboard payload: names/PIDs without blocking on CPU usage or per-PID opens.
     fn take_first_snapshot(&mut self) {
         #[cfg(not(windows))]
         if demo::enabled() {
             demo::seed(&mut self.s);
             self.s.cpu_ready = true;
+            self.s.cpu_brand_ready = true;
+            self.s.disks_ready = true;
+            self.s.net_ready = true;
             return;
         }
         #[cfg(windows)]
@@ -457,8 +482,8 @@ impl Engine {
         self.first_light_sysinfo();
     }
 
-    /// Toolhelp list + system memory + per-PID working set. Skips PDH and sysinfo's per-PID
-    /// `OpenProcess`+`GetProcessTimes` that dominate a full first refresh on Windows.
+    /// Toolhelp list + system memory only. Per-PID working sets wait for [`Self::fill_working_sets`]
+    /// so a cold AV scan of every `OpenProcess` cannot delay the first Dashboard send.
     #[cfg(windows)]
     fn first_from_toolhelp(&mut self) {
         let t_list = Instant::now();
@@ -475,17 +500,14 @@ impl Engine {
         }
         crate::perf::timed_ms("sampler system memory", t_mem);
 
-        let t_ws = Instant::now();
         let mut rows = Vec::with_capacity(entries.len());
         let mut parents = HashMap::with_capacity(entries.len());
         for e in &entries {
             if e.ppid != 0 {
                 parents.insert(e.pid, e.ppid);
             }
-            let mem = native::working_set_bytes(e.pid).unwrap_or(0);
-            rows.push(ProcRow { pid: e.pid, name: e.image.clone(), cpu: 0.0, mem_bytes: mem, disk_bps: 0.0 });
+            rows.push(ProcRow { pid: e.pid, name: e.image.clone(), cpu: 0.0, mem_bytes: 0, disk_bps: 0.0 });
         }
-        crate::perf::timed_ms("sampler working sets", t_ws);
 
         self.s.rows = rows;
         self.s.parents = parents;
@@ -493,9 +515,27 @@ impl Engine {
         self.s.total_cpu = 0.0;
         self.s.per_core.clear();
         self.s.cpu_ready = false;
+        self.s.cpu_brand_ready = false;
+        self.s.disks_ready = false;
+        self.s.net_ready = false;
         if let Ok(up) = System::uptime() {
             self.s.uptime_secs = up;
         }
+    }
+
+    /// Per-PID working sets after the first send. Opens each process with limited query rights.
+    #[cfg(windows)]
+    fn fill_working_sets(&mut self) {
+        let t_ws = Instant::now();
+        for r in &mut self.s.rows {
+            r.mem_bytes = native::working_set_bytes(r.pid).unwrap_or(0);
+        }
+        crate::perf::timed_ms("sampler working sets", t_ws);
+    }
+
+    #[cfg(not(windows))]
+    fn fill_working_sets(&mut self) {
+        // Non-Windows first snapshot already has memory from sysinfo when available.
     }
 
     /// Linux / non-demo: process names + memory only (no CPU usage sleep).
@@ -534,6 +574,8 @@ impl Engine {
                     self.s.cpu_brand = brand.to_owned();
                 }
             }
+            // Brand list has been read even when the string stays "Unknown CPU".
+            self.s.cpu_brand_ready = true;
         }
         crate::perf::timed_ms("sampler cpu list (no usage)", t0);
     }
@@ -564,6 +606,9 @@ impl Engine {
         if demo::enabled() {
             demo::fill(&mut self.s);
             self.s.cpu_ready = true;
+            self.s.cpu_brand_ready = true;
+            self.s.disks_ready = true;
+            self.s.net_ready = true;
             return;
         }
         let t0 = Instant::now();
@@ -676,6 +721,8 @@ impl Engine {
             .collect();
         self.s.disk_read_bps = read as f64 / secs;
         self.s.disk_write_bps = write as f64 / secs;
+        // Enumeration finished (possibly with zero rows) — UI may show "No disk found".
+        self.s.disks_ready = true;
     }
 
     fn refresh_networks(&mut self, secs: f64) {
@@ -697,6 +744,8 @@ impl Engine {
         self.s.nic_rows.sort_by(|a, b| b.down_bps.total_cmp(&a.down_bps));
         self.s.net_down_bps = down;
         self.s.net_up_bps = up;
+        // `Networks::new_with_refreshed_list` set the baseline; this refresh is the first delta.
+        self.s.net_ready = true;
     }
 
     fn push_history(&mut self) {
@@ -1177,6 +1226,36 @@ mod fmt_tests {
         assert_eq!(s.per_core, vec![10.0]);
         assert_eq!(s.rows[0].cpu, 12.0);
     }
+
+    #[test]
+    fn dashboard_placeholders_wait_for_brand_disks_and_network() {
+        let sub = format_dashboard_subtitle_state(false, "Unknown CPU", 3_600);
+        assert!(sub.starts_with("Measuring…"), "{sub}");
+        assert!(!sub.contains("Unknown CPU"), "{sub}");
+        let sub_ready = format_dashboard_subtitle_state(true, "Intel(R) Core(TM) i7-11370H CPU @ 3.30GHz", 3_600);
+        assert!(sub_ready.contains("Intel Core i7-11370H"), "{sub_ready}");
+
+        assert_eq!(disk_card_view(false, &[], "C:"), DiskCardView::Loading);
+        assert_eq!(disk_card_view(true, &[], "C:"), DiskCardView::NoneFound);
+        let rows = [DiskRow { mount: r"C:\".into(), used: 50, free: 50, total: 100 }];
+        match disk_card_view(true, &rows, "C:") {
+            DiskCardView::Ready { frac, value, sub } => {
+                assert!((frac - 0.5).abs() < f32::EPSILON);
+                assert_eq!(value, "50%");
+                assert!(sub.contains("free of"), "{sub}");
+            }
+            other => panic!("expected Ready, got {other:?}"),
+        }
+
+        assert_eq!(net_card_view(false, 0.0, 0.0), NetCardView::Loading);
+        match net_card_view(true, 1024.0, 512.0) {
+            NetCardView::Ready { value, sub } => {
+                assert!(!value.is_empty());
+                assert!(sub.contains('↓') && sub.contains('↑'), "{sub}");
+            }
+            NetCardView::Loading => panic!("expected Ready"),
+        }
+    }
 }
 
 pub fn fmt_uptime(secs: u64) -> String {
@@ -1289,6 +1368,57 @@ pub fn format_dashboard_subtitle(brand_raw: &str, uptime_secs: u64) -> String {
         Some(ghz) => format!("{brand} · {ghz} · {up}"),
         None => format!("{brand} · {up}"),
     }
+}
+
+/// Subtitle while the brand list is still unread — never shows the "Unknown CPU" placeholder.
+pub fn format_dashboard_subtitle_state(brand_ready: bool, brand_raw: &str, uptime_secs: u64) -> String {
+    if !brand_ready {
+        return format!("Measuring… · {}", fmt_uptime_friendly(uptime_secs));
+    }
+    format_dashboard_subtitle(brand_raw, uptime_secs)
+}
+
+/// Disk gauge on the Dashboard before/after the first disk enumeration.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DiskCardView {
+    Loading,
+    NoneFound,
+    Ready { frac: f32, value: String, sub: String },
+}
+
+/// Pure helper for the Disk card: `NoneFound` only after a completed empty enumeration.
+pub fn disk_card_view(ready: bool, rows: &[DiskRow], system_drive: &str) -> DiskCardView {
+    if !ready {
+        return DiskCardView::Loading;
+    }
+    let drive = rows.iter().find(|d| d.mount.to_ascii_uppercase().starts_with(&system_drive.to_ascii_uppercase())).or_else(|| rows.first());
+    match drive {
+        None => DiskCardView::NoneFound,
+        Some(d) => {
+            let frac = if d.total == 0 { 0.0 } else { d.used as f32 / d.total as f32 };
+            DiskCardView::Ready {
+                frac,
+                value: format!("{:.0}%", frac * 100.0),
+                sub: format!("{} free of {}", fmt_bytes(d.free), fmt_bytes(d.total)),
+            }
+        }
+    }
+}
+
+/// Network gauge before/after the first byte delta.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NetCardView {
+    Loading,
+    Ready { value: String, sub: String },
+}
+
+/// Pure helper for the Network card (neutral `—` until the first delta exists).
+pub fn net_card_view(ready: bool, down_bps: f64, up_bps: f64) -> NetCardView {
+    if !ready {
+        return NetCardView::Loading;
+    }
+    let now = down_bps + up_bps;
+    NetCardView::Ready { value: fmt_bps(now), sub: format!("↓ {}   ↑ {}", fmt_bps(down_bps), fmt_bps(up_bps)) }
 }
 
 /// One process in an end-tree confirmation: identity frozen when the dialog opened.

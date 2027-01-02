@@ -5,7 +5,10 @@ use crate::icons as icon;
 use eframe::egui::{self, Align, Align2, Color32, CornerRadius, FontId, Layout, RichText, Sense, Stroke, Ui, Vec2};
 use egui_extras::{Column, TableBuilder};
 
-use crate::procs::{self, fmt_bps, fmt_bytes, fmt_uptime, format_dashboard_subtitle, Priority, ProcRow, Protection, Sample};
+use crate::procs::{
+    self, disk_card_view, fmt_bps, fmt_bytes, fmt_uptime, format_dashboard_subtitle_state, net_card_view, DiskCardView, NetCardView,
+    Priority, ProcRow, Protection, Sample,
+};
 use crate::security::{self, grade};
 use crate::theme::{
     self, caption, card, card_eq, chart, gauge, h2, hbar, icon_badge, level_color, muted, num, page_title, pill, semi, sparkline,
@@ -86,7 +89,7 @@ impl App {
     pub(crate) fn dashboard_ui(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 16.0;
         let s = &self.sampler;
-        page_title(ui, icon::SQUARES_FOUR, "Dashboard", &format_dashboard_subtitle(&s.cpu_brand, s.uptime_secs));
+        page_title(ui, icon::SQUARES_FOUR, "Dashboard", &format_dashboard_subtitle_state(s.cpu_brand_ready, &s.cpu_brand, s.uptime_secs));
 
         let mut open_security = false;
         card(ui, |ui| {
@@ -133,22 +136,13 @@ impl App {
 
         // Gauges
         let h = &s.history;
-        let net_now = s.net_down_bps + s.net_up_bps;
         let net_hist = history_of(h, |p| p.net_down + p.net_up);
         let net_peak = net_hist.iter().copied().fold(1_048_576.0_f32, f32::max);
         let disk_hist = history_of(h, |p| p.disk_io);
         let disk_peak = disk_hist.iter().copied().fold(1_048_576.0_f32, f32::max);
-        let drive = s
-            .disk_rows
-            .iter()
-            .find(|d| d.mount.to_ascii_uppercase().starts_with(&self.system_drive.to_ascii_uppercase()))
-            .or_else(|| s.disk_rows.first());
-        let (disk_frac, disk_sub) = drive.map_or((0.0, "No disk found".to_owned()), |d| {
-            let f = if d.total == 0 { 0.0 } else { d.used as f32 / d.total as f32 };
-            (f, format!("{} free of {}", fmt_bytes(d.free), fmt_bytes(d.total)))
-        });
+        let disk_view = disk_card_view(s.disks_ready, &s.disk_rows, &self.system_drive);
+        let net_view = net_card_view(s.net_ready, s.net_down_bps, s.net_up_bps);
         let mem_frac = if s.mem_total == 0 { 0.0 } else { s.mem_used as f32 / s.mem_total as f32 };
-        let net_frac = (net_now as f32 / net_peak).clamp(0.0, 1.0);
 
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
@@ -190,31 +184,33 @@ impl App {
                         level_color(mem_frac),
                     );
                 } else if k == 2 {
+                    let (disk_frac, disk_value, disk_sub, disk_col) = match &disk_view {
+                        DiskCardView::Loading => (0.0, "—".to_owned(), "Loading…".to_owned(), MUTED()),
+                        DiskCardView::NoneFound => (0.0, "—".to_owned(), "No disk found".to_owned(), MUTED()),
+                        DiskCardView::Ready { frac, value, sub } => (*frac, value.clone(), sub.clone(), level_color(*frac)),
+                    };
                     gauge_card(
                         ui,
                         "g_disk",
                         icon::HARD_DRIVES,
                         &format!("Disk {} used", self.system_drive),
                         disk_frac,
-                        &format!("{:.0}%", disk_frac * 100.0),
+                        &disk_value,
                         &disk_sub,
                         &disk_hist,
                         disk_peak,
-                        level_color(disk_frac),
+                        disk_col,
                     );
                 } else if k == 3 {
-                    gauge_card(
-                        ui,
-                        "g_net",
-                        icon::WIFI_HIGH,
-                        "Network",
-                        net_frac,
-                        &fmt_bps(net_now),
-                        &format!("↓ {}   ↑ {}", fmt_bps(s.net_down_bps), fmt_bps(s.net_up_bps)),
-                        &net_hist,
-                        net_peak,
-                        level_color(net_frac),
-                    );
+                    let (net_frac, net_value, net_sub, net_col) = match &net_view {
+                        NetCardView::Loading => (0.0, "—".to_owned(), "Measuring…".to_owned(), MUTED()),
+                        NetCardView::Ready { value, sub } => {
+                            let now = s.net_down_bps + s.net_up_bps;
+                            let frac = (now as f32 / net_peak).clamp(0.0, 1.0);
+                            (frac, value.clone(), sub.clone(), level_color(frac))
+                        }
+                    };
+                    gauge_card(ui, "g_net", icon::WIFI_HIGH, "Network", net_frac, &net_value, &net_sub, &net_hist, net_peak, net_col);
                 }
             });
         });
@@ -703,7 +699,7 @@ impl App {
                                 ui.label(caption(format!("Up {}", fmt_uptime(s.uptime_secs))));
                             });
                         });
-                        ui.label(caption(&s.cpu_brand));
+                        ui.label(caption(if s.cpu_brand_ready { s.cpu_brand.as_str() } else { "Measuring…" }));
                         chart(
                             ui,
                             "cpu_hist",
@@ -766,10 +762,16 @@ impl App {
                             icon_badge(ui, icon::HARD_DRIVES, AMBER(), 28.0);
                             ui.label(h2("Disks"));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(caption(format!("Read {}   Write {}", fmt_bps(s.disk_read_bps), fmt_bps(s.disk_write_bps))));
+                                if s.disks_ready {
+                                    ui.label(caption(format!("Read {}   Write {}", fmt_bps(s.disk_read_bps), fmt_bps(s.disk_write_bps))));
+                                } else {
+                                    ui.label(caption("Loading…"));
+                                }
                             });
                         });
-                        if s.disk_rows.is_empty() {
+                        if !s.disks_ready {
+                            ui.label(muted("Loading…"));
+                        } else if s.disk_rows.is_empty() {
                             ui.label("No disks reported.");
                         }
                         for d in &s.disk_rows {
@@ -789,7 +791,11 @@ impl App {
                         ui.horizontal(|ui| {
                             icon_badge(ui, icon::WIFI_HIGH, TEAL(), 28.0);
                             ui.label(h2("Network"));
-                            ui.label(semi(format!("↓ {}   ↑ {}", fmt_bps(s.net_down_bps), fmt_bps(s.net_up_bps))));
+                            if s.net_ready {
+                                ui.label(semi(format!("↓ {}   ↑ {}", fmt_bps(s.net_down_bps), fmt_bps(s.net_up_bps))));
+                            } else {
+                                ui.label(muted("Measuring…"));
+                            }
                         });
                         let net_max = s.history.iter().map(|p| p.net_down.max(p.net_up)).fold(1024.0_f64, f64::max) * 1.2;
                         chart(
@@ -804,7 +810,9 @@ impl App {
                             ],
                             fmt_rate,
                         );
-                        if s.nic_rows.is_empty() {
+                        if !s.net_ready {
+                            ui.label(muted("Measuring…"));
+                        } else if s.nic_rows.is_empty() {
                             ui.label("No network interfaces reported.");
                         }
                         for n in &s.nic_rows {
