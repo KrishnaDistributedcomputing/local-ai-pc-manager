@@ -20,7 +20,7 @@ use crate::inspect_demo as imp;
 use crate::inspect_win as imp;
 
 #[cfg_attr(not(windows), allow(unused_imports))]
-pub use imp::{detail, find_module, signature_of, signatures};
+pub use imp::{detail, exe_path, find_module, signature_of, signatures, signatures_parallel};
 
 /// Shown for a value Windows would not give without administrator rights.
 pub const ACCESS_DENIED: &str = "access denied (needs admin)";

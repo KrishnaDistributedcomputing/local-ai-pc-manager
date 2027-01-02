@@ -337,14 +337,49 @@ pub fn signature_of(path: &str) -> SigInfo {
 
 /// Signatures of many files (duplicates are checked once).
 pub fn signatures(paths: &[String]) -> HashMap<String, SigInfo> {
-    let mut out = HashMap::new();
+    signatures_parallel(paths, 1)
+}
+
+/// Like [`signatures`], with bounded worker threads. Path results are cached inside [`signature_of`].
+pub fn signatures_parallel(paths: &[String], workers: usize) -> HashMap<String, SigInfo> {
+    let mut unique = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for p in paths {
-        if p.is_empty() || out.contains_key(p) {
+        if p.is_empty() || !seen.insert(p.to_ascii_lowercase()) {
             continue;
         }
-        out.insert(p.clone(), signature_of(p));
+        unique.push(p.clone());
     }
-    out
+    if unique.is_empty() {
+        return HashMap::new();
+    }
+    let workers = workers.max(1).min(unique.len()).min(4);
+    if workers <= 1 {
+        return unique
+            .into_iter()
+            .map(|p| {
+                let info = signature_of(&p);
+                (p, info)
+            })
+            .collect();
+    }
+    let chunk = unique.len().div_ceil(workers);
+    let parts: Vec<Vec<(String, SigInfo)>> = std::thread::scope(|scope| {
+        unique
+            .chunks(chunk)
+            .map(|slice| scope.spawn(move || slice.iter().map(|p| (p.clone(), signature_of(p))).collect::<Vec<_>>()))
+            .map(|h| h.join().unwrap_or_default())
+            .collect()
+    });
+    parts.into_iter().flatten().collect()
+}
+
+/// Full image path for a PID (`QueryFullProcessImageNameW`), when Windows allows it.
+pub fn exe_path(pid: u32) -> Option<String> {
+    // SAFETY: plain OpenProcess; the handle is closed when `Proc` drops.
+    let opened = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let p = Proc(opened);
+    image_path(p.0)
 }
 
 // ---------------------------------------------------------------------------------------------

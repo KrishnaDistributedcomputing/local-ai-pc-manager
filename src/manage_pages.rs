@@ -64,6 +64,8 @@ pub struct Mgmt {
     pub confirm: Option<Confirm>,
     pub sw_search: String,
     pub sw_sort: SwSort,
+    /// Filtered/sorted software rows, reused until search, sort or the job generation changes.
+    sw_view: Option<(u64, String, SwSort, std::rc::Rc<Vec<Program>>)>,
     pub svc_search: String,
     pub svc_filter: SvcFilter,
     pub svc_selected: Option<String>,
@@ -95,6 +97,7 @@ impl Mgmt {
             confirm: None,
             sw_search: String::new(),
             sw_sort: SwSort::Name,
+            sw_view: None,
             svc_search: String::new(),
             svc_filter: SvcFilter::All,
             svc_selected: None,
@@ -454,19 +457,38 @@ impl App {
             error_card(ui, "Could not list programs", e);
             return;
         }
-        let Some(all) = self.mgmt.software.ok() else {
-            loading(ui, "Reading installed programs…");
-            return;
-        };
         let q = self.mgmt.sw_search.trim().to_lowercase();
-        let mut list: Vec<Program> = all.iter().filter(|p| contains_ci(&p.name, &q) || contains_ci(&p.publisher, &q)).cloned().collect();
-        match self.mgmt.sw_sort {
-            SwSort::Name => {}
-            SwSort::Installed => list.sort_by(|a, b| b.installed.cmp(&a.installed)),
-            SwSort::Size => list.sort_by_key(|p| std::cmp::Reverse(p.size_kb.unwrap_or(0))),
+        let sort = self.mgmt.sw_sort;
+        let gen = self.mgmt.software.generation();
+        let (total, total_kb, rebuilt) = {
+            let Some(all) = self.mgmt.software.ok() else {
+                loading(ui, "Reading installed programs…");
+                return;
+            };
+            let total_kb: u64 = all.iter().filter_map(|p| p.size_kb).sum();
+            let total = all.len();
+            let stale = match &self.mgmt.sw_view {
+                Some((g, cq, cs, _)) => *g != gen || *cq != q || *cs != sort,
+                None => true,
+            };
+            let rebuilt = if stale {
+                let mut list: Vec<Program> =
+                    all.iter().filter(|p| contains_ci(&p.name, &q) || contains_ci(&p.publisher, &q)).cloned().collect();
+                match sort {
+                    SwSort::Name => {}
+                    SwSort::Installed => list.sort_by(|a, b| b.installed.cmp(&a.installed)),
+                    SwSort::Size => list.sort_by_key(|p| std::cmp::Reverse(p.size_kb.unwrap_or(0))),
+                }
+                Some(list)
+            } else {
+                None
+            };
+            (total, total_kb, rebuilt)
+        };
+        if let Some(list) = rebuilt {
+            self.mgmt.sw_view = Some((gen, q, sort, std::rc::Rc::new(list)));
         }
-        let total_kb: u64 = all.iter().filter_map(|p| p.size_kb).sum();
-        let total = all.len();
+        let list = std::rc::Rc::clone(&self.mgmt.sw_view.as_ref().expect("sw_view filled above").3);
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(icon::MAGNIFYING_GLASS).color(MUTED()));

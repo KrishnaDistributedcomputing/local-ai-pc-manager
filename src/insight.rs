@@ -249,7 +249,8 @@ impl App {
         let all = groups(&self.sampler.rows, std::process::id());
         let (tc, tm) = (top_cpu(&all, TOP), top_mem(&all, TOP));
         let text = sentences(cpu, ram, tc.first(), tm.first(), self.sampler.mem_total);
-        if text.is_empty() && tc.is_empty() {
+        // Keep the card while CPU is still measuring so "Most CPU now" can show a placeholder.
+        if text.is_empty() && tc.is_empty() && tm.is_empty() && self.sampler.cpu_ready {
             return;
         }
         let mut review: Option<u32> = None;
@@ -267,18 +268,26 @@ impl App {
             crate::theme::responsive_columns(ui, 2, 340.0, 2, |ui, k| {
                 if k == 0 {
                     ui.label(semi("Most CPU now"));
-                    for g in &tc {
-                        ui.horizontal(|ui| {
-                            ui.add(egui::Label::new(format!("{}  {:.0}%", g.friendly_name, g.cpu)).truncate());
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.small_button("Explain").on_hover_text("Ask Chat what this is and whether to worry").clicked() {
-                                    explain = Some(g.top_cpu_pid);
-                                }
-                                if ui.small_button("Review").on_hover_text("Open it in Processes (ending it still asks first)").clicked() {
-                                    review = Some(g.top_cpu_pid);
-                                }
+                    if !self.sampler.cpu_ready {
+                        ui.label(muted("Measuring…"));
+                    } else {
+                        for g in &tc {
+                            ui.horizontal(|ui| {
+                                ui.add(egui::Label::new(format!("{}  {:.0}%", g.friendly_name, g.cpu)).truncate());
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if ui.small_button("Explain").on_hover_text("Ask Chat what this is and whether to worry").clicked() {
+                                        explain = Some(g.top_cpu_pid);
+                                    }
+                                    if ui
+                                        .small_button("Review")
+                                        .on_hover_text("Open it in Processes (ending it still asks first)")
+                                        .clicked()
+                                    {
+                                        review = Some(g.top_cpu_pid);
+                                    }
+                                });
                             });
-                        });
+                        }
                     }
                 } else if k == 1 {
                     ui.label(semi("Most memory now"));

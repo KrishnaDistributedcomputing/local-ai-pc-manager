@@ -140,7 +140,11 @@ mod winreg;
 
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
 use std::time::Duration;
+
+/// Pre-formatted Signature column cells (label, colour, warn, tip), shared across frames.
+type SigLabelMap = std::rc::Rc<HashMap<u32, (String, egui::Color32, bool, String)>>;
 
 use crate::icons as icon;
 use eframe::egui::{
@@ -225,12 +229,14 @@ pub struct App {
     icon_rx: Option<Receiver<LaunchScan>>,
     url: String,
     /// Latest snapshot from the sampler thread (pages read this).
-    sampler: Stats,
+    sampler: Arc<Stats>,
     sampler_thread: Sampler,
     sort: SortBy,
     /// Counts process snapshots, so cached sorted rows can be reused between samples.
     sample_seq: u64,
     sorted_cache: Option<(u64, SortBy, std::rc::Rc<Vec<procs::ProcRow>>)>,
+    /// Cached signature column labels, rebuilt when the signature job generation changes.
+    sig_label_cache: Option<(u64, SigLabelMap)>,
     selected: Option<SelectedProc>,
     confirm_kill: Option<(u32, String, Protection, Option<u64>)>,
     proc_ops: Ops,
@@ -247,6 +253,10 @@ pub struct App {
     mem_threshold_gb: f32,
     hold_secs: f32,
     scan: Scan,
+    /// Security scan is started after the first frame so it does not contend with first paint.
+    scan_started: bool,
+    /// Cached `%SystemDrive%` (Dashboard disk gauge); env is not read every frame.
+    system_drive: String,
     logo: TextureHandle,
     mgmt: manage_pages::Mgmt,
     agents: agents_page::AgentsState,
@@ -304,11 +314,12 @@ impl App {
             office_status: String::new(),
             icon_rx: None,
             url: String::new(),
-            sampler: Stats::default(),
+            sampler: Arc::new(Stats::default()),
             sampler_thread: timed!("sampler", Sampler::spawn(ctx.clone())),
             sort: SortBy::Cpu,
             sample_seq: 0,
             sorted_cache: None,
+            sig_label_cache: None,
             selected: None,
             confirm_kill: None,
             proc_ops: Ops::new(),
@@ -321,7 +332,10 @@ impl App {
             cpu_threshold: DEFAULT_CPU_PCT,
             mem_threshold_gb: DEFAULT_MEM_GB,
             hold_secs: DEFAULT_HOLD_SECS,
-            scan: timed!("security scan start", Scan::start(ctx.clone())),
+            // Started on the first frame (see ui): keeps PowerShell/WMI workers off the critical path.
+            scan: Scan::placeholder(),
+            scan_started: false,
+            system_drive: std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_owned()),
             logo,
             mgmt: timed!("management pages", manage_pages::Mgmt::new()),
             agents: timed!("agents", agents_page::AgentsState::new(ctx)),
@@ -345,7 +359,7 @@ impl App {
     }
 
     /// Called when a new snapshot arrives from the sampler thread.
-    fn on_sample(&mut self, s: Stats) {
+    fn on_sample(&mut self, s: Arc<Stats>) {
         self.sampler = s;
         self.sample_seq += 1;
         self.sysx_sample();
@@ -369,7 +383,13 @@ impl App {
             return;
         }
         self.gpu.want_slow(Duration::from_secs(30));
-        ctx.request_repaint_after(usage::SAMPLE_EVERY);
+        // Schedule the next wake only when a sample is due, so continuous frames (spinners) do not
+        // keep resetting a 10 s timer that already keeps the app alive.
+        if self.usage.due() {
+            ctx.request_repaint_after(Duration::from_millis(50));
+        } else {
+            ctx.request_repaint_after(usage::SAMPLE_EVERY);
+        }
         if !self.usage.due() || self.sampler.rows.is_empty() || self.sampler.mem_total == 0 {
             return;
         }
@@ -726,9 +746,66 @@ fn nav_item_rail(ui: &mut egui::Ui, ic: &str, tip: &str, accessible: &str, selec
     .inner
 }
 
+impl App {
+    /// Sampler, usage history and heal while the window may be hidden or minimised — no painting.
+    fn background_tick(&mut self, ctx: &egui::Context, minimized: bool) {
+        if !self.scan_started {
+            self.scan = Scan::start(ctx.clone());
+            self.scan_started = true;
+            perf::mark("security scan started (after first frame)");
+        }
+        let view = pace::View {
+            live_page: matches!(self.tab, Tab::Dashboard | Tab::Processes | Tab::System | Tab::Battery),
+            minimized,
+            focused: ctx.input(|i| i.viewport().focused.unwrap_or(true)),
+            processes_page: self.tab == Tab::Processes,
+        };
+        if pace::publish(view) {
+            self.sampler_thread.wake();
+        }
+        if let Some(s) = self.sampler_thread.latest() {
+            self.on_sample(s);
+        }
+        self.scan.poll();
+        self.poll_proc_ops();
+        if minimized {
+            // Usage history only: no heal/UI timers that keep waking a hidden window.
+            if !llm::demo_mode() && self.usage.due() && !self.sampler.rows.is_empty() && self.sampler.mem_total != 0 {
+                let gpu = self.gpu.snapshot();
+                let battery = self.battery.snapshot();
+                let fresh = gpu.status == gpu::GpuStatus::Ok && gpu.updated.is_some_and(|t| t.elapsed() < Duration::from_secs(25));
+                let g = gpu.samples.first().filter(|_| fresh);
+                let sample = usage::Sample {
+                    cpu: self.sampler.total_cpu,
+                    ram: (self.sampler.mem_used as f64 * 100.0 / self.sampler.mem_total as f64) as f32,
+                    gpu: g.and_then(|s| s.util),
+                    vram_mb: g.and_then(|s| s.mem_used_mb),
+                    vram_total_mb: g.and_then(|s| s.mem_total_mb),
+                    batt: battery.fresh().map(battery::Sample::of),
+                };
+                self.usage.record(cmd::now_unix(), sample);
+            }
+            ctx.request_repaint_after(pace::IDLE_EVERY);
+            return;
+        }
+        self.poll_mgmt(ctx);
+        self.poll_icons(ctx);
+        self.poll_agents();
+        self.heal_tick(ctx);
+        self.usage_tick(ctx);
+        self.feedback_tick(ctx);
+    }
+}
+
 impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.winplace.flush();
+    }
+
+    /// When the OS hides the window, eframe skips `ui` and calls this instead — keep history alive.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(true));
+        self.background_tick(ctx, minimized);
     }
 
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -744,27 +821,36 @@ impl eframe::App for App {
             if !self.sampler.rows.is_empty() && !DATA.swap(true, Ordering::Relaxed) {
                 perf::mark("dashboard has process data");
             }
-            // Frames per 5 s, to see whether the UI keeps repainting while idle.
-            use std::sync::atomic::AtomicU64;
-            static FRAMES: AtomicU64 = AtomicU64::new(0);
-            static WINDOW: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
-            let n = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
-            let mut w = WINDOW.lock().unwrap_or_else(|e| e.into_inner());
-            match *w {
-                None => *w = Some(std::time::Instant::now()),
-                Some(t) if t.elapsed() >= std::time::Duration::from_secs(5) => {
-                    perf::mark(&format!(
-                        "{n} frames in {:.1} s on {:?} (minimised {}, focused {})",
-                        t.elapsed().as_secs_f32(),
-                        self.tab,
-                        ctx.input(|i| i.viewport().minimized.unwrap_or(false)),
-                        ctx.input(|i| i.viewport().focused.unwrap_or(true))
-                    ));
-                    FRAMES.store(0, Ordering::Relaxed);
-                    *w = Some(std::time::Instant::now());
+            // Frames per 5 s, only when timing is on — otherwise this Mutex ran on every frame.
+            if perf::logging() {
+                use std::sync::atomic::AtomicU64;
+                static FRAMES: AtomicU64 = AtomicU64::new(0);
+                static WINDOW: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+                let n = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
+                let mut w = WINDOW.lock().unwrap_or_else(|e| e.into_inner());
+                match *w {
+                    None => *w = Some(std::time::Instant::now()),
+                    Some(t) if t.elapsed() >= std::time::Duration::from_secs(5) => {
+                        perf::mark(&format!(
+                            "{n} frames in {:.1} s on {:?} (minimised {}, focused {})",
+                            t.elapsed().as_secs_f32(),
+                            self.tab,
+                            ctx.input(|i| i.viewport().minimized.unwrap_or(false)),
+                            ctx.input(|i| i.viewport().focused.unwrap_or(true))
+                        ));
+                        FRAMES.store(0, Ordering::Relaxed);
+                        *w = Some(std::time::Instant::now());
+                    }
+                    Some(_) => {}
                 }
-                Some(_) => {}
             }
+        }
+        let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
+        self.background_tick(ctx, minimized);
+        if minimized {
+            // No sidebar, pages, gauges or dialogs while minimised — measured idle was ~same as
+            // focused; painting was free CPU.
+            return;
         }
         theme::follow_system(ctx);
         crate::know_ingest::KNOW_PAGE_VISIBLE.store(self.tab == Tab::Knowledge, std::sync::atomic::Ordering::Relaxed);
@@ -778,30 +864,14 @@ impl eframe::App for App {
             let (w, h) = layout::clamp_inner_size(screen.x.min(limit), screen.y.min(limit));
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h)));
         }
-        let view = pace::View {
-            live_page: matches!(self.tab, Tab::Dashboard | Tab::Processes | Tab::System | Tab::Battery),
-            minimized: ctx.input(|i| i.viewport().minimized.unwrap_or(false)),
-            focused: ctx.input(|i| i.viewport().focused.unwrap_or(true)),
-            processes_page: self.tab == Tab::Processes,
-        };
-        if pace::publish(view) {
-            self.sampler_thread.wake(); // back in front: a fresh reading now, not in up to 10 s
-        }
-        if let Some(s) = self.sampler_thread.latest() {
-            self.on_sample(s);
-        }
-        self.scan.poll();
-        self.poll_mgmt(ctx);
-        self.poll_proc_ops();
-        self.poll_icons(ctx);
-        self.poll_agents();
-        self.heal_tick(ctx);
-        self.usage_tick(ctx);
-        self.feedback_tick(ctx);
         if theme::take_explain_request(ctx) {
             self.explain_open = true;
         }
         if self.tab != self.prev_tab {
+            if self.tab == Tab::Processes {
+                // Creation stamps and per-process disk IO start here; ask for a fresh sample now.
+                self.sampler_thread.wake();
+            }
             if self.tab == Tab::Security && !self.scan.running() && self.scan.started.elapsed() > RESCAN_AFTER {
                 self.rescan(ctx);
             }

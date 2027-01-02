@@ -277,3 +277,86 @@ Written while adding them. Decisions: one flat `index.bin` with brute-force cosi
 **Known limits.** The Windows-only parts compile and are clippy-clean for `x86_64-pc-windows-msvc` but have not run on Windows. The Linux preview shows demo data. The how-local-ai page quotes the app's real constants and has a test that fails if they change.
 
 **Checks.** `cargo test`, `cargo test fuzz_` (and 20,000 cases per property in release), `cargo clippy --all-targets -- -D warnings` on Linux and MSVC, `cargo audit`, `cargo deny check`, `tools/check_pe.py` (no CFG, import list reviewed).
+
+# Speed and idle-CPU review (post-0.16.1)
+
+**Method.** Ranked hot-path audit, then safe changes only (no behaviour, privacy or safety edits; no user-facing copy). Measurement on Windows is owner-side via `--diag` / `TOOLBOX_PERF=1` (see `docs/WINDOWS_SMOKE.md` section E). Linux numbers below are compile/test only unless marked.
+
+## Windows PC baseline (v0.16.1, i7-11370H, warm)
+
+| Metric | Value |
+| --- | --- |
+| First frame (`--diag`) | median 367 ms (219 / 511 / 367) |
+| Dashboard process data ready | median 1,258 ms — slowest user-visible step |
+| Fresh idle 60 s then settled | ~3.5% avg then ~0.8% CPU; ~403 MiB WS / 313 MiB private |
+| Minimised | ~0.78% CPU (barely lower than settled idle) |
+| Long-running Dashboard | 0.23% CPU, 219 MiB WS |
+| Exe | 26.7 MiB |
+
+## Ranked findings (before this pass)
+
+| Rank | Finding | Expected impact |
+| --- | --- | --- |
+| 1 | Every sample (including the first) called `creation_time` → `OpenProcess` for every PID | Dominates “dashboard has process data” (~1.3 s) |
+| 2 | Minimised window still painted and kept heal/usage timers | Minimised CPU ≈ focused idle |
+| 3 | `ui.spinner()` requested ~60 fps while loading | Idle CPU spikes on Processes / Disk / Network loads |
+| 4 | Frame-rate Mutex and `diag` stderr ran even without `--diag` | Constant per-frame cost |
+| 5 | Deep `Stats` clone; Processes/Software rebuilt views every frame | Alloc churn |
+| 6 | `DiskRefreshKind::everything()` every sample; security scan in `App::new` | Extra start-up / sample work |
+| 7 | egui `default_fonts` bundled beside Inter/Phosphor | Exe / working-set size |
+| — | `panic = "abort"`; `CloseMainWindow` vs Winit helper | abort unsafe; document close hazard |
+
+## What changed
+
+| Change | Expected effect |
+| --- | --- |
+| Defer creation FILETIMEs until Processes is open; cache survivors; lighter `creation_time` | Much faster first Dashboard snapshot; fewer opens later |
+| Skip painting + most timers while minimised; `App::logic` for hidden | Minimised CPU should fall below focused idle |
+| `Arc<Stats>` sampler handoff | Less clone traffic |
+| Paced `theme::spinner`; gate `--diag` / `TOOLBOX_PERF` | Lower load/idle overhead |
+| Lighter disk refresh; defer `Scan::start` to first frame | Less start-up contention |
+| Processes/Software view caches | Less per-frame work |
+| Drop eframe `default_fonts` | Smaller exe (app fonts remain) |
+| Document `CloseMainWindow` / watchdog hazard | Safer before/after scripts |
+
+## Second pass (after PC measure of first head)
+
+PC at `4ffb9a2`: first frame ~203 ms (−5%), idle/minimised better, but Dashboard process data ~936 ms (+10% vs v0.16.1's 851). First sampler refresh itself was only ~150–300 ms and ended near the Dashboard-ready mark, so ~650–750 ms after launch (mostly after first frame) was spent *before* that refresh began.
+
+| Rank | Finding | Fix in this head |
+| --- | --- | --- |
+| 1 | `Engine::new` built disks (`DiskRefreshKind::everything()`) and networks before the first process list | First snapshot is processes/CPU/memory only; disks/networks init after the first send |
+| 2 | Sampler started only after `session_begin` | `spawn_early` runs before session bookkeeping so it races the window |
+| 3 | Fixed 300 ms sleep before the second refresh, with no mark for sampler start | Short CPU floor (100 ms, overlapped with IO init); `--diag` marks for thread start, Engine::new, first send, disks/networks init, refresh start |
+| 4 | Page art decoded at full 1536×512 (~3 MiB RGBA each) | Downscale on decode to ≤1024×540; still lazy per page |
+
+## Third pass (after PC measure of `f84006f`)
+
+PC at `f84006f`: Dashboard data still ~978 ms. New marks showed `System::new + cpu` ~500–566 ms and the first process refresh ~360–760 ms; disks/networks were only 6–37 ms.
+
+| Rank | Finding | Fix in this head |
+| --- | --- | --- |
+| 1 | `refresh_cpu_all()` opened PDH / CPU usage before the first send | Empty `System::new()` only; CPU brand via `CpuRefreshKind::nothing()` after the first send; CPU% on the next tick; UI shows "—" until `cpu_ready` |
+| 2 | sysinfo's first process pass still `OpenProcess`+`GetProcessTimes` per PID | First snapshot from Toolhelp32 + working-set reads; later refreshes stay memory+CPU only (no exe/cmd/cwd/environ/user) |
+| 3 | Coarse refresh timing | `--diag` sub-steps: Toolhelp32, system memory, working sets, refresh processes / cpu usage / memory / disks / networks / build rows |
+
+**Left alone.** Release profile already `opt-level=3`, fat LTO, `codegen-units=1`, `strip`; `panic` unchanged. AI visuals 33 ms only on that page. Signature auto-check on Processes kept. Glow stays the Windows default (wgpu allocation not gated in this pass).
+
+## Fourth pass (after PC measure of `8031fbe`)
+
+PC at `8031fbe`: Dashboard process data median ~189 ms (kept Toolhelp-first). Two regressions fixed on this head:
+
+| Rank | Finding | Fix in this head |
+| --- | --- | --- |
+| 1 | First sysinfo CPU reading after empty `System::new` could publish 100% with an empty "Most CPU now" | Hold CPU until two `refresh_cpu_usage` samples; UI shows `—` / `Measuring…` (no red bar); unit test for the no-sample state |
+| 2 | Processes Signature stayed on "checking…" past 5 s (full `proc_meta` + sequential WinVerifyTrust) | Visible-row-first batches via `QueryFullProcessImageNameW`, path cache, ≤3 workers; must not delay first paint |
+
+## Fifth pass (after PC measure of `8af8586`)
+
+PC at `8af8586`: E1 3/3 (CPU placeholders OK; Dashboard data 209/184/195 ms); E4 signatures OK. Warm-up launches still 825–1,393 ms to Dashboard data.
+
+| Rank | Finding | Fix / note |
+| --- | --- | --- |
+| 1 | Early frames showed `Unknown CPU`, Disk `0%` / `No disk found`, Network `0 B/s` before sources existed | `cpu_brand_ready` / `disks_ready` / `net_ready`; Dashboard uses `—` + `Measuring…`/`Loading…`; "No disk found" only after empty enum |
+| 2 | First snapshot opened every PID for working sets (`OpenProcess`) — cold AV can stall the first send | Toolhelp + system memory first; working sets on the next send (`sampler working sets` mark) |
+| — | App::new logo is embedded RGBA; icons/browser scan already off-thread; watchdog already after first frame; session_begin races the sampler but does not run on it | Left as-is; warm-up gap attributed mainly to per-PID opens + cold AV |

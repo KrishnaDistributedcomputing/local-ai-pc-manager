@@ -5,12 +5,15 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 
-type Early = Option<(Receiver<Stats>, Sender<()>)>;
+type Early = Option<(Receiver<std::sync::Arc<Stats>>, Sender<()>)>;
 static EARLY: std::sync::Mutex<Early> = std::sync::Mutex::new(None);
 static EARLY_CTX: std::sync::Mutex<Option<eframe::egui::Context>> = std::sync::Mutex::new(None);
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use sysinfo::{DiskRefreshKind, Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{
+    CpuRefreshKind, DiskRefreshKind, Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System, MINIMUM_CPU_UPDATE_INTERVAL,
+};
 
 #[cfg(not(windows))]
 #[path = "procs_demo.rs"]
@@ -189,14 +192,22 @@ pub struct Stats {
     pub started: HashMap<u32, u64>,
     pub total_cpu: f32,
     pub per_core: Vec<f32>,
+    /// False until a sample that measured CPU usage has landed; the UI shows "—" until then.
+    pub cpu_ready: bool,
+    /// False until the CPU brand list has been read (not the usage PDH query).
+    pub cpu_brand_ready: bool,
     pub cpu_brand: String,
     pub mem_used: u64,
     pub mem_total: u64,
     pub swap_used: u64,
     pub swap_total: u64,
+    /// False until disks have been enumerated at least once (empty list then means none found).
+    pub disks_ready: bool,
     pub disk_rows: Vec<DiskRow>,
     pub disk_read_bps: f64,
     pub disk_write_bps: f64,
+    /// False until the first network byte delta after adapter init has been computed.
+    pub net_ready: bool,
     pub nic_rows: Vec<NicRow>,
     pub net_down_bps: f64,
     pub net_up_bps: f64,
@@ -239,7 +250,7 @@ pub fn identity_matches(
 /// Handle to the background sampler thread. The UI thread never calls sysinfo itself, so a slow
 /// process or drive query can never freeze the window.
 pub struct Sampler {
-    rx: Receiver<Stats>,
+    rx: Receiver<Arc<Stats>>,
     wake: Sender<()>,
 }
 
@@ -264,7 +275,7 @@ impl Sampler {
         *EARLY.lock().unwrap_or_else(|e| e.into_inner()) = Some((rx, wake));
     }
 
-    fn start_thread(ctx: Option<eframe::egui::Context>) -> (Receiver<Stats>, Sender<()>) {
+    fn start_thread(ctx: Option<eframe::egui::Context>) -> (Receiver<Arc<Stats>>, Sender<()>) {
         if let Some(c) = ctx {
             *EARLY_CTX.lock().unwrap_or_else(|e| e.into_inner()) = Some(c);
         }
@@ -278,22 +289,50 @@ impl Sampler {
                         c.request_repaint();
                     }
                 };
+                // Gap diagnostic: compare this mark to `first frame` and to
+                // `dashboard has process data`. First snapshot must not wait on PDH or a full
+                // sysinfo process open of every PID.
+                crate::perf::mark("sampler thread started");
                 let mut engine = Engine::new();
-                engine.all_io = false; // the first reading had them; later ones only for the Processes page
-                                       // The first CPU figures need two readings; take the second one soon (300 ms)
-                                       // instead of after the normal 2 s period.
-                if tx.send(engine.s.clone()).is_err() {
+                // Toolhelp + system memory only — no per-PID OpenProcess (working sets). Cold AV
+                // scanning of every process handle delayed the first send on warm-up launches.
+                engine.take_first_snapshot();
+                let first = engine.share();
+                let n = first.rows.len();
+                if tx.send(first).is_err() {
                     return;
                 }
-                crate::perf::mark(&format!("sampler sent a snapshot ({} processes)", engine.s.rows.len()));
+                crate::perf::mark(&format!("sampler sent first snapshot ({n} processes)"));
                 ctx_repaint();
-                std::thread::sleep(Duration::from_millis(300));
+                // Working sets next (still before CPU PDH), then brand / disks / networks, then CPU%.
+                engine.fill_working_sets();
+                if tx.send(engine.share()).is_err() {
+                    return;
+                }
+                crate::perf::mark("sampler sent working-set snapshot");
+                ctx_repaint();
+                engine.prime_cpu_metadata();
+                engine.ensure_io_sources();
+                // Two CPU usage samples are required; the first after an empty System is often
+                // 0% or 100%. Publish brand/disks/first network delta after the prime refresh while
+                // CPU% stays held; then wait and take the second sample before marking cpu_ready.
+                crate::perf::mark("sampler cpu prime refresh starting");
+                engine.refresh();
+                if tx.send(engine.share()).is_err() {
+                    return;
+                }
+                crate::perf::mark("sampler sent brand/disks/network snapshot");
+                ctx_repaint();
+                std::thread::sleep(MINIMUM_CPU_UPDATE_INTERVAL);
+                crate::perf::mark("sampler cpu second refresh starting");
                 engine.refresh();
                 loop {
-                    if tx.send(engine.s.clone()).is_err() {
+                    let snap = engine.share();
+                    let n = snap.rows.len();
+                    if tx.send(snap).is_err() {
                         break; // the window has closed
                     }
-                    crate::perf::mark(&format!("sampler sent a snapshot ({} processes)", engine.s.rows.len()));
+                    crate::perf::mark(&format!("sampler sent a snapshot ({n} processes)"));
                     // Only a page with live numbers needs a new frame for every reading; the others pick
                     // the reading up whenever they next draw (the usage history asks for one every 10 s).
                     if crate::pace::live() {
@@ -304,6 +343,7 @@ impl Sampler {
                         Err(RecvTimeoutError::Disconnected) => break,
                     }
                     while wake_rx.try_recv().is_ok() {}
+                    crate::perf::mark("sampler refresh starting");
                     engine.refresh();
                 }
             })
@@ -312,7 +352,7 @@ impl Sampler {
     }
 
     /// The newest snapshot, if one arrived since the last call.
-    pub fn latest(&self) -> Option<Stats> {
+    pub fn latest(&self) -> Option<Arc<Stats>> {
         self.rx.try_iter().last()
     }
 
@@ -326,9 +366,35 @@ impl Sampler {
 /// tools, which run on a worker thread.
 pub fn snapshot_blocking() -> Stats {
     let mut e = Engine::new();
+    e.prime_cpu_metadata();
+    e.ensure_io_sources();
+    e.refresh(); // primes CPU counters / first network delta / disk enum
     std::thread::sleep(Duration::from_millis(1000));
     e.refresh();
     e.s
+}
+
+/// Keeps FILETIME creation stamps across samples: only new PIDs are opened, gone PIDs are dropped.
+/// `read` is called only for PIDs missing from the cache. Unit-tested with a fake reader.
+pub fn merge_creation_stamps(cache: &mut HashMap<u32, u64>, live_pids: &[u32], mut read: impl FnMut(u32) -> Option<u64>) {
+    let live: HashSet<u32> = live_pids.iter().copied().collect();
+    cache.retain(|pid, _| live.contains(pid));
+    for &pid in live_pids {
+        if let std::collections::hash_map::Entry::Vacant(slot) = cache.entry(pid) {
+            if let Some(t) = read(pid) {
+                slot.insert(t);
+            }
+        }
+    }
+}
+
+/// Disk list refresh: storage and IO rates every sample; disk "kind" only once (it does not change).
+fn disk_refresh_kind(first: bool) -> DiskRefreshKind {
+    if first {
+        DiskRefreshKind::everything()
+    } else {
+        DiskRefreshKind::nothing().with_storage().with_io_usage()
+    }
 }
 
 /// sysinfo 0.40 constructors are fallible (`Error::Unsupported`); a missing source just leaves its
@@ -342,69 +408,256 @@ struct Engine {
     cores: f32,
     /// Read every process's disk counters, whatever page is open (agent tools do).
     all_io: bool,
+    /// True until the first disk refresh has included kind metadata.
+    disks_need_kind: bool,
+    /// Surviving-PID cache of GetProcessTimes stamps (avoids OpenProcess on every sample).
+    started_cache: HashMap<u32, u64>,
+    /// How many times `refresh_cpu_usage` has run. The first reading after an empty System is
+    /// unreliable (often 0% or 100%); UI CPU stays off until this reaches [`CPU_USAGE_SAMPLES_READY`].
+    cpu_usage_samples: u8,
     s: Stats,
 }
 
-impl Engine {
-    fn new() -> Self {
-        let mut sys = System::new().ok();
-        if let Some(sys) = sys.as_mut() {
-            sys.refresh_cpu_all();
+/// Number of `refresh_cpu_usage` calls required before `Stats::cpu_ready` becomes true.
+pub const CPU_USAGE_SAMPLES_READY: u8 = 2;
+
+/// Drops unreliable CPU figures until two usage samples exist. Pure helper for the sampler and tests.
+pub fn hold_cpu_until_ready(s: &mut Stats, usage_samples: u8) {
+    if usage_samples < CPU_USAGE_SAMPLES_READY {
+        s.cpu_ready = false;
+        s.total_cpu = 0.0;
+        s.per_core.clear();
+        for r in &mut s.rows {
+            r.cpu = 0.0;
         }
-        let cpus = sys.as_ref().map_or(&[][..], System::cpus);
-        let cpu_brand =
-            cpus.first().map(|c| c.brand().trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Unknown CPU".to_owned());
-        let mut e = Self {
-            cores: cpus.len().max(1) as f32,
-            all_io: true,
+    } else {
+        s.cpu_ready = true;
+    }
+}
+
+impl Engine {
+    /// Empty `System` only — no CPU PDH init and no process opens. The first snapshot is filled by
+    /// `take_first_snapshot` (Toolhelp on Windows) so Dashboard data is not blocked ~500 ms+.
+    fn new() -> Self {
+        let t_sys = Instant::now();
+        let sys = System::new().ok();
+        crate::perf::timed_ms("sampler System::new", t_sys);
+        Self {
+            cores: 1.0,
+            all_io: false,
+            disks_need_kind: true,
+            started_cache: HashMap::new(),
+            cpu_usage_samples: 0,
             sys,
-            disks: Disks::new_with_refreshed_list_specifics(DiskRefreshKind::everything()).ok(),
-            networks: Networks::new_with_refreshed_list().ok(),
+            disks: None,
+            networks: None,
             last: Instant::now(),
             started: Instant::now(),
-            s: Stats { cpu_brand, uptime_secs: System::uptime().unwrap_or(0), ..Stats::default() },
-        };
+            s: Stats {
+                cpu_brand: "Unknown CPU".to_owned(),
+                uptime_secs: System::uptime().unwrap_or(0),
+                cpu_ready: false,
+                cpu_brand_ready: false,
+                disks_ready: false,
+                net_ready: false,
+                ..Stats::default()
+            },
+        }
+    }
+
+    /// Fast first Dashboard payload: names/PIDs without blocking on CPU usage or per-PID opens.
+    fn take_first_snapshot(&mut self) {
         #[cfg(not(windows))]
         if demo::enabled() {
-            demo::seed(&mut e.s);
-            return e;
+            demo::seed(&mut self.s);
+            self.s.cpu_ready = true;
+            self.s.cpu_brand_ready = true;
+            self.s.disks_ready = true;
+            self.s.net_ready = true;
+            return;
         }
-        // Light first snapshot: no per-process disk counters, so the Dashboard gets rows sooner.
-        e.all_io = false;
-        e.refresh();
-        e.all_io = true;
-        e
+        #[cfg(windows)]
+        self.first_from_toolhelp();
+        #[cfg(not(windows))]
+        self.first_light_sysinfo();
     }
+
+    /// Toolhelp list + system memory only. Per-PID working sets wait for [`Self::fill_working_sets`]
+    /// so a cold AV scan of every `OpenProcess` cannot delay the first Dashboard send.
+    #[cfg(windows)]
+    fn first_from_toolhelp(&mut self) {
+        let t_list = Instant::now();
+        let entries = process_tree_entries();
+        crate::perf::timed_ms("sampler Toolhelp32", t_list);
+
+        let t_mem = Instant::now();
+        if let Some(sys) = self.sys.as_mut() {
+            sys.refresh_memory();
+            self.s.mem_used = sys.used_memory();
+            self.s.mem_total = sys.total_memory();
+            self.s.swap_used = sys.used_swap();
+            self.s.swap_total = sys.total_swap();
+        }
+        crate::perf::timed_ms("sampler system memory", t_mem);
+
+        let mut rows = Vec::with_capacity(entries.len());
+        let mut parents = HashMap::with_capacity(entries.len());
+        for e in &entries {
+            if e.ppid != 0 {
+                parents.insert(e.pid, e.ppid);
+            }
+            rows.push(ProcRow { pid: e.pid, name: e.image.clone(), cpu: 0.0, mem_bytes: 0, disk_bps: 0.0 });
+        }
+
+        self.s.rows = rows;
+        self.s.parents = parents;
+        self.s.started.clear();
+        self.s.total_cpu = 0.0;
+        self.s.per_core.clear();
+        self.s.cpu_ready = false;
+        self.s.cpu_brand_ready = false;
+        self.s.disks_ready = false;
+        self.s.net_ready = false;
+        if let Ok(up) = System::uptime() {
+            self.s.uptime_secs = up;
+        }
+    }
+
+    /// Per-PID working sets after the first send. Opens each process with limited query rights.
+    #[cfg(windows)]
+    fn fill_working_sets(&mut self) {
+        let t_ws = Instant::now();
+        for r in &mut self.s.rows {
+            r.mem_bytes = native::working_set_bytes(r.pid).unwrap_or(0);
+        }
+        crate::perf::timed_ms("sampler working sets", t_ws);
+    }
+
+    #[cfg(not(windows))]
+    fn fill_working_sets(&mut self) {
+        // Non-Windows first snapshot already has memory from sysinfo when available.
+    }
+
+    /// Linux / non-demo: process names + memory only (no CPU usage sleep).
+    #[cfg(not(windows))]
+    fn first_light_sysinfo(&mut self) {
+        let t0 = Instant::now();
+        let kind = ProcessRefreshKind::nothing().with_memory();
+        if let Some(sys) = self.sys.as_mut() {
+            let t = Instant::now();
+            sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+            crate::perf::timed_ms("sampler refresh processes (light)", t);
+            let t = Instant::now();
+            sys.refresh_memory();
+            crate::perf::timed_ms("sampler system memory", t);
+            self.cores = sys.cpus().len().max(1) as f32;
+        }
+        let secs = self.last.elapsed().as_secs_f64().max(0.001);
+        self.last = Instant::now();
+        self.refresh_system(secs);
+        self.s.cpu_ready = false;
+        self.s.total_cpu = 0.0;
+        self.s.per_core.clear();
+        crate::perf::timed_ms("sampler first light refresh", t0);
+    }
+
+    /// CPU brand and core count without opening the slow PDH usage query.
+    fn prime_cpu_metadata(&mut self) {
+        let t0 = Instant::now();
+        if let Some(sys) = self.sys.as_mut() {
+            sys.refresh_cpu_specifics(CpuRefreshKind::nothing());
+            let cpus = sys.cpus();
+            self.cores = cpus.len().max(1) as f32;
+            if let Some(c) = cpus.first() {
+                let brand = c.brand().trim();
+                if !brand.is_empty() {
+                    self.s.cpu_brand = brand.to_owned();
+                }
+            }
+            // Brand list has been read even when the string stays "Unknown CPU".
+            self.s.cpu_brand_ready = true;
+        }
+        crate::perf::timed_ms("sampler cpu list (no usage)", t0);
+    }
+
+    /// Drive and NIC lists (skipped so the first process snapshot can race the window).
+    fn ensure_io_sources(&mut self) {
+        if self.disks.is_none() {
+            let t0 = Instant::now();
+            // Storage + IO only: kind metadata waits for the next disk refresh.
+            self.disks = Disks::new_with_refreshed_list_specifics(DiskRefreshKind::nothing().with_storage().with_io_usage()).ok();
+            self.disks_need_kind = true;
+            crate::perf::timed_ms("sampler disks init", t0);
+        }
+        if self.networks.is_none() {
+            let t0 = Instant::now();
+            self.networks = Networks::new_with_refreshed_list().ok();
+            crate::perf::timed_ms("sampler networks init", t0);
+        }
+    }
+
+    /// Snapshot for the UI: one deep clone wrapped in Arc (shared until the next sample).
+    fn share(&self) -> Arc<Stats> {
+        Arc::new(self.s.clone())
+    }
+
     fn refresh(&mut self) {
         #[cfg(not(windows))]
         if demo::enabled() {
             demo::fill(&mut self.s);
+            self.s.cpu_ready = true;
+            self.s.cpu_brand_ready = true;
+            self.s.disks_ready = true;
+            self.s.net_ready = true;
             return;
         }
+        let t0 = Instant::now();
+        // Name/pid/parent come from the snapshot; only memory + CPU (+ disk IO when a page needs it).
+        // exe/cmd/cwd/environ/user stay UpdateKind::Never (ProcessRefreshKind::nothing defaults).
         let mut kind = ProcessRefreshKind::nothing().with_cpu().with_memory();
         if self.all_io || crate::pace::wants_disk_io() {
             kind = kind.with_disk_usage();
         }
         if let Some(sys) = self.sys.as_mut() {
+            let t = Instant::now();
             sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+            crate::perf::timed_ms("sampler refresh processes", t);
+            let t = Instant::now();
             sys.refresh_cpu_usage();
+            self.cpu_usage_samples = self.cpu_usage_samples.saturating_add(1);
+            crate::perf::timed_ms("sampler refresh cpu usage", t);
+            let t = Instant::now();
             sys.refresh_memory();
+            crate::perf::timed_ms("sampler refresh memory", t);
             if sys.cpus().len() as f32 != self.cores {
                 self.cores = sys.cpus().len().max(1) as f32;
             }
         }
         if let Some(disks) = self.disks.as_mut() {
-            disks.refresh_specifics(true, DiskRefreshKind::everything());
+            let t = Instant::now();
+            let first = self.disks_need_kind;
+            disks.refresh_specifics(true, disk_refresh_kind(first));
+            self.disks_need_kind = false;
+            crate::perf::timed_ms("sampler refresh disks", t);
         }
         if let Some(networks) = self.networks.as_mut() {
+            let t = Instant::now();
             networks.refresh(true);
+            crate::perf::timed_ms("sampler refresh networks", t);
         }
         let secs = self.last.elapsed().as_secs_f64().max(0.001);
         self.last = Instant::now();
+        let t = Instant::now();
         self.refresh_system(secs);
         self.refresh_disks(secs);
         self.refresh_networks(secs);
-        self.push_history();
+        crate::perf::timed_ms("sampler build rows", t);
+        // Never publish the first sysinfo CPU reading (can be 100% or 0% after empty System::new).
+        hold_cpu_until_ready(&mut self.s, self.cpu_usage_samples);
+        if self.s.cpu_ready {
+            self.push_history();
+        }
+        crate::perf::timed_ms("sampler refresh", t0);
     }
 
     fn refresh_system(&mut self, secs: f64) {
@@ -425,8 +678,16 @@ impl Engine {
             .collect();
         self.s.parents = sys.processes().iter().filter_map(|(pid, p)| p.parent().map(|pp| (pid.as_u32(), pp.as_u32()))).collect();
         // Full-precision creation times for tree links. On Windows this is GetProcessTimes
-        // (FILETIME). On the Linux preview, native::creation_time supplies a stand-in per PID.
-        self.s.started = self.s.rows.iter().filter_map(|r| creation_time(r.pid).map(|t| (r.pid, t))).collect();
+        // (FILETIME). Deferred until the Processes page is open: opening every PID on the first
+        // Dashboard sample was the main reason "dashboard has process data" took ~1 s on a PC.
+        // Surviving PIDs reuse the cache so revisiting Processes stays cheap.
+        if crate::pace::wants_creation_stamps() {
+            let pids: Vec<u32> = self.s.rows.iter().map(|r| r.pid).collect();
+            merge_creation_stamps(&mut self.started_cache, &pids, creation_time);
+            self.s.started = self.started_cache.clone();
+        } else {
+            self.s.started.clear();
+        }
         self.s.total_cpu = sys.global_cpu_usage();
         self.s.per_core = sys.cpus().iter().map(|c| c.usage().min(100.0)).collect();
         self.s.mem_used = sys.used_memory();
@@ -460,6 +721,8 @@ impl Engine {
             .collect();
         self.s.disk_read_bps = read as f64 / secs;
         self.s.disk_write_bps = write as f64 / secs;
+        // Enumeration finished (possibly with zero rows) — UI may show "No disk found".
+        self.s.disks_ready = true;
     }
 
     fn refresh_networks(&mut self, secs: f64) {
@@ -481,6 +744,8 @@ impl Engine {
         self.s.nic_rows.sort_by(|a, b| b.down_bps.total_cmp(&a.down_bps));
         self.s.net_down_bps = down;
         self.s.net_up_bps = up;
+        // `Networks::new_with_refreshed_list` set the baseline; this refresh is the first delta.
+        self.s.net_ready = true;
     }
 
     fn push_history(&mut self) {
@@ -530,12 +795,25 @@ mod native {
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
     };
+    use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
     use windows::Win32::System::SystemInformation::GetLocalTime;
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, SetPriorityClass, TerminateProcess, BELOW_NORMAL_PRIORITY_CLASS, IDLE_PRIORITY_CLASS,
         NORMAL_PRIORITY_CLASS, PROCESS_ACCESS_RIGHTS, PROCESS_CREATION_FLAGS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
         PROCESS_SET_INFORMATION, PROCESS_SUSPEND_RESUME, PROCESS_TERMINATE,
     };
+
+    /// Working set only (no image path / creation time). Used for the first Dashboard sample.
+    pub fn working_set_bytes(pid: u32) -> Option<u64> {
+        // SAFETY: plain OpenProcess; the handle is owned by the guard.
+        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+        let p = Proc(h);
+        let mut c = PROCESS_MEMORY_COUNTERS_EX { cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32, ..Default::default() };
+        let cb = c.cb;
+        // SAFETY: PROCESS_MEMORY_COUNTERS_EX starts with PROCESS_MEMORY_COUNTERS; cb is its size.
+        unsafe { GetProcessMemoryInfo(p.0, (&mut c as *mut PROCESS_MEMORY_COUNTERS_EX).cast::<PROCESS_MEMORY_COUNTERS>(), cb) }.ok()?;
+        Some(c.WorkingSetSize as u64)
+    }
 
     /// One Toolhelp process snapshot: pid, parent and image together.
     pub fn process_tree_entries() -> Vec<TreeSnapEntry> {
@@ -615,8 +893,12 @@ mod native {
     }
 
     /// Captures the process creation time at selection (or any other moment before an action).
+    /// Opens the process once and reads only `GetProcessTimes` (no image-path query).
     pub fn creation_time(pid: u32) -> Option<u64> {
-        process_identity(pid).and_then(|(_, c)| c)
+        // SAFETY: plain Win32 call; the handle is owned by the guard.
+        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+        let p = Proc(h);
+        creation_from_handle(p.0)
     }
 
     fn image_from_handle(h: HANDLE) -> String {
@@ -893,6 +1175,87 @@ mod fmt_tests {
         assert_eq!(group_thousands(1234567), "1,234,567");
         assert_eq!(group_thousands(999), "999");
     }
+
+    #[test]
+    fn merge_creation_stamps_only_reads_new_pids() {
+        let mut cache = HashMap::from([(1, 100u64), (2, 200)]);
+        let mut reads = Vec::new();
+        merge_creation_stamps(&mut cache, &[2, 3], |pid| {
+            reads.push(pid);
+            Some(u64::from(pid) * 100)
+        });
+        assert_eq!(reads, vec![3], "surviving PID 2 must not be re-opened");
+        assert_eq!(cache.get(&1), None, "gone PID dropped");
+        assert_eq!(cache.get(&2), Some(&200));
+        assert_eq!(cache.get(&3), Some(&300));
+    }
+
+    #[test]
+    fn disk_refresh_skips_kind_after_the_first_pass() {
+        let first = disk_refresh_kind(true);
+        assert!(first.kind() && first.storage() && first.io_usage());
+        let later = disk_refresh_kind(false);
+        assert!(!later.kind() && later.storage() && later.io_usage());
+    }
+
+    #[test]
+    fn no_cpu_sample_yet_clears_figures_until_two_usage_reads() {
+        let mut s = Stats {
+            rows: vec![
+                ProcRow { pid: 1, name: "a.exe".into(), cpu: 100.0, mem_bytes: 1, disk_bps: 0.0 },
+                ProcRow { pid: 2, name: "b.exe".into(), cpu: 50.0, mem_bytes: 2, disk_bps: 0.0 },
+            ],
+            total_cpu: 100.0,
+            per_core: vec![100.0, 100.0],
+            cpu_ready: true,
+            ..Stats::default()
+        };
+        hold_cpu_until_ready(&mut s, 0);
+        assert!(!s.cpu_ready);
+        assert_eq!(s.total_cpu, 0.0);
+        assert!(s.per_core.is_empty());
+        assert!(s.rows.iter().all(|r| r.cpu == 0.0));
+        hold_cpu_until_ready(&mut s, 1);
+        assert!(!s.cpu_ready, "first sysinfo CPU reading must not be published");
+        s.total_cpu = 42.0;
+        s.per_core = vec![10.0];
+        s.rows[0].cpu = 12.0;
+        hold_cpu_until_ready(&mut s, CPU_USAGE_SAMPLES_READY);
+        assert!(s.cpu_ready);
+        assert_eq!(s.total_cpu, 42.0);
+        assert_eq!(s.per_core, vec![10.0]);
+        assert_eq!(s.rows[0].cpu, 12.0);
+    }
+
+    #[test]
+    fn dashboard_placeholders_wait_for_brand_disks_and_network() {
+        let sub = format_dashboard_subtitle_state(false, "Unknown CPU", 3_600);
+        assert!(sub.starts_with("Measuring…"), "{sub}");
+        assert!(!sub.contains("Unknown CPU"), "{sub}");
+        let sub_ready = format_dashboard_subtitle_state(true, "Intel(R) Core(TM) i7-11370H CPU @ 3.30GHz", 3_600);
+        assert!(sub_ready.contains("Intel Core i7-11370H"), "{sub_ready}");
+
+        assert_eq!(disk_card_view(false, &[], "C:"), DiskCardView::Loading);
+        assert_eq!(disk_card_view(true, &[], "C:"), DiskCardView::NoneFound);
+        let rows = [DiskRow { mount: r"C:\".into(), used: 50, free: 50, total: 100 }];
+        match disk_card_view(true, &rows, "C:") {
+            DiskCardView::Ready { frac, value, sub } => {
+                assert!((frac - 0.5).abs() < f32::EPSILON);
+                assert_eq!(value, "50%");
+                assert!(sub.contains("free of"), "{sub}");
+            }
+            other => panic!("expected Ready, got {other:?}"),
+        }
+
+        assert_eq!(net_card_view(false, 0.0, 0.0), NetCardView::Loading);
+        match net_card_view(true, 1024.0, 512.0) {
+            NetCardView::Ready { value, sub } => {
+                assert!(!value.is_empty());
+                assert!(sub.contains('↓') && sub.contains('↑'), "{sub}");
+            }
+            NetCardView::Loading => panic!("expected Ready"),
+        }
+    }
 }
 
 pub fn fmt_uptime(secs: u64) -> String {
@@ -1005,6 +1368,57 @@ pub fn format_dashboard_subtitle(brand_raw: &str, uptime_secs: u64) -> String {
         Some(ghz) => format!("{brand} · {ghz} · {up}"),
         None => format!("{brand} · {up}"),
     }
+}
+
+/// Subtitle while the brand list is still unread — never shows the "Unknown CPU" placeholder.
+pub fn format_dashboard_subtitle_state(brand_ready: bool, brand_raw: &str, uptime_secs: u64) -> String {
+    if !brand_ready {
+        return format!("Measuring… · {}", fmt_uptime_friendly(uptime_secs));
+    }
+    format_dashboard_subtitle(brand_raw, uptime_secs)
+}
+
+/// Disk gauge on the Dashboard before/after the first disk enumeration.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DiskCardView {
+    Loading,
+    NoneFound,
+    Ready { frac: f32, value: String, sub: String },
+}
+
+/// Pure helper for the Disk card: `NoneFound` only after a completed empty enumeration.
+pub fn disk_card_view(ready: bool, rows: &[DiskRow], system_drive: &str) -> DiskCardView {
+    if !ready {
+        return DiskCardView::Loading;
+    }
+    let drive = rows.iter().find(|d| d.mount.to_ascii_uppercase().starts_with(&system_drive.to_ascii_uppercase())).or_else(|| rows.first());
+    match drive {
+        None => DiskCardView::NoneFound,
+        Some(d) => {
+            let frac = if d.total == 0 { 0.0 } else { d.used as f32 / d.total as f32 };
+            DiskCardView::Ready {
+                frac,
+                value: format!("{:.0}%", frac * 100.0),
+                sub: format!("{} free of {}", fmt_bytes(d.free), fmt_bytes(d.total)),
+            }
+        }
+    }
+}
+
+/// Network gauge before/after the first byte delta.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NetCardView {
+    Loading,
+    Ready { value: String, sub: String },
+}
+
+/// Pure helper for the Network card (neutral `—` until the first delta exists).
+pub fn net_card_view(ready: bool, down_bps: f64, up_bps: f64) -> NetCardView {
+    if !ready {
+        return NetCardView::Loading;
+    }
+    let now = down_bps + up_bps;
+    NetCardView::Ready { value: fmt_bps(now), sub: format!("↓ {}   ↑ {}", fmt_bps(down_bps), fmt_bps(up_bps)) }
 }
 
 /// One process in an end-tree confirmation: identity frozen when the dialog opened.

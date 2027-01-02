@@ -53,8 +53,15 @@ pub struct InspectUi {
     pub cmdline: Job<(crate::cmdline::CmdlineKey, LocalCommandLine)>,
     pub cmdline_key: Option<crate::cmdline::CmdlineKey>,
     pub cmdline_reveal: bool,
-    pub sigs: Job<HashMap<u32, SigInfo>>,
+    /// Latest batch of signature results (merged into `sig_cache` on poll).
+    pub sigs: Job<SigBatch>,
     pub sig_cache: HashMap<u32, SigInfo>,
+    /// Path → signature (lowercase key). Shared across PIDs that run the same image.
+    pub sig_path_cache: HashMap<String, SigInfo>,
+    /// PIDs already verified (or marked unavailable) for this pass.
+    pub sig_done: HashSet<u32>,
+    /// Bumped whenever `sig_cache` changes so list label caches can refresh.
+    pub sig_cache_gen: u64,
     pub find_query: String,
     pub find: Job<FindResult>,
     pub find_done_for: Option<String>,
@@ -79,6 +86,9 @@ impl Default for InspectUi {
             cmdline_reveal: false,
             sigs: Job::new(),
             sig_cache: HashMap::new(),
+            sig_path_cache: HashMap::new(),
+            sig_done: HashSet::new(),
+            sig_cache_gen: 0,
             find_query: String::new(),
             find: Job::new(),
             find_done_for: None,
@@ -108,10 +118,10 @@ pub(crate) fn sig_text(i: &SigInfo) -> String {
     }
 }
 
-/// Paths of all processes, by PID (from the same source the snapshot uses).
-fn process_paths() -> Vec<(u32, String)> {
-    crate::mcp::host::Host::proc_meta(&crate::mcp::host::RealHost).into_iter().filter_map(|m| m.exe.map(|e| (m.pid, e))).collect()
-}
+/// How many PIDs to verify per background batch (visible rows first).
+const SIG_BATCH: usize = 24;
+/// Worker threads inside one batch (WinVerifyTrust is blocking; keep this small).
+const SIG_WORKERS: usize = 3;
 
 /// Height still visible below the current cursor. Inside the Processes page scroll
 /// area `available_height()` is unbounded, so the clip rectangle (the viewport) is used.
@@ -124,34 +134,134 @@ pub(crate) fn visible_below(ui: &Ui) -> f32 {
     }
 }
 
+/// Order PIDs so `prefer` comes first (visible rows), then the rest, without duplicates.
+fn prioritize_pids(prefer: &[u32], all: &[u32]) -> Vec<u32> {
+    let mut out = Vec::with_capacity(all.len());
+    let mut seen = HashSet::with_capacity(all.len());
+    for &p in prefer.iter().chain(all.iter()) {
+        if seen.insert(p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// One batch result: per-PID status plus any new path → signature entries for the UI cache.
+pub struct SigBatch {
+    pub by_pid: HashMap<u32, SigInfo>,
+    pub by_path: HashMap<String, SigInfo>,
+}
+
+/// Resolve image paths then verify signatures for a small batch. Uses [`inspect::exe_path`]
+/// (cheap) instead of a full `proc_meta` refresh, and bounded parallel WinVerifyTrust.
+fn verify_sig_batch(pids: Vec<u32>, mut by_path: HashMap<String, SigInfo>) -> SigBatch {
+    let mut pid_path: Vec<(u32, Option<String>)> = Vec::with_capacity(pids.len());
+    let mut need: Vec<String> = Vec::new();
+    let mut need_seen = HashSet::new();
+    for pid in pids {
+        match inspect::exe_path(pid) {
+            Some(path) if !path.is_empty() => {
+                let key = path.to_ascii_lowercase();
+                if !by_path.contains_key(&key) && need_seen.insert(key) {
+                    need.push(path.clone());
+                }
+                pid_path.push((pid, Some(path)));
+            }
+            _ => pid_path.push((pid, None)),
+        }
+    }
+    if !need.is_empty() {
+        for (p, info) in inspect::signatures_parallel(&need, SIG_WORKERS) {
+            by_path.insert(p.to_ascii_lowercase(), info);
+        }
+    }
+    let mut by_pid = HashMap::with_capacity(pid_path.len());
+    let mut new_paths = HashMap::new();
+    for (pid, path) in pid_path {
+        match path {
+            Some(path) => {
+                let key = path.to_ascii_lowercase();
+                let info = by_path.get(&key).cloned().unwrap_or(SigInfo { status: Sig::Unavailable, signer: None });
+                new_paths.insert(key, info.clone());
+                by_pid.insert(pid, info);
+            }
+            None => {
+                by_pid.insert(pid, SigInfo { status: Sig::Unavailable, signer: None });
+            }
+        }
+    }
+    SigBatch { by_pid, by_path: new_paths }
+}
+
 impl App {
     // ------------------------------------------------------------------ Processes: tree, details
 
-    /// Starts (or refreshes) the signature check of every process, at most one job at a time.
-    pub(crate) fn ensure_signatures(&mut self, ctx: &egui::Context) {
+    /// Progressive signature checks: visible PIDs first, path-cached, bounded parallel workers.
+    /// Never blocks the UI thread; at most one batch job runs at a time.
+    pub(crate) fn ensure_signatures(&mut self, ctx: &egui::Context, prefer: &[u32], all: &[u32]) {
         self.insp.sigs.poll();
-        if let Some(Ok(m)) = self.insp.sigs.data.as_ref() {
-            if self.insp.sig_cache != *m {
-                self.insp.sig_cache = m.clone();
+        match self.insp.sigs.data.take() {
+            Some(Ok(batch)) => {
+                for (path, info) in batch.by_path {
+                    self.insp.sig_path_cache.insert(path, info);
+                }
+                for (pid, info) in batch.by_pid {
+                    self.insp.sig_done.insert(pid);
+                    self.insp.sig_cache.insert(pid, info);
+                }
+                // Bump so the list label cache rebuilds after each batch (visible rows fill in).
+                self.insp.sig_cache_gen = self.insp.sig_cache_gen.saturating_add(1);
+                self.insp.sigs.loaded_at = Some(crate::procs::local_time_label());
+                self.insp.sigs.loaded_instant = Some(std::time::Instant::now());
+            }
+            Some(Err(_)) => {
+                // Leave checked set alone so a later pass can retry; still clear the slot.
+                self.insp.sigs.loaded_at = Some(crate::procs::local_time_label());
+                self.insp.sigs.loaded_instant = Some(std::time::Instant::now());
+            }
+            None => {}
+        }
+
+        if self.insp.sigs.loading() {
+            return;
+        }
+
+        let ordered = prioritize_pids(prefer, all);
+        let mut batch: Vec<u32> = Vec::new();
+        for pid in ordered {
+            if self.insp.sig_done.contains(&pid) || self.insp.sig_cache.contains_key(&pid) {
+                continue;
+            }
+            batch.push(pid);
+            if batch.len() >= SIG_BATCH {
+                break;
             }
         }
-        let stale = self.insp.sigs.loaded_at.is_none() || self.insp.sigs.data.is_none();
-        if stale && !self.insp.sigs.loading() {
-            self.insp.sigs.start(ctx, || {
-                let paths = process_paths();
-                let list: Vec<String> = paths.iter().map(|(_, p)| p.clone()).collect();
-                let by_path = inspect::signatures(&list);
-                Ok(paths.into_iter().filter_map(|(pid, p)| by_path.get(&p).map(|s| (pid, s.clone()))).collect())
-            });
+        if batch.is_empty() {
+            return;
         }
+
+        // Snapshot of path hits known so far (cheap clone of a small map after the first batches).
+        let path_hit = self.insp.sig_path_cache.clone();
+        self.insp.sigs.start(ctx, move || Ok(verify_sig_batch(batch, path_hit)));
     }
 
+    /// Clears PID results and re-queues checks (path results stay in `signature_of`'s disk cache
+    /// unless the file changed). Visible rows are preferred on the next `ensure_signatures` call.
     pub(crate) fn refresh_signatures(&mut self, ctx: &egui::Context) {
-        if !self.insp.sigs.loading() {
-            self.insp.sigs.data = None;
-            self.insp.sigs.loaded_at = None;
-            self.ensure_signatures(ctx);
+        if self.insp.sigs.loading() {
+            return;
         }
+        self.insp.sigs.data = None;
+        self.insp.sigs.loaded_at = None;
+        self.insp.sigs.loaded_instant = None;
+        self.insp.sig_cache.clear();
+        self.insp.sig_path_cache.clear();
+        self.insp.sig_done.clear();
+        self.insp.sig_cache_gen = self.insp.sig_cache_gen.saturating_add(1);
+        let prefer: Vec<u32> = self.sampler.rows.iter().take(SIG_BATCH).map(|r| r.pid).collect();
+        let all: Vec<u32> = self.sampler.rows.iter().map(|r| r.pid).collect();
+        self.ensure_signatures(ctx, &prefer, &all);
     }
 
     pub(crate) fn sig_of(&self, pid: u32) -> SigInfo {
@@ -188,7 +298,7 @@ impl App {
                 self.insp.find.start(ui.ctx(), move || Ok(inspect::find_module(&q, &pids)));
             }
             if self.insp.find.loading() {
-                ui.spinner();
+                crate::theme::spinner(ui);
             }
         });
         self.insp.find.poll();
@@ -391,7 +501,7 @@ impl App {
             ui.label(semi(format!("Details: {name} (PID {pid})")));
             let Some(res) = self.insp.detail.data.as_ref() else {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::theme::spinner(ui);
                     ui.label(muted("Reading…"));
                 });
                 return;
@@ -426,7 +536,7 @@ impl App {
             match self.insp.cmdline.data.as_ref() {
                 None if self.insp.cmdline.loading() => {
                     ui.horizontal(|ui| {
-                        ui.spinner();
+                        crate::theme::spinner(ui);
                         ui.label(muted("Reading command line…"));
                     });
                 }
@@ -608,7 +718,7 @@ impl App {
         });
         let Some(res) = self.insp.net.data.as_ref() else {
             ui.horizontal(|ui| {
-                ui.spinner();
+                crate::theme::spinner(ui);
                 ui.label(muted("Reading network endpoints…"));
             });
             return;
@@ -690,7 +800,7 @@ impl App {
         });
         let Some(res) = self.insp.autoruns.data.as_ref() else {
             ui.horizontal(|ui| {
-                ui.spinner();
+                crate::theme::spinner(ui);
                 ui.label(muted("Reading startup entries and checking signatures…"));
             });
             return;
@@ -755,5 +865,17 @@ impl App {
                 });
             });
         let _ = Kind::RunKey;
+    }
+}
+
+#[cfg(test)]
+mod sig_queue_tests {
+    use super::prioritize_pids;
+
+    #[test]
+    fn visible_pids_are_checked_before_the_rest() {
+        let prefer = [5, 7, 9];
+        let all = [1, 5, 2, 7, 3, 9, 4];
+        assert_eq!(prioritize_pids(&prefer, &all), vec![5, 7, 9, 1, 2, 3, 4]);
     }
 }

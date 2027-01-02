@@ -100,6 +100,12 @@ pub struct Scan {
 }
 
 impl Scan {
+    /// Empty scan used until the first frame: no workers, no score, not "running".
+    pub fn placeholder() -> Self {
+        let (_tx, rx) = channel();
+        Self { results: Vec::new(), admin: false, started: Instant::now(), finished_at: None, rx }
+    }
+
     pub fn start(egui_ctx: eframe::egui::Context) -> Self {
         let admin = imp::is_admin();
         let (tx, rx) = channel();

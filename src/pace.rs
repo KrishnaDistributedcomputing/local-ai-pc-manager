@@ -20,6 +20,7 @@ pub const SPINNER_FPS: u64 = 12;
 
 static LIVE: AtomicBool = AtomicBool::new(true);
 static DISK_IO: AtomicBool = AtomicBool::new(false);
+static CREATION: AtomicBool = AtomicBool::new(false);
 
 /// What the UI thread sees this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -43,6 +44,9 @@ impl View {
 pub fn publish(v: View) -> bool {
     let was = LIVE.swap(v.live(), Ordering::Relaxed);
     DISK_IO.store(v.processes_page && v.live(), Ordering::Relaxed);
+    // Creation FILETIMEs are only needed for the process tree (and are expensive: one OpenProcess
+    // per new PID). Skip them on Dashboard / System Monitor so the first snapshot arrives sooner.
+    CREATION.store(v.processes_page && !v.minimized, Ordering::Relaxed);
     !was && v.live()
 }
 
@@ -64,6 +68,11 @@ pub fn wants_disk_io() -> bool {
     DISK_IO.load(Ordering::Relaxed)
 }
 
+/// Per-PID `GetProcessTimes` stamps for the process tree. Off until the Processes page is open.
+pub fn wants_creation_stamps() -> bool {
+    CREATION.load(Ordering::Relaxed)
+}
+
 /// The time shown by a spinner, in whole frames of `SPINNER_FPS`, so that it changes (and repaints)
 /// only that often.
 pub fn spinner_step(time: f64) -> u64 {
@@ -81,6 +90,16 @@ mod tests {
         assert!(!View { live_page: false, ..v }.live());
         assert!(!View { minimized: true, ..v }.live());
         assert!(!View { focused: false, ..v }.live());
+    }
+
+    #[test]
+    fn creation_stamps_only_while_processes_page_is_open_and_not_minimized() {
+        let _ = publish(View { processes_page: true, minimized: false, ..View::default() });
+        assert!(wants_creation_stamps());
+        let _ = publish(View { processes_page: true, minimized: true, ..View::default() });
+        assert!(!wants_creation_stamps());
+        let _ = publish(View { processes_page: false, minimized: false, live_page: true, focused: true });
+        assert!(!wants_creation_stamps());
     }
 
     #[test]
