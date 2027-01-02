@@ -501,8 +501,9 @@ Treat those as untested on hardware until you, or a later release note, say othe
 **To run the app:** Windows 10 or 11, 64-bit. A GPU is **not** required. [Ollama](https://ollama.com) is optional (needed only for
 Chat, agents and Know my PC). No installer and no administrator rights: one file, `procwell.exe`. Settings stay in
 `%AppData%\Windows Toolbox`. The full compile guide, with checks and signing using **your own** certificate, is in
-[docs/BUILDING.md](docs/BUILDING.md). Microsoft Store (MSIX) packaging is documented in
-[docs/MICROSOFT_STORE.md](docs/MICROSOFT_STORE.md).
+[docs/BUILDING.md](docs/BUILDING.md).
+
+Microsoft Store (MSIX) packaging is documented in [docs/MICROSOFT_STORE.md](docs/MICROSOFT_STORE.md).
 
 ### On Windows (native)
 
