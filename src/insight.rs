@@ -278,7 +278,11 @@ impl App {
                                     if ui.small_button("Explain").on_hover_text("Ask Chat what this is and whether to worry").clicked() {
                                         explain = Some(g.top_cpu_pid);
                                     }
-                                    if ui.small_button("Review").on_hover_text("Open it in Processes (ending it still asks first)").clicked() {
+                                    if ui
+                                        .small_button("Review")
+                                        .on_hover_text("Open it in Processes (ending it still asks first)")
+                                        .clicked()
+                                    {
                                         review = Some(g.top_cpu_pid);
                                     }
                                 });
