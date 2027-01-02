@@ -8,7 +8,7 @@ use std::time::Duration;
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
 
 use crate::icons as icon;
-use crate::theme::{self, ACCENT, AMBER, BORDER, CARD, FAINT, GREEN, MUTED, RED, TEAL, TEXT, TRACK, VIOLET};
+use crate::theme::{self, ACCENT, AMBER, BORDER, CAPTION, CARD, FAINT, GREEN, MUTED, RED, TEAL, TEXT, TRACK, VIOLET};
 
 /// The context size Procwell asks Ollama for.
 pub const CONTEXT_TOKENS: u32 = crate::llm::NUM_CTX;
@@ -677,7 +677,7 @@ pub fn training_fit(ui: &mut Ui, vram_gb: Option<f32>) {
             }
         );
         let right_wrap = (rect.right() - (x0 + scale + 8.0)).max(40.0);
-        let fit_g = p.layout(fit_txt, FontId::proportional(12.0), color, right_wrap);
+        let fit_g = p.layout(fit_txt, FontId::proportional(CAPTION), color, right_wrap);
         p.galley(Pos2::new(x0 + scale + 8.0, y + 10.0 - fit_g.size().y / 2.0), fit_g, color);
     }
     let mem_label = "your video memory";
