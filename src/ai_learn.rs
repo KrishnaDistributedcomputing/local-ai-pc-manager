@@ -8,7 +8,7 @@
 //! nothing here is a benchmark.
 
 #![forbid(unsafe_code)]
-use eframe::egui::{self, Align, Align2, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
+use eframe::egui::{self, Align, Align2, Color32, CornerRadius, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 
 use crate::icons as icon;
 use crate::theme::{self, card, h2, muted, page_header, semi, ACCENT, AMBER, BORDER, CARD, FAINT, GREEN, MUTED, TEAL, TEXT, VIOLET};
@@ -413,41 +413,7 @@ impl App {
         go(ui, AiSection::Choose);
         card(ui, |ui| {
             heading(ui, "6", "RAG or fine-tuning: which should you use?", GREEN());
-            let rows: [(&str, &str, &str); 5] = [
-                (
-                    "Answer questions about my files",
-                    "RAG. The facts live in the files and change.",
-                    "Poor fit: the model may state things from your data wrongly and cannot say where from.",
-                ),
-                ("Facts that change often", "RAG. Re-index and the answer changes.", "Needs retraining each time."),
-                (
-                    "A fixed writing style, tone or output format",
-                    "Fine-tuning can teach it, or clear instructions may be enough.",
-                    "RAG does not change how the model writes.",
-                ),
-                (
-                    "A narrow repeated task (classify, extract, reformat)",
-                    "Fine-tuning a small model.",
-                    "RAG helps only if the task needs the facts.",
-                ),
-                (
-                    "Need to see the source of every answer",
-                    "RAG: it cites the passage.",
-                    "A fine-tuned model cannot point at where it learned something.",
-                ),
-            ];
-            egui::Grid::new("ai-choose").num_columns(3).spacing([18.0, 8.0]).striped(true).show(ui, |ui| {
-                ui.label(semi("You want to…"));
-                ui.label(semi("Best fit"));
-                ui.label(semi("The other one"));
-                ui.end_row();
-                for (a, b, c) in rows {
-                    ui.add(egui::Label::new(RichText::new(a).size(13.0).color(TEXT())).wrap());
-                    ui.add(egui::Label::new(RichText::new(b).size(13.0).color(GREEN())).wrap());
-                    ui.add(egui::Label::new(RichText::new(c).size(13.0).color(MUTED())).wrap());
-                    ui.end_row();
-                }
-            });
+            choose_comparison(ui, &CHOOSE_ROWS);
             small(ui, "A good habit: start with a clear question, then add RAG if the answer needs your facts, and only fine-tune when the behaviour (not the knowledge) is what is missing. They also combine: a fine-tuned model can be the one that answers from retrieved passages.");
         });
 
@@ -485,6 +451,114 @@ impl App {
     }
 }
 
+/// Rows for section 6: (what you want, best fit, the other one).
+const CHOOSE_ROWS: [(&str, &str, &str); 5] = [
+    (
+        "Answer questions about my files",
+        "RAG. The facts live in the files and change.",
+        "Poor fit: the model may state things from your data wrongly and cannot say where from.",
+    ),
+    ("Facts that change often", "RAG. Re-index and the answer changes.", "Needs retraining each time."),
+    (
+        "A fixed writing style, tone or output format",
+        "Fine-tuning can teach it, or clear instructions may be enough.",
+        "RAG does not change how the model writes.",
+    ),
+    ("A narrow repeated task (classify, extract, reformat)", "Fine-tuning a small model.", "RAG helps only if the task needs the facts."),
+    (
+        "Need to see the source of every answer",
+        "RAG: it cites the passage.",
+        "A fine-tuned model cannot point at where it learned something.",
+    ),
+];
+
+/// Horizontal gap between comparison columns.
+const CHOOSE_COL_GAP: f32 = 18.0;
+/// Below this inner width, stack each row as a card so text is not squeezed mid-word.
+const CHOOSE_STACK_BELOW: f32 = 540.0;
+/// Floor per column so words like "instructions" stay on one line when possible.
+const CHOOSE_MIN_COL: f32 = 140.0;
+/// Want / best / other share of the row (best and other get a little more).
+const CHOOSE_FRACS: [f32; 3] = [0.30, 0.35, 0.35];
+
+/// True when the comparison should stack instead of using three side-by-side columns.
+fn choose_should_stack(available_width: f32) -> bool {
+    available_width < CHOOSE_STACK_BELOW
+}
+
+/// Widths for the three comparison columns. Each is at least `CHOOSE_MIN_COL` when the row is wide
+/// enough to sit side by side; callers that stack do not use this.
+fn choose_column_widths(available_width: f32) -> [f32; 3] {
+    let gaps = CHOOSE_COL_GAP * 2.0;
+    let inner = (available_width - gaps).max(CHOOSE_MIN_COL * 3.0);
+    let mut widths = CHOOSE_FRACS.map(|f| (inner * f).max(CHOOSE_MIN_COL));
+    let sum: f32 = widths.iter().sum();
+    if sum > inner && sum > 0.0 {
+        let scale = inner / sum;
+        for w in &mut widths {
+            *w = (*w * scale).max(CHOOSE_MIN_COL * 0.85);
+        }
+    }
+    widths
+}
+
+fn choose_cell(ui: &mut Ui, width: f32, text: &str, color: Color32, heading: bool) {
+    ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::LEFT), |ui| {
+        ui.set_min_width(width);
+        ui.set_max_width(width);
+        if heading {
+            ui.label(semi(text));
+        } else {
+            ui.add(egui::Label::new(RichText::new(text).size(13.0).color(color)).wrap());
+        }
+    });
+}
+
+/// RAG vs fine-tuning comparison: proportional columns when there is room, stacked cards when not.
+/// egui's Grid sizes wrapping labels by a tiny minimum width, which squeezed "Best fit" to one
+/// word and clipped the last row — so this layout sets explicit column widths instead.
+fn choose_comparison(ui: &mut Ui, rows: &[(&str, &str, &str)]) {
+    let avail = ui.available_width();
+    if choose_should_stack(avail) {
+        for (i, (want, best, other)) in rows.iter().enumerate() {
+            let bg = if i % 2 == 0 { CARD() } else { BORDER().gamma_multiply(0.35) };
+            egui::Frame::new().fill(bg).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
+                ui.set_min_width((avail - 8.0).max(120.0));
+                ui.label(semi("You want to…"));
+                ui.add(egui::Label::new(RichText::new(*want).size(13.0).color(TEXT())).wrap());
+                ui.add_space(6.0);
+                ui.label(semi("Best fit"));
+                ui.add(egui::Label::new(RichText::new(*best).size(13.0).color(GREEN())).wrap());
+                ui.add_space(4.0);
+                ui.label(semi("The other one"));
+                ui.add(egui::Label::new(RichText::new(*other).size(13.0).color(MUTED())).wrap());
+            });
+            ui.add_space(8.0);
+        }
+        return;
+    }
+
+    let widths = choose_column_widths(avail);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = CHOOSE_COL_GAP;
+        choose_cell(ui, widths[0], "You want to…", TEXT(), true);
+        choose_cell(ui, widths[1], "Best fit", TEXT(), true);
+        choose_cell(ui, widths[2], "The other one", TEXT(), true);
+    });
+    ui.add_space(4.0);
+    for (i, (want, best, other)) in rows.iter().enumerate() {
+        let row_bg = if i % 2 == 0 { Color32::TRANSPARENT } else { BORDER().gamma_multiply(0.25) };
+        egui::Frame::new().fill(row_bg).corner_radius(CornerRadius::same(4)).inner_margin(egui::Margin::symmetric(0, 6)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = CHOOSE_COL_GAP;
+                choose_cell(ui, widths[0], want, TEXT(), false);
+                choose_cell(ui, widths[1], best, GREEN(), false);
+                choose_cell(ui, widths[2], other, MUTED(), false);
+            });
+        });
+    }
+}
+
 /// A button for the Chat and Know my PC headers.
 pub fn how_button(ui: &mut Ui, label: &str) -> bool {
     ui.add(
@@ -518,6 +592,44 @@ fn layer_strip(ui: &mut Ui, total: usize, on_gpu: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn choose_column_widths_keep_a_readable_floor() {
+        let wide = super::choose_column_widths(900.0);
+        assert!(wide.iter().all(|&w| w >= super::CHOOSE_MIN_COL - 0.1), "{wide:?}");
+        let sum: f32 = wide.iter().sum();
+        assert!((sum + super::CHOOSE_COL_GAP * 2.0 - 900.0).abs() < 1.5, "columns should fill the row: sum={sum}, widths={wide:?}");
+        // "Best fit" and "The other one" get at least as much as "You want to…"
+        assert!(wide[1] + 0.01 >= wide[0] && wide[2] + 0.01 >= wide[0], "{wide:?}");
+    }
+
+    #[test]
+    fn choose_comparison_stacks_when_the_row_is_narrow() {
+        assert!(super::choose_should_stack(400.0));
+        assert!(super::choose_should_stack(super::CHOOSE_STACK_BELOW - 1.0));
+        assert!(!super::choose_should_stack(super::CHOOSE_STACK_BELOW));
+        assert!(!super::choose_should_stack(720.0));
+    }
+
+    #[test]
+    fn choose_rows_keep_full_sentences() {
+        for (want, best, other) in super::CHOOSE_ROWS {
+            for (name, text) in [("want", want), ("best", best), ("other", other)] {
+                assert!(!text.is_empty(), "{name} empty");
+                assert!(!text.contains('`') && !text.contains("**"), "{name}: {text}");
+                // Catch accidental mid-word truncation left in the copy.
+                assert!(!text.ends_with("passag") && !text.ends_with("instructio"), "{name}: {text}");
+            }
+        }
+        assert!(
+            super::CHOOSE_ROWS.iter().any(|(_, best, _)| best.contains("instructions")),
+            "the instructions sentence must still be present for the PC check"
+        );
+        assert!(
+            super::CHOOSE_ROWS.iter().any(|(_, best, _)| best.contains("passage")),
+            "the passage sentence must still be present for the PC check"
+        );
+    }
 
     #[test]
     fn the_calculator_does_the_arithmetic() {
