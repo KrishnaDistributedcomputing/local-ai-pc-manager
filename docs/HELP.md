@@ -129,11 +129,11 @@ Procwell starts in **Light** mode. To change it, open **Settings** (the gear nea
 
 ### Pictures at the top of each page
 
-From version 0.15.0, most pages start with a wide illustration, and the page title and its buttons sit on the left side of it. The illustrations and the app icon were generated with ChatGPT (GPT-6.3 Astra). In a short window the illustration gets smaller, and in a very short window it is hidden so the page data stays visible. A page without an illustration yet shows the normal title. The pictures look the same in Light and Dark mode.
+From version 0.15.0, most pages start with a wide illustration, and the page title and its buttons sit on the left side of it. In a short window the illustration gets smaller, and in a very short window it is hidden so the page data stays visible. A page without an illustration yet shows the normal title. The pictures look the same in Light and Dark mode.
 
 ### Pictures in How it works
 
-From version 0.15.0, the **How it works** panel of these pages starts with an illustration of what the page does. The illustrations were made with Gemini. They are:
+From version 0.15.0, the **How it works** panel of these pages starts with an illustration of what the page does. They are:
 
 | Page | Illustration |
 | --- | --- |
