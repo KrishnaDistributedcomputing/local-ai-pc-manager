@@ -1,7 +1,7 @@
 # Procwell feature map
 
 Authoritative inventory of user-facing features (engineering rules, section 8). Update it whenever a feature is
-added, removed or materially changed. Current version: 0.16.0.
+added, removed or materially changed. Current version: 0.16.1.
 
 ## Changes in 0.16.0
 
@@ -28,7 +28,7 @@ added, removed or materially changed. Current version: 0.16.0.
 
 Deferred in 0.16.0: per-user Startup enable/disable (separate PR); system tray; vendor-agnostic GPU; trusted code signing / winget; PDF text extraction; open-handle enumeration.
 
-## Visual refresh (Fluent palette)
+## Visual refresh (Fluent palette), v0.16.1
 
 ### Windows 11 Fluent colour and density refresh
 - Feature name: Fluent theme palette (light / dark).

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.1
+
+- Works with Procwell 0.16.1, which refreshes the app's colours and typography.
+
+## 0.16.0
+
+- Works with Procwell 0.16.0, which adds a local process command line and Disk usage actions.
+
 ## 0.15.0
 
 - Works with Procwell 0.15.0, which adds page illustrations, a welcome screen, an About dialog and a Text size setting.

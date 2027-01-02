@@ -2,7 +2,7 @@
 
 Procwell is a free Windows program that shows what your PC is doing, explains it in plain words, and helps you fix things safely. It runs only on your own PC, it is one file with no installer, and it never changes anything unless you click a button and confirm.
 
-*Formerly Process Manager, Local AI PC Manager and Windows Toolbox.* This guide matches the development app described in `FEATURE_MAP.md` (currently 0.16.0). Published downloads on GitHub may still be an older release such as 0.14.0.
+*Formerly Process Manager, Local AI PC Manager and Windows Toolbox.* This guide matches the development app described in `FEATURE_MAP.md` (currently 0.16.1). Published downloads on GitHub may still be an older release such as 0.14.0.
 
 **On this page**
 

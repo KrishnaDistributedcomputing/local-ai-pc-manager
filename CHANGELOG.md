@@ -3,7 +3,15 @@
 All notable changes, newest first. The project is called **Procwell** since v0.11.0 (formerly **Process Manager**, then **Local AI PC Manager** and, before that, **Windows Toolbox**). Entries below keep the names that were current at the time. Until v0.11.0 the program file was `windows-toolbox.exe`; the data folders are still named `Windows Toolbox`. Version numbers are from the project's own history; the exact dates are on the
 GitHub releases page.
 
-## [Unreleased] — v0.16.0 preview
+## [Unreleased] — v0.16.1 preview
+
+- **Fluent colours:** light and dark themes use the Claude Design Fluent palette. Light-mode controls now use that palette too.
+- **Typography:** Segoe UI Variable on Windows, with semibold headings and a 28/16/14/12 type scale.
+- **Clearer text:** simpler dashboard copy, sentence case labels and a separate **Preview** badge.
+- **Dark-mode banners:** the light background of banner illustrations is now transparent in dark mode.
+- **Processes:** wider table columns.
+
+## v0.16.0 preview
 
 - **Process command line (local only):** Reveal results are keyed by PID and process start time; a late fetch cannot show under another process. Hide clears the local value. Never exported to MCP, snapshots, agents, reports or logs.
 - **Disk usage actions:** path-bound selection stamped with the scan generation; rescans and in-flight scans clear it. Only the inner sunburst ring is actionable. Open in Explorer stays on. **Move to Recycle Bin is off by default** (Settings → Disk actions preview); when on, a modal confirms and Windows file identity is re-checked at execute time.
