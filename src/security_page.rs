@@ -41,7 +41,7 @@ impl App {
                 match self.scan.score() {
                     Some(score) => {
                         let col = score_color(score);
-                        gauge(ui, "sec_score", score as f32 / 100.0, col, &score.to_string(), "of 100", 108.0);
+                        gauge(ui, "sec_score", score as f32 / 100.0, col, &score.to_string(), "out of 100", 108.0);
                         ui.add_space(8.0);
                         ui.vertical(|ui| {
                             ui.add_space(20.0);

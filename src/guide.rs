@@ -154,7 +154,7 @@ pub fn for_tab(tab: Tab) -> PageGuide {
         },
         Tab::LocalAi => PageGuide {
             title: "How models work",
-            what: "A beginner's guide to the models behind Chat and Know my PC: tokens, context, Ollama and quantization, how Chat builds a prompt, retrieval (RAG), fine-tuning, and how a trained model gets back into Ollama.",
+            what: "A beginner's guide to the models behind Chat and Know my PC. It covers tokens, Ollama, how Chat uses PC facts, retrieval (RAG), fine-tuning, and bringing a trained model back into Ollama.",
             windows: "Nothing beyond the page itself. The only live value is your graphics card name and video memory, read the same way as on the Dashboard.",
             flow: "Mostly static text, with a small calculator that estimates whether a model fits in your graphics memory. The sizes and settings it quotes match what Chat and Know my PC use.",
             thread: "The window thread only; the page does no heavy work.",
@@ -162,7 +162,7 @@ pub fn for_tab(tab: Tab) -> PageGuide {
             admin: "Nothing.",
             safety: "Read-only. The page does not start Ollama, download a model or change a setting.",
             concept: "Retrieval versus training",
-            concept_body: "A model's knowledge is fixed when it is trained. Retrieval adds knowledge at question time by pasting the right passages into the prompt, which is why it can cite and update instantly. Fine-tuning changes behaviour, not facts you can later look up.",
+            concept_body: "A model's knowledge is fixed when it is trained. Retrieval adds knowledge at question time by handing the right passages to the model, which is why it can cite and update instantly. Fine-tuning changes behaviour, not facts you can later look up.",
         },
         Tab::Patches => PageGuide {
             title: "Patches",
@@ -459,7 +459,7 @@ impl App {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.label(
-                            RichText::new(format!("How {} works", g.title))
+                            RichText::new(how_it_works_heading(g.title))
                                 .family(theme::semibold_family())
                                 .size(theme::SECTION)
                                 .color(TEXT()),
@@ -804,57 +804,105 @@ fn tab_icon(tab: Tab) -> &'static str {
     }
 }
 
+/// Panel heading for the How it works strip. Titles that already start with "How "
+/// (for example "How models work") are used as-is so they are not doubled.
+fn how_it_works_heading(title: &str) -> String {
+    let t = title.trim();
+    if t.to_ascii_lowercase().starts_with("how ") {
+        t.to_owned()
+    } else {
+        format!("How {t} works")
+    }
+}
+
+/// Relative layout used by the Guide architecture diagram (width and height of the canvas).
+fn architecture_layout(origin: Pos2, w: f32, h: f32) -> ArchitectureLayout {
+    let rel =
+        |x: f32, y: f32, bw: f32, bh: f32| Rect::from_min_size(Pos2::new(origin.x + w * x, origin.y + h * y), Vec2::new(w * bw, h * bh));
+    let sampler = rel(0.00, 0.00, 0.31, 0.20);
+    let scan = rel(0.345, 0.00, 0.31, 0.20);
+    let jobs = rel(0.69, 0.00, 0.31, 0.20);
+    // Extra vertical room so arrow labels clear the node borders.
+    let ui_box = rel(0.145, 0.42, 0.71, 0.20);
+    let win = rel(0.145, 0.80, 0.71, 0.20);
+    ArchitectureLayout {
+        sampler,
+        scan,
+        jobs,
+        ui_box,
+        win,
+        arrows: [
+            ArrowSpec {
+                from: mid_bottom(sampler) + Vec2::new(0.0, 2.0),
+                to: Pos2::new(ui_box.left() + ui_box.width() * 0.22, ui_box.top() - 2.0),
+                color: ACCENT(),
+                label: "numbers",
+                along: 0.55,
+                side: 16.0,
+            },
+            ArrowSpec {
+                from: mid_bottom(scan) + Vec2::new(0.0, 2.0),
+                to: Pos2::new(ui_box.left() + ui_box.width() * 0.42, ui_box.top() - 2.0),
+                color: VIOLET(),
+                label: "checks",
+                along: 0.42,
+                side: -20.0,
+            },
+            ArrowSpec {
+                from: mid_bottom(jobs) + Vec2::new(0.0, 2.0),
+                to: Pos2::new(ui_box.right() - ui_box.width() * 0.22, ui_box.top() - 2.0),
+                color: GREEN(),
+                label: "loads",
+                along: 0.58,
+                side: 18.0,
+            },
+            ArrowSpec {
+                from: mid_bottom(ui_box) + Vec2::new(0.0, 2.0),
+                to: mid_top(win) - Vec2::new(0.0, 2.0),
+                color: MUTED(),
+                label: "confirmed actions",
+                along: 0.55,
+                // Fully clear of the vertical shaft (half the label width + padding).
+                side: 78.0,
+            },
+        ],
+    }
+}
+
+struct ArrowSpec {
+    from: Pos2,
+    to: Pos2,
+    color: Color32,
+    label: &'static str,
+    along: f32,
+    side: f32,
+}
+
+struct ArchitectureLayout {
+    sampler: Rect,
+    scan: Rect,
+    jobs: Rect,
+    ui_box: Rect,
+    win: Rect,
+    arrows: [ArrowSpec; 4],
+}
+
 fn architecture_diagram(ui: &mut Ui) {
     let w = ui.available_width();
-    let h = 268.0;
+    let h = 288.0;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
     let p = ui.painter_at(rect);
-    let rel = |x: f32, y: f32, bw: f32, bh: f32| {
-        Rect::from_min_size(Pos2::new(rect.left() + w * x, rect.top() + h * y), Vec2::new(w * bw, h * bh))
-    };
+    let layout = architecture_layout(rect.min, w, h);
 
-    let sampler = rel(0.00, 0.00, 0.31, 0.22);
-    let scan = rel(0.345, 0.00, 0.31, 0.22);
-    let jobs = rel(0.69, 0.00, 0.31, 0.22);
-    let ui_box = rel(0.145, 0.40, 0.71, 0.22);
-    let win = rel(0.145, 0.78, 0.71, 0.22);
+    draw_node(&p, layout.sampler, ACCENT(), "Live readings", "every 2 seconds");
+    draw_node(&p, layout.scan, VIOLET(), "Security scan", "up to 4 at once");
+    draw_node(&p, layout.jobs, GREEN(), "Page loads", "when you open");
+    draw_node(&p, layout.ui_box, ACCENT(), "Window", "draw and handle clicks");
+    draw_node(&p, layout.win, MUTED(), "Windows", "registry, logs, services");
 
-    draw_node(&p, sampler, ACCENT(), "Live readings", "every 2 seconds");
-    draw_node(&p, scan, VIOLET(), "Security scan", "up to 4 at once");
-    draw_node(&p, jobs, GREEN(), "Page loads", "when you open");
-    draw_node(&p, ui_box, ACCENT(), "Window", "draw and handle clicks");
-    draw_node(&p, win, MUTED(), "Windows", "registry, logs, services");
-
-    let gap = 8.0;
-    arrow(
-        &p,
-        mid_bottom(sampler) + Vec2::new(0.0, 1.0),
-        Pos2::new(ui_box.left() + ui_box.width() * 0.22, ui_box.top() - 1.0),
-        ACCENT(),
-        "numbers",
-        0.45,
-        14.0,
-    );
-    arrow(
-        &p,
-        mid_bottom(scan) + Vec2::new(0.0, 1.0),
-        Pos2::new(ui_box.left() + ui_box.width() * 0.42, ui_box.top() - 1.0),
-        VIOLET(),
-        "checks",
-        0.32,
-        -18.0,
-    );
-    arrow(
-        &p,
-        mid_bottom(jobs) + Vec2::new(0.0, 1.0),
-        Pos2::new(ui_box.right() - ui_box.width() * 0.22, ui_box.top() - 1.0),
-        GREEN(),
-        "loads",
-        0.45,
-        14.0,
-    );
-    arrow(&p, mid_bottom(ui_box) + Vec2::new(0.0, 1.0), mid_top(win) - Vec2::new(0.0, 1.0), MUTED(), "confirmed actions", 0.68, 20.0);
-    let _ = gap;
+    for a in &layout.arrows {
+        arrow(&p, a.from, a.to, a.color, a.label, a.along, a.side);
+    }
 }
 
 fn mid_bottom(r: Rect) -> Pos2 {
@@ -878,6 +926,53 @@ fn draw_node(p: &egui::Painter, rect: Rect, color: Color32, title: &str, detail:
     p.text(Pos2::new(rect.left() + 16.0, rect.center().y + 10.0), Align2::LEFT_CENTER, detail, FontId::proportional(11.5), MUTED());
 }
 
+const ARROW_LABEL_SIZE: f32 = 11.0;
+
+/// Approximate painted size of an arrow label (proportional font, no wrap).
+fn approx_arrow_label_size(label: &str) -> Vec2 {
+    Vec2::new(label.chars().count() as f32 * ARROW_LABEL_SIZE * 0.55, ARROW_LABEL_SIZE * 1.25)
+}
+
+/// Side offset large enough that a centre-aligned label clears the shaft by `pad` pixels.
+fn cleared_label_side(from: Pos2, to: Pos2, label: &str, requested: f32, pad: f32) -> f32 {
+    let delta = to - from;
+    let len = delta.length().max(1.0);
+    let dir = delta / len;
+    let size = approx_arrow_label_size(label);
+    // Extent of a centre-aligned box along the shaft normal.
+    let half_along_normal = (size.x * 0.5) * dir.y.abs() + (size.y * 0.5) * dir.x.abs();
+    let min_clear = half_along_normal + pad;
+    let sign = if requested < 0.0 { -1.0 } else { 1.0 };
+    sign * requested.abs().max(min_clear)
+}
+
+fn arrow_label_center(from: Pos2, to: Pos2, label_along: f32, label_side: f32) -> Pos2 {
+    let along = from + (to - from) * label_along.clamp(0.15, 0.85);
+    let dir = (to - from).normalized();
+    along + Vec2::new(-dir.y, dir.x) * label_side
+}
+
+#[cfg(test)]
+fn arrow_label_rect(from: Pos2, to: Pos2, label: &str, label_along: f32, label_side: f32) -> Rect {
+    let side = cleared_label_side(from, to, label, label_side, 8.0);
+    Rect::from_center_size(arrow_label_center(from, to, label_along, side), approx_arrow_label_size(label))
+}
+
+/// True when the open segment from→to comes within `pad` of `r` (sample-based).
+#[cfg(test)]
+fn segment_near_rect(from: Pos2, to: Pos2, r: Rect, pad: f32) -> bool {
+    let expanded = r.expand(pad);
+    let n = 24;
+    for i in 0..=n {
+        let t = i as f32 / n as f32;
+        let p = from + (to - from) * t;
+        if expanded.contains(p) {
+            return true;
+        }
+    }
+    false
+}
+
 fn arrow(p: &egui::Painter, from: Pos2, to: Pos2, color: Color32, label: &str, label_along: f32, label_side: f32) {
     let stroke = Stroke::new(1.4_f32, color.gamma_multiply(0.85));
     p.line_segment([from, to], stroke);
@@ -887,9 +982,9 @@ fn arrow(p: &egui::Painter, from: Pos2, to: Pos2, color: Color32, label: &str, l
     let left = Vec2::new(-dir.y, dir.x) * 4.5;
     p.add(egui::Shape::convex_polygon(vec![tip, back + left, back - left], color.gamma_multiply(0.9), Stroke::NONE));
     if !label.is_empty() {
-        let along = from + (to - from) * label_along.clamp(0.15, 0.85);
-        let side = Vec2::new(-dir.y, dir.x) * label_side;
-        p.text(along + side, Align2::CENTER_CENTER, label, FontId::proportional(11.0), color);
+        let side = cleared_label_side(from, to, label, label_side, 8.0);
+        let pos = arrow_label_center(from, to, label_along, side);
+        p.text(pos, Align2::CENTER_CENTER, label, FontId::proportional(ARROW_LABEL_SIZE), color);
     }
 }
 
@@ -951,6 +1046,39 @@ mod tests {
             for (name, value) in fields {
                 assert!(!value.contains("**"), "Tab::{tab:?} field {name} must not contain '**': {value}");
                 assert!(!value.contains('`'), "Tab::{tab:?} field {name} must not contain backticks: {value}");
+            }
+        }
+    }
+
+    #[test]
+    fn how_it_works_heading_avoids_doubling_how() {
+        assert_eq!(super::how_it_works_heading("Dashboard"), "How Dashboard works");
+        assert_eq!(super::how_it_works_heading("How models work"), "How models work");
+        assert_eq!(super::how_it_works_heading("How Chat works"), "How Chat works");
+    }
+
+    #[test]
+    fn architecture_arrow_labels_clear_their_shafts() {
+        use eframe::egui::Pos2;
+        let layout = super::architecture_layout(Pos2::new(0.0, 0.0), 720.0, 288.0);
+        for a in &layout.arrows {
+            let side = super::cleared_label_side(a.from, a.to, a.label, a.side, 8.0);
+            let rect = super::arrow_label_rect(a.from, a.to, a.label, a.along, a.side);
+            assert!(
+                !super::segment_near_rect(a.from, a.to, rect, 1.0),
+                "label {:?} (side {side}) intersects shaft from {:?} to {:?}",
+                a.label,
+                a.from,
+                a.to
+            );
+            // Labels that leave a top-row node must sit clear of that node's bottom edge.
+            if a.label == "loads" {
+                assert!(
+                    rect.top() >= layout.jobs.bottom() + 4.0,
+                    "loads label too close to Page loads bottom: label top {}, node bottom {}",
+                    rect.top(),
+                    layout.jobs.bottom()
+                );
             }
         }
     }

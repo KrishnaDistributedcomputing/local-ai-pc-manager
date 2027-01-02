@@ -474,8 +474,7 @@ impl App {
                         theme::pill(ui, None, "Preview", AMBER());
                         // Own row under the pill so Large text can wrap; never .extend() here
                         // (that clipped to "Know what's runnin" at the sidebar edge).
-                        ui.add(egui::Label::new(theme::caption(crate::SIDEBAR_TAGLINE).size(11.0)).wrap())
-                            .on_hover_text(crate::SIDEBAR_TAGLINE_FULL);
+                        ui.add(egui::Label::new(theme::caption(crate::SIDEBAR_TAGLINE)).wrap()).on_hover_text(crate::SIDEBAR_TAGLINE_FULL);
                     });
                 });
                 ui.add_space(16.0);
