@@ -23,23 +23,23 @@ action and confirm it.
 
 ## Download
 
-Procwell 0.11.0 and later name the files `procwell-<version>-win32-x64.exe`, `.vsix` and `.mcpb`. The links below are the latest **published** GitHub release (**v0.16.0**, a **Preview** pre-release). The source on `main` may already be a newer development version; check `Cargo.toml` for that.
+Procwell 0.11.0 and later name the files `procwell-<version>-win32-x64.exe`, `.vsix` and `.mcpb`. The links below are the latest **published** GitHub release (**v0.16.1**, a **Preview** pre-release). The source on `main` may already be a newer development version; check `Cargo.toml` for that.
 
 | Get | Download | Size |
 | --- | --- | --- |
-| **Procwell for Windows 10/11 (64-bit)**, no installer or administrator rights needed | [procwell-0.16.0-win32-x64.exe](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.16.0/procwell-0.16.0-win32-x64.exe) | 27.9 MB |
-| **VS Code extension** (Windows x64, includes the app) | [procwell-0.16.0-win32-x64.vsix](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.16.0/procwell-0.16.0-win32-x64.vsix) | 13.3 MB |
-| **MCP package for Claude Desktop** (read-only) | [procwell-0.16.0.mcpb](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.16.0/procwell-0.16.0.mcpb) | 11.8 MB |
+| **Procwell for Windows 10/11 (64-bit)**, no installer or administrator rights needed | [procwell-0.16.1-win32-x64.exe](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.16.1/procwell-0.16.1-win32-x64.exe) | 28.0 MB |
+| **VS Code extension** (Windows x64, includes the app) | [procwell-0.16.1-win32-x64.vsix](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.16.1/procwell-0.16.1-win32-x64.vsix) | 13.3 MB |
+| **MCP package for Claude Desktop** (read-only) | [procwell-0.16.1.mcpb](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/download/v0.16.1/procwell-0.16.1.mcpb) | 11.8 MB |
 
-All files, including the checksums, are on the [v0.16.0 release page](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/tag/v0.16.0). To run the app, download the exe and double-click it.
+All files, including the checksums, are on the [v0.16.1 release page](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases/tag/v0.16.1). To run the app, download the exe and double-click it.
 
 **Check the download.** In PowerShell, in the folder with the exe:
 
 ```powershell
-Get-FileHash .\procwell-0.16.0-win32-x64.exe -Algorithm SHA256
+Get-FileHash .\procwell-0.16.1-win32-x64.exe -Algorithm SHA256
 ```
 
-The result should be `22117da1099437ddfb2c8fda0627d9f1274d19da6c585a72f08261fa179159bd`. Do not run a file whose hash is different.
+The result should be `2c9c7595f0ed71eec4310d8e5a0f41b9eca6b907d927ec544d868dcec930af57`. Do not run a file whose hash is different.
 
 **SmartScreen.** The exe is signed with a self-signed certificate, so Windows SmartScreen may say "Windows protected your PC". After the hash matches, click **More info**, then **Run anyway**.
 
@@ -104,7 +104,7 @@ model reply on the same process. Rust was chosen for that job, not as a slogan.
 - **Memory safety without a garbage collector.** The UI thread stays short; background work (sampler, self-healing, chat streaming) runs on ordinary threads. The type system prevents data races between them. There is no GC pause
   in the middle of a sample or a streamed token.
 - **One native exe, no runtime to install.** A release build is a single `procwell.exe`. For a recent size, check the
-  published release asset (the signed **v0.16.0** exe was about **27.9 MB** on the release page; an older **v0.9.9**
+  published release asset (the signed **v0.16.1** exe was about **28.0 MB** on the release page; an older **v0.9.9**
   measurement was **21.4 MB**). There is no .NET, Python or Node runtime, no bundled Chromium, and no installer. Settings
   live under `%AppData%\Windows Toolbox`.
 - **Direct Windows APIs.** Win32, WMI, services, event logs and Credential Manager are called through the typed `windows`
@@ -226,7 +226,7 @@ In the steps below, replace `C:\Tools\procwell.exe` with the place where you sav
 
 ### Claude Desktop
 
-- **Easiest:** download `procwell-<version>.mcpb` from the latest [Releases](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases) page (currently `procwell-0.16.0.mcpb`) and **double-click it**. Claude Desktop shows an install box; press **Install**. (This package is read-only and has the program inside.)
+- **Easiest:** download `procwell-<version>.mcpb` from the latest [Releases](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases) page (currently `procwell-0.16.1.mcpb`) and **double-click it**. Claude Desktop shows an install box; press **Install**. (This package is read-only and has the program inside.)
 - **Or by hand:** in Claude Desktop open *Settings → Developer → Edit Config* (the file is `%APPDATA%\Claude\claude_desktop_config.json`) and add:
 
 ```json
@@ -252,7 +252,7 @@ Add `--scope user` after `procwell` to make it available in every project, and c
 
 ### GitHub Copilot in VS Code
 
-- **The extension (recommended):** install **Procwell** (`krishna-venkataraman.procwell`) from the VS Code Marketplace, or from the `procwell-<version>-win32-x64.vsix` file on [Releases](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases) (currently `procwell-0.16.0-win32-x64.vsix`) with `code --install-extension procwell-0.16.0-win32-x64.vsix`. It carries the program and registers the MCP server for you. In Copilot Chat switch to **Agent** mode and open the tools button to see Procwell's tools. It also adds the command **Procwell: Export Snapshot**.
+- **The extension (recommended):** install **Procwell** (`krishna-venkataraman.procwell`) from the VS Code Marketplace, or from the `procwell-<version>-win32-x64.vsix` file on [Releases](https://github.com/KrishnaDistributedcomputing/local-ai-pc-manager/releases) (currently `procwell-0.16.1-win32-x64.vsix`) with `code --install-extension procwell-0.16.1-win32-x64.vsix`. It carries the program and registers the MCP server for you. In Copilot Chat switch to **Agent** mode and open the tools button to see Procwell's tools. It also adds the command **Procwell: Export Snapshot**.
 - **By hand, without the extension:** create `.vscode/mcp.json` in a workspace (or run *MCP: Open User Configuration*) with:
 
 ```json
