@@ -203,7 +203,7 @@ fn viewport() -> ViewportBuilder {
         .with_title("Procwell — Know what's running on your PC")
         .with_icon(std::sync::Arc::new(IconData { rgba: ICON_RGBA.to_vec(), width: 128, height: 128 }))
         .with_inner_size([1280.0, 820.0])
-        .with_min_inner_size([900.0, 600.0])
+        .with_min_inner_size([crate::layout::MIN_WINDOW_WIDTH, crate::layout::MIN_WINDOW_HEIGHT])
 }
 
 fn wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {

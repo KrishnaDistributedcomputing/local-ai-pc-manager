@@ -20,6 +20,7 @@ added, removed or materially changed. Current version: 0.16.2.
 - Sidebar tagline **Know what's running** wraps on its own row under the Preview pill, with a hover tip for the full wording.
 - How it works / Guide panel text is plain language for PC users; `**` and backticks are banned in PageGuide fields (`guide.rs` unit test).
 - Guide architecture diagram offsets arrow labels so “checks” and “confirmed actions” do not sit on the lines.
+- Narrow windows: sidebar collapses to an icon rail below 900 logical px (tooltips and accessible labels); prose pages scroll vertically only; minimum inner size is 720×520; remembered window sizes are clamped to that minimum.
 
 
 ## Changes in 0.16.0

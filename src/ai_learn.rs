@@ -523,7 +523,10 @@ fn choose_comparison(ui: &mut Ui, rows: &[(&str, &str, &str)]) {
         for (i, (want, best, other)) in rows.iter().enumerate() {
             let bg = if i % 2 == 0 { CARD() } else { BORDER().gamma_multiply(0.35) };
             egui::Frame::new().fill(bg).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
-                ui.set_min_width((avail - 8.0).max(120.0));
+                // Cap to the live column so stacked cards never force a horizontal scrollbar.
+                let w = ui.available_width();
+                ui.set_max_width(w);
+                ui.set_width(w);
                 ui.label(semi("You want to…"));
                 ui.add(egui::Label::new(RichText::new(*want).size(13.0).color(TEXT())).wrap());
                 ui.add_space(6.0);

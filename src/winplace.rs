@@ -29,7 +29,9 @@ pub fn load() -> Option<Placement> {
     if !(p.w >= 300.0 && p.h >= 200.0 && p.w < 20000.0 && p.h < 20000.0) {
         return None;
     }
-    Some(p)
+    // Clamp up to the live minimum so an older tiny window.txt cannot bypass min_inner_size.
+    let (w, h) = crate::layout::clamp_inner_size(p.w, p.h);
+    Some(Placement { w, h, ..p })
 }
 
 fn save(p: Placement) {
@@ -55,12 +57,13 @@ impl Tracker {
         if !self.restored {
             self.restored = true;
             if let Some(p) = load() {
-                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(p.w, p.h)));
+                let (w, h) = crate::layout::clamp_inner_size(p.w, p.h);
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h)));
                 ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(p.x, p.y)));
                 if p.maximized {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
                 }
-                self.saved = Some(p);
+                self.saved = Some(Placement { w, h, ..p });
             }
             return;
         }
@@ -89,7 +92,8 @@ impl Tracker {
                 maximized: true,
             }
         } else {
-            Placement { x: o.min.x, y: o.min.y, w: n.width(), h: n.height(), maximized: false }
+            let (w, h) = crate::layout::clamp_inner_size(n.width(), n.height());
+            Placement { x: o.min.x, y: o.min.y, w, h, maximized: false }
         };
         if !maxed {
             self.last = Some(cur);
