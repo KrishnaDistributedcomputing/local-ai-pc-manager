@@ -8,7 +8,8 @@ use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Frame, Key, Marg
 
 use crate::cmd;
 use crate::theme::{
-    self, caption, card, h2, icon_badge, muted, notice, page_header, semi, ACCENT, BORDER, CARD, FAINT, GREEN, MUTED, SIDEBAR, TEXT, VIOLET,
+    self, caption, card, h2, icon_badge, muted, notice, page_header, semi, ACCENT, BORDER, CARD, FAINT, GREEN, MUTED, ON_ACCENT, SIDEBAR,
+    TEXT, VIOLET,
 };
 use crate::{App, Tab};
 
@@ -345,7 +346,7 @@ pub fn for_tab(tab: Tab) -> PageGuide {
         },
         Tab::Settings => PageGuide {
             title: "Settings",
-            what: "Appearance (Light, Dark or System) and Text size (Small, Default or Large). Both used to be at the bottom of the sidebar.",
+            what: "Appearance (Light, Dark or Same as Windows) and Text size (Small, Default or Large). Both used to be at the bottom of the sidebar.",
             windows: "Nothing special: the page is drawn by the app. The choices are small text files in the app's settings folder.",
             flow: "Picking a choice applies it at once and saves it to appearance.txt or text-size.txt. The saved choice is read again at the next start.",
             thread: "The UI thread only. Saving is a small file write.",
@@ -457,7 +458,12 @@ impl App {
                     ui.add_space(8.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.label(RichText::new(format!("How {} works", g.title)).family(theme::semibold_family()).size(16.0).color(TEXT()));
+                        ui.label(
+                            RichText::new(format!("How {} works", g.title))
+                                .family(theme::semibold_family())
+                                .size(theme::SECTION)
+                                .color(TEXT()),
+                        );
                         ui.label(caption("Plain English, from this PC's code"));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -465,7 +471,7 @@ impl App {
                         if ui
                             .add_sized(
                                 Vec2::splat(28.0),
-                                egui::Button::new(RichText::new(icon::X).size(16.0).color(MUTED())).fill(Color32::TRANSPARENT),
+                                egui::Button::new(RichText::new(icon::X).size(theme::SECTION).color(MUTED())).fill(Color32::TRANSPARENT),
                             )
                             .on_hover_text("Close (Esc)")
                             .clicked()
@@ -557,7 +563,7 @@ impl App {
                     .stroke(Stroke::new(1.0_f32, ACCENT().gamma_multiply(0.45)))
                     .corner_radius(CornerRadius::same(12))
                     .inner_margin(Margin::symmetric(14, 10))
-                    .shadow(egui::Shadow { offset: [0, 8], blur: 18, spread: 0, color: Color32::from_black_alpha(80) }),
+                    .shadow(theme::card_shadow()),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -567,7 +573,7 @@ impl App {
                     ui.add_space(10.0);
                     if ui
                         .add(
-                            egui::Button::new(RichText::new("Got it").family(theme::semibold_family()).color(Color32::WHITE))
+                            egui::Button::new(RichText::new("Got it").family(theme::semibold_family()).color(ON_ACCENT()))
                                 .fill(ACCENT().gamma_multiply(0.9)),
                         )
                         .clicked()
@@ -690,7 +696,7 @@ impl App {
                         if ui
                             .add(
                                 egui::Button::new(
-                                    RichText::new(format!("{}  Open help guide", icon::ARROW_SQUARE_OUT)).color(Color32::WHITE).family(theme::semibold_family()),
+                                    RichText::new(format!("{}  Open help guide", icon::ARROW_SQUARE_OUT)).color(ON_ACCENT()).family(theme::semibold_family()),
                                 )
                                 .fill(ACCENT().gamma_multiply(0.9)),
                             )
@@ -725,7 +731,7 @@ impl App {
                             .add(
                                 egui::Button::new(
                                     RichText::new(format!("{}  Open learning page", icon::ARROW_SQUARE_OUT))
-                                        .color(Color32::WHITE)
+                                        .color(ON_ACCENT())
                                         .family(theme::semibold_family()),
                                 )
                                 .fill(ACCENT().gamma_multiply(0.9)),
@@ -758,7 +764,7 @@ fn section(ui: &mut Ui, heading: &str, body: &str) {
 
 fn kv(ui: &mut Ui, key: &str, value: &str) {
     ui.add_space(2.0);
-    ui.label(RichText::new(key).size(12.0).family(theme::semibold_family()).color(ACCENT()));
+    ui.label(RichText::new(key).size(theme::CAPTION).family(theme::semibold_family()).color(ACCENT()));
     ui.label(RichText::new(value).size(13.5).color(TEXT()));
     ui.add_space(8.0);
 }

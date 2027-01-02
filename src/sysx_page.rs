@@ -20,7 +20,7 @@ use crate::inspect::Sig;
 use crate::manage::Job;
 use crate::meminfo::{self, Breakdown};
 use crate::procs::fmt_bytes;
-use crate::theme::{caption, card, kv_grid, muted, num, page_title, pill, semi, ACCENT, AMBER, GREEN, MUTED, RED, TEAL, VIOLET};
+use crate::theme::{self, caption, card, kv_grid, muted, num, page_title, pill, semi, ACCENT, AMBER, GREEN, MUTED, RED, TEAL, VIOLET};
 use crate::trust::{self, Report as TrustReport, Source};
 use crate::views::{self, SunNode, View}; // SunNode used by memory_sun
 use crate::viz_ui::{self, Bubble, Tile, TileClick};
@@ -176,7 +176,7 @@ impl App {
                         value_text: format!("{}  ·  CPU {}", fmt_bytes(r.mem_bytes), crate::procs::fmt_percent(r.cpu)),
                         index: i,
                         can_open: false,
-                        color: viz_ui::tile_palette(i),
+                        color: theme::tile_palette(i),
                     })
                     .collect();
                 let pids: Vec<u32> = rows.iter().take(top).map(|r| r.pid).collect();
@@ -412,7 +412,7 @@ impl App {
                             value_text: format!("{} in RAM", mb(g.1)),
                             index: i,
                             can_open: false,
-                            color: viz_ui::tile_palette(i),
+                            color: theme::tile_palette(i),
                         });
                         self.sysx.mem_groups_pid.push(g.3);
                     }
@@ -787,7 +787,7 @@ impl App {
                     ),
                     index: i,
                     can_open: c.is_dir && !c.children.is_empty(),
-                    color: if c.is_dir { viz_ui::tile_palette(i) } else { MUTED() },
+                    color: if c.is_dir { theme::tile_palette(i) } else { MUTED() },
                 })
                 .collect();
             let click = match view {

@@ -470,11 +470,7 @@ impl App {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.add(egui::Label::new(theme::semi("Procwell").size(13.5)).extend());
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            theme::pill(ui, None, "Beta", AMBER());
-                            ui.label(theme::caption("Explained by AI"));
-                        });
+                        theme::pill(ui, None, "Preview", AMBER());
                     });
                 });
                 ui.add_space(16.0);
@@ -627,12 +623,13 @@ type NavEntry = (Tab, &'static str, &'static str, Option<(String, Color32)>);
 fn nav_item(ui: &mut egui::Ui, ic: &str, label: &str, selected: bool, badge: Option<(String, Color32)>) -> bool {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::click());
     let p = ui.painter();
+    // Selected: pick-coloured pill plus a small accent bar on the left (Fluent sidebar).
     if selected {
-        p.rect_filled(rect, CornerRadius::same(6), ACCENT().gamma_multiply(0.12));
-        let bar = egui::Rect::from_center_size(rect.left_center() + Vec2::new(4.0, 0.0), Vec2::new(3.0, 16.0));
+        p.rect_filled(rect, CornerRadius::same(8), theme::PICK());
+        let bar = egui::Rect::from_center_size(rect.left_center() + Vec2::new(4.0, 0.0), Vec2::new(3.0, 18.0));
         p.rect_filled(bar, CornerRadius::same(2), ACCENT());
     } else if resp.hovered() {
-        p.rect_filled(rect, CornerRadius::same(6), CARD_HOVER());
+        p.rect_filled(rect, CornerRadius::same(8), CARD_HOVER());
     }
     let text_color = if selected {
         theme::strong_text()
@@ -643,13 +640,13 @@ fn nav_item(ui: &mut egui::Ui, ic: &str, label: &str, selected: bool, badge: Opt
     };
     let icon_color = if selected { ACCENT() } else { text_color };
     p.text(rect.left_center() + Vec2::new(14.0, 0.0), Align2::LEFT_CENTER, ic, FontId::proportional(20.0), icon_color);
-    let font = if selected { FontId::new(14.0, theme::semibold_family()) } else { FontId::proportional(14.0) };
+    let font = if selected { FontId::new(theme::BODY, theme::semibold_family()) } else { FontId::proportional(theme::BODY) };
     p.text(rect.left_center() + Vec2::new(46.0, 0.0), Align2::LEFT_CENTER, label, font, text_color);
     if let Some((text, c)) = badge {
-        let galley = p.layout_no_wrap(text, FontId::new(12.0, theme::semibold_family()), c);
+        let galley = p.layout_no_wrap(text, FontId::new(theme::CAPTION, theme::semibold_family()), c);
         let pill =
             egui::Rect::from_center_size(rect.right_center() - Vec2::new(24.0, 0.0), Vec2::new((galley.size().x + 14.0).max(26.0), 20.0));
-        p.rect_filled(pill, CornerRadius::same(10), c.gamma_multiply(0.18));
+        p.rect_filled(pill, CornerRadius::same(8), theme::status_chip_bg(c));
         p.galley(Pos2::new(pill.center().x - galley.size().x / 2.0, pill.center().y - galley.size().y / 2.0), galley, c);
     }
     if resp.hovered() {

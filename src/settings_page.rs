@@ -23,14 +23,14 @@ impl App {
                 // Appearance: Light (default), Dark, or follow Windows.
                 ui.vertical(|ui| {
                     ui.label(theme::semi("Appearance"));
-                    ui.label(caption("Light, Dark, or follow Windows."));
+                    ui.label(caption("Light, Dark, or Same as Windows."));
                 });
                 let mut pick = None;
                 ui.vertical(|ui| {
                     let cur = theme::preference();
                     egui::ComboBox::from_id_salt("settings_appearance")
-                        .selected_text(RichText::new(cur.label()).size(14.0))
-                        .width(160.0)
+                        .selected_text(RichText::new(cur.label()).size(theme::BODY))
+                        .width(180.0)
                         .show_ui(ui, |ui| {
                             for p in theme::ThemePref::ALL {
                                 if ui.selectable_label(cur == p, p.label()).clicked() && cur != p {
@@ -39,7 +39,7 @@ impl App {
                             }
                         })
                         .response
-                        .on_hover_text("Light is the default. System follows the Windows app colour mode.");
+                        .on_hover_text("Light is the default. Same as Windows follows the Windows app colour mode.");
                 });
                 ui.end_row();
                 if let Some(p) = pick {
@@ -58,7 +58,7 @@ impl App {
                 ui.vertical(|ui| {
                     let cur = theme::text_size();
                     egui::ComboBox::from_id_salt("settings_text_size")
-                        .selected_text(RichText::new(cur.label()).size(14.0))
+                        .selected_text(RichText::new(cur.label()).size(theme::BODY))
                         .width(160.0)
                         .show_ui(ui, |ui| {
                             for t in theme::TextSize::ALL {

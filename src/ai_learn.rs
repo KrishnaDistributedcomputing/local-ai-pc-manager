@@ -116,7 +116,7 @@ fn heading(ui: &mut Ui, n: &str, title: &str, color: Color32) {
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
         ui.painter().circle_filled(rect.center(), 14.0, color.gamma_multiply(0.20));
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, n, FontId::new(14.0, theme::semibold_family()), color);
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, n, FontId::new(theme::BODY, theme::semibold_family()), color);
         ui.label(h2(title));
     });
     ui.add_space(4.0);
@@ -387,7 +387,7 @@ impl App {
                 term(ui, "Pretraining versus fine-tuning", "Pretraining is how a model learns language at all: trillions of tokens, thousands of GPUs, months. Nobody does that on a laptop. Fine-tuning starts from a finished model and nudges it with your examples so it picks up a style, a format or a narrow skill. That is what a single GPU can do.");
                 term(ui, "LoRA and QLoRA", "Full fine-tuning changes every weight and needs the memory to hold all of them plus training state. LoRA freezes the original weights and trains two small matrices per layer that are added on top: a tiny adapter file. QLoRA does the same with the frozen base model stored in 4-bit, which is why it is the usual way to fine-tune on a laptop-class GPU.");
                 term(ui, "Dataset format", "Fine-tuning needs examples of the behaviour you want, most often one JSON object per line (JSONL), for example an instruction and the answer you want, or a list of chat messages. A few hundred clean, consistent examples beat thousands of messy ones.");
-                ui.add(egui::Label::new(RichText::new("{\"messages\": [{\"role\": \"user\", \"content\": \"Summarise this ticket: …\"}, {\"role\": \"assistant\", \"content\": \"Printer offline since …\"}]}").monospace().size(12.0).color(MUTED())).wrap());
+                ui.add(egui::Label::new(RichText::new("{\"messages\": [{\"role\": \"user\", \"content\": \"Summarise this ticket: …\"}, {\"role\": \"assistant\", \"content\": \"Printer offline since …\"}]}").monospace().size(theme::CAPTION).color(MUTED())).wrap());
                 term(ui, "Epochs and loss", "One epoch is one pass over the whole dataset. Loss is a number for how wrong the model's guesses are on the training examples; it should fall. If it stops falling, more epochs are wasted; if it keeps falling on training data while the answers you test get worse or oddly repetitive, the model is memorising (overfitting), so stop earlier or use more varied data.");
                 term(ui, "Checkpoints and resume", "A training program writes its progress to disk every so often (a checkpoint). If it is interrupted, it can start again from the last one instead of from zero.");
                 term(ui, "VRAM limits", "Training needs far more memory than answering: the weights, the adapter, the optimiser's state, and the activations kept for each example. When it runs out, you get an out-of-memory error. The levers are, in order: a smaller base model, QLoRA instead of LoRA, a smaller batch size (with gradient accumulation to make up for it), and shorter examples.");
@@ -404,7 +404,7 @@ impl App {
                     ],
                     104.0,
                 );
-                ui.add(egui::Label::new(RichText::new("FROM ./my-model-Q4_K_M.gguf\nSYSTEM \"You answer IT tickets in two short sentences.\"\n\nollama create my-model -f Modelfile").monospace().size(12.0).color(MUTED())).wrap()); // lint-text: allow all-caps -- FROM and SYSTEM are Modelfile keywords, shown as written
+                ui.add(egui::Label::new(RichText::new("FROM ./my-model-Q4_K_M.gguf\nSYSTEM \"You answer IT tickets in two short sentences.\"\n\nollama create my-model -f Modelfile").monospace().size(theme::CAPTION).color(MUTED())).wrap()); // lint-text: allow all-caps -- FROM and SYSTEM are Modelfile keywords, shown as written
                 small(ui, "These export steps are run by you in your training environment; Procwell does not run them. For a model family Ollama supports, a Modelfile can also load a LoRA adapter directly with an Adapter line, instead of merging; the adapter must come from the same base model that the From line names. Follow the Ollama and llama.cpp documentation for the exact commands of the versions you installed.");
             });
         });
@@ -471,7 +471,7 @@ impl App {
                     });
                 }
                 ui.add_space(6.0);
-                ui.label(RichText::new("Nothing on this page is a benchmark: speeds and sizes depend on your driver, model build and settings, so measure with `ollama ps` and your own questions.").size(12.0).color(FAINT()));
+                ui.label(RichText::new("Nothing on this page is a benchmark: speeds and sizes depend on your driver, model build and settings, so measure with `ollama ps` and your own questions.").size(theme::CAPTION).color(FAINT()));
             });
         });
         self.ai_learn.open = open;

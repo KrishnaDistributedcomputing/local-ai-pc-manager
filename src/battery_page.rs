@@ -403,7 +403,7 @@ impl App {
                     Level::Info => (icon::LIGHTBULB, ACCENT()),
                 };
                 ui.horizontal_top(|ui| {
-                    ui.label(RichText::new(ic).color(col).size(16.0));
+                    ui.label(RichText::new(ic).color(col).size(theme::SECTION));
                     ui.add(egui::Label::new(ink(it.text)).wrap());
                 });
             }
@@ -437,10 +437,13 @@ impl App {
                         bits.push(r.rate_text());
                     }
                     if let Some(h) = r.health_pct {
-                        bits.push(format!("health {h:.0}%"));
-                    }
-                    if let Some(c) = r.cycles {
-                        bits.push(format!("{c} cycles"));
+                        if let Some(c) = r.cycles {
+                            bits.push(format!("Health {h:.0}% · {c} charge cycles"));
+                        } else {
+                            bits.push(format!("Health {h:.0}%"));
+                        }
+                    } else if let Some(c) = r.cycles {
+                        bits.push(format!("{c} charge cycles"));
                     }
                     ui.label(caption(bits.join("  ·  ")));
                 });
@@ -515,7 +518,7 @@ fn battery_chart(ui: &mut Ui, pts: &[battery::Point], now: i64, week: bool) {
                         crate::cmd::local_stamp(t)[11..16].to_owned()
                     }
                 })
-                .cursor_color(if theme::is_light() { Color32::from_black_alpha(60) } else { Color32::from_white_alpha(70) })
+                .cursor_color(theme::MUTED().gamma_multiply(0.55))
                 .label_formatter(|pos| match pos {
                     HoverPosition::NearDataPoint { position, .. } | HoverPosition::Elsewhere { position } => {
                         Some(format!("  {:.0}%", position.y))

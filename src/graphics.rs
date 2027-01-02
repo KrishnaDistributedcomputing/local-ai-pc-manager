@@ -117,6 +117,70 @@ fn loader() -> &'static Mutex<Loader> {
     })
 }
 
+/// Baked light fill in page illustrations (`#f3f3f3`). Matched with a small tolerance so WebP
+/// edges still count as background.
+const ART_BG_RGB: [u8; 3] = [243, 243, 243];
+const ART_BG_TOL: i16 = 18;
+
+fn near_art_bg(c: Color32) -> bool {
+    if c.a() == 0 {
+        return false;
+    }
+    let dr = (i16::from(c.r()) - i16::from(ART_BG_RGB[0])).abs();
+    let dg = (i16::from(c.g()) - i16::from(ART_BG_RGB[1])).abs();
+    let db = (i16::from(c.b()) - i16::from(ART_BG_RGB[2])).abs();
+    dr <= ART_BG_TOL && dg <= ART_BG_TOL && db <= ART_BG_TOL
+}
+
+/// Flood-fills from the image edges: near-`#f3f3f3` background becomes transparent so a dark
+/// banner fill shows through. Light mode still looks the same because the banner behind is
+/// `ART_BG`. Interior art that happens to use a similar grey is left alone.
+pub(crate) fn key_out_art_bg(img: &mut ColorImage) {
+    let w = img.width();
+    let h = img.height();
+    if w == 0 || h == 0 {
+        return;
+    }
+    let mut seen = vec![false; w * h];
+    let mut stack: Vec<(usize, usize)> = Vec::with_capacity(w * 2 + h * 2);
+    for x in 0..w {
+        stack.push((x, 0));
+        if h > 1 {
+            stack.push((x, h - 1));
+        }
+    }
+    for y in 1..h.saturating_sub(1) {
+        stack.push((0, y));
+        if w > 1 {
+            stack.push((w - 1, y));
+        }
+    }
+    let pixels = img.pixels_mut();
+    while let Some((x, y)) = stack.pop() {
+        let i = y * w + x;
+        if seen[i] {
+            continue;
+        }
+        seen[i] = true;
+        if !near_art_bg(pixels[i]) {
+            continue;
+        }
+        pixels[i] = Color32::TRANSPARENT;
+        if x > 0 {
+            stack.push((x - 1, y));
+        }
+        if x + 1 < w {
+            stack.push((x + 1, y));
+        }
+        if y > 0 {
+            stack.push((x, y - 1));
+        }
+        if y + 1 < h {
+            stack.push((x, y + 1));
+        }
+    }
+}
+
 fn decode(bytes: &[u8]) -> Option<([usize; 2], ColorImage)> {
     let img = image::load_from_memory_with_format(bytes, image::ImageFormat::WebP).ok()?.into_rgba8();
     let (w, h) = img.dimensions();
@@ -125,7 +189,9 @@ fn decode(bytes: &[u8]) -> Option<([usize; 2], ColorImage)> {
         return None;
     }
     let size = [w as usize, h as usize];
-    Some((size, ColorImage::from_rgba_unmultiplied(size, img.as_raw())))
+    let mut color = ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+    key_out_art_bg(&mut color);
+    Some((size, color))
 }
 
 impl Loader {
@@ -238,9 +304,6 @@ pub fn place(banner: Rect, image: Vec2) -> Placement {
 /// Share of the image width, from the left, that is empty background in every illustration.
 const EMPTY_LEFT: f32 = 0.50;
 
-/// The illustration's background colour.
-const ART_BG: Color32 = Color32::from_rgb(243, 243, 243);
-
 /// Draws the banner for `title` if the page has art and there is room. Returns false when the
 /// caller should draw the plain header instead.
 pub fn banner(ui: &mut Ui, title: &str, subtitle: &str, right: &mut dyn FnMut(&mut Ui)) -> bool {
@@ -258,14 +321,15 @@ pub fn banner(ui: &mut Ui, title: &str, subtitle: &str, right: &mut dyn FnMut(&m
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let radius = CornerRadius::same(12);
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    painter.rect_filled(rect, radius, ART_BG);
+    let banner_fill = if theme::is_light() { theme::ART_BG() } else { theme::CARD() };
+    painter.rect_filled(rect, radius, banner_fill);
 
     let mut art_left = rect.left() + rect.width() * EMPTY_LEFT;
     if let Some(tex) = &tex {
         let size = tex.resolution_vec2();
         let p = place(rect, size);
         let mut mesh = egui::Mesh::with_texture(tex.id());
-        mesh.add_rect_with_uv(p.dest, p.uv, Color32::WHITE);
+        mesh.add_rect_with_uv(p.dest, p.uv, Color32::WHITE); // lint-colors: allow texture multiply
         painter.add(egui::Shape::mesh(mesh));
         let scale = rect.height() / size.y.max(1.0);
         art_left = p.dest.right() - size.x * scale * (1.0 - EMPTY_LEFT);
@@ -287,28 +351,21 @@ pub fn banner(ui: &mut Ui, title: &str, subtitle: &str, right: &mut dyn FnMut(&m
         }
         painter.add(egui::Shape::convex_polygon(pts, bg, Stroke::NONE));
     }
-    painter.rect_stroke(
-        rect,
-        radius,
-        Stroke::new(1.0_f32, Color32::from_black_alpha(if theme::is_light() { 18 } else { 60 })),
-        egui::StrokeKind::Inside,
-    );
+    painter.rect_stroke(rect, radius, Stroke::new(1.0_f32, theme::BORDER()), egui::StrokeKind::Inside);
 
-    // Text on the empty left part. The art background is light in both themes, so the text is dark.
-    let text_color = Color32::from_rgb(24, 28, 36);
-    let muted = Color32::from_rgb(70, 80, 98);
+    let text_color = if theme::is_light() { theme::ART_TEXT() } else { theme::TEXT() };
+    let muted = if theme::is_light() { theme::ART_MUTE() } else { theme::MUTED() };
     let pad = 20.0;
     let text_w = (art_left - rect.left() - pad * 1.5).max(120.0);
     let compact = height < 100.0;
-    let title_size = if compact { 21.0 } else { 26.0 };
     let left = rect.left() + pad;
 
     // Lay out title, subtitle and buttons, and centre the block vertically.
-    let title_galley = painter.layout(title.to_owned(), FontId::new(title_size, semibold_family()), text_color, text_w);
+    let title_galley = painter.layout(title.to_owned(), FontId::new(theme::PAGE_TITLE, semibold_family()), text_color, text_w);
     let sub_galley = if subtitle.is_empty() {
         None
     } else {
-        Some(painter.layout(subtitle.to_owned(), FontId::proportional(if compact { 12.5 } else { 13.5 }), muted, text_w))
+        Some(painter.layout(subtitle.to_owned(), FontId::proportional(theme::BODY), muted, text_w))
     };
     let mut block_h = title_galley.size().y + sub_galley.as_ref().map_or(0.0, |g| g.size().y + 3.0);
     let buttons_h = 28.0;
@@ -445,14 +502,15 @@ pub fn welcome_window(ctx: &egui::Context) {
                     .stroke(Stroke::new(1.0_f32, theme::BORDER()))
                     .corner_radius(CornerRadius::same(16))
                     .inner_margin(egui::Margin::same(0))
-                    .shadow(egui::Shadow { offset: [0, 12], blur: 32, spread: 0, color: Color32::from_black_alpha(90) }),
+                    .shadow(theme::card_shadow()),
             )
             .show(ctx, |ui| {
                 ui.set_width(w);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let hero_h = (w * 9.0 / 16.0).min(screen.height() * 0.45);
                 let (hero, _) = ui.allocate_exact_size(vec2(w, hero_h), Sense::hover());
-                ui.painter().rect_filled(hero, CornerRadius { nw: 16, ne: 16, sw: 0, se: 0 }, ART_BG);
+                let hero_bg = if theme::is_light() { theme::ART_BG() } else { theme::SOFT() };
+                ui.painter().rect_filled(hero, CornerRadius { nw: 16, ne: 16, sw: 0, se: 0 }, hero_bg);
                 if !paint_extra(ui, "welcome-hero", hero) {
                     // No hero imported yet: show the app logo instead.
                     let logo = Rect::from_center_size(hero.center(), Vec2::splat((hero_h * 0.55).min(180.0)));
@@ -467,13 +525,15 @@ pub fn welcome_window(ctx: &egui::Context) {
                 }
                 egui::Frame::new().inner_margin(egui::Margin::symmetric(28, 22)).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.0;
-                    ui.label(egui::RichText::new("Welcome to Procwell").size(26.0).family(semibold_family()).color(theme::TEXT()));
+                    ui.label(
+                        egui::RichText::new("Welcome to Procwell").size(theme::PAGE_TITLE).family(semibold_family()).color(theme::TEXT()),
+                    );
                     ui.label(
                         egui::RichText::new(
                             "See what your PC is doing, understand it in plain words, and fix small problems safely. \
                              Everything runs on this PC, and nothing changes unless you confirm it.",
                         )
-                        .size(14.0)
+                        .size(theme::BODY)
                         .color(theme::MUTED()),
                     );
                     ui.add_space(6.0);
@@ -483,7 +543,7 @@ pub fn welcome_window(ctx: &egui::Context) {
                         (crate::icons::CHAT_CIRCLE_DOTS, "Chat with your PC, using a local AI model if you have one"),
                     ] {
                         ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(icon).size(16.0).color(theme::ACCENT()));
+                            ui.label(egui::RichText::new(icon).size(theme::SECTION).color(theme::ACCENT()));
                             ui.add_space(4.0);
                             ui.label(egui::RichText::new(text).size(13.5).color(theme::TEXT()));
                         });
@@ -553,14 +613,15 @@ pub fn about_window(ctx: &egui::Context) {
                 .stroke(Stroke::new(1.0_f32, theme::BORDER()))
                 .corner_radius(CornerRadius::same(16))
                 .inner_margin(egui::Margin::same(0))
-                .shadow(egui::Shadow { offset: [0, 12], blur: 32, spread: 0, color: Color32::from_black_alpha(90) }),
+                .shadow(theme::card_shadow()),
         )
         .show(ctx, |ui| {
             ui.set_width(w);
             ui.spacing_mut().item_spacing.y = 0.0;
             if extra("about").is_some() {
                 let (banner, _) = ui.allocate_exact_size(vec2(w, w / 3.0), Sense::hover());
-                ui.painter().rect_filled(banner, CornerRadius { nw: 16, ne: 16, sw: 0, se: 0 }, ART_BG);
+                let hero_bg = if theme::is_light() { theme::ART_BG() } else { theme::SOFT() };
+                ui.painter().rect_filled(banner, CornerRadius { nw: 16, ne: 16, sw: 0, se: 0 }, hero_bg);
                 paint_extra(ui, "about", banner);
             }
             egui::Frame::new().inner_margin(egui::Margin::symmetric(28, 22)).show(ui, |ui| {
@@ -654,6 +715,21 @@ pub fn howto_image(ui: &mut Ui, title: &str) {
 mod tests {
     use super::*;
 
+    /// True when every edge pixel is either transparent or not near the baked light art fill.
+    fn edges_free_of_opaque_art_bg(img: &ColorImage) -> bool {
+        let w = img.width();
+        let h = img.height();
+        if w == 0 || h == 0 {
+            return true;
+        }
+        let px = img.pixels();
+        let check = |x: usize, y: usize| {
+            let c = px[y * w + x];
+            c.a() == 0 || !near_art_bg(c)
+        };
+        (0..w).all(|x| check(x, 0) && check(x, h - 1)) && (0..h).all(|y| check(0, y) && check(w - 1, y))
+    }
+
     #[test]
     fn every_mapped_name_is_a_known_page_file() {
         for t in ["Dashboard", "Guide", "Startup entries", "How local AI works", "Find file or window"] {
@@ -731,5 +807,35 @@ mod tests {
         assert_eq!(p.dest, narrow);
         assert!((p.uv.left() - (1.0 - 300.0 / 360.0)).abs() < 0.001);
         assert_eq!(p.uv.right(), 1.0);
+    }
+
+    #[test]
+    fn art_bg_key_out_clears_edge_fill_and_keeps_interior_colour() {
+        let bg = Color32::from_rgb(ART_BG_RGB[0], ART_BG_RGB[1], ART_BG_RGB[2]);
+        let accent = Color32::from_rgb(0, 120, 212); // lint-colors: allow synthetic art test colour
+        let w = 8usize;
+        let h = 6usize;
+        let mut pixels = vec![bg; w * h];
+        // Opaque “drawing” in the middle that must stay.
+        for y in 2..4 {
+            for x in 3..5 {
+                pixels[y * w + x] = accent;
+            }
+        }
+        let mut img = ColorImage::new([w, h], pixels);
+        assert!(!edges_free_of_opaque_art_bg(&img));
+        key_out_art_bg(&mut img);
+        assert!(edges_free_of_opaque_art_bg(&img), "edges must not keep opaque #f3f3f3");
+        assert_eq!(img.pixels()[2 * w + 3], accent);
+        assert_eq!(img.pixels()[0].a(), 0);
+        assert_eq!(img.pixels()[w - 1].a(), 0);
+    }
+
+    #[test]
+    fn decoded_page_art_has_no_opaque_art_bg_on_edges() {
+        for (name, bytes) in PAGE_ART {
+            let (_, img) = decode(bytes).unwrap_or_else(|| panic!("{name} should decode"));
+            assert!(edges_free_of_opaque_art_bg(&img), "{name}: opaque light fill still on an edge");
+        }
     }
 }

@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
+use eframe::egui::{self, Align, Layout, RichText, Ui};
 
 use crate::icons as icon;
 use crate::know_ingest::{self, KnowConfig};
@@ -158,7 +158,13 @@ fn step_card(ui: &mut Ui, n: u32, title: &str, state: StepState, body: impl FnOn
                 StepState::Todo => (MUTED(), n.to_string()),
             };
             ui.painter().circle_filled(rect.center(), 14.0, color.gamma_multiply(0.22));
-            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::new(14.0, theme::semibold_family()), color);
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                glyph,
+                egui::FontId::new(theme::BODY, theme::semibold_family()),
+                color,
+            );
             ui.label(theme::h2(title).color(TEXT()));
             if state == StepState::Done {
                 pill(ui, None, "Done", GREEN());
@@ -397,7 +403,7 @@ impl App {
                     }
                     None => format!("Starting the download… {secs} s"),
                 };
-                ui.add(egui::ProgressBar::new(frac).text(RichText::new(text).color(Color32::WHITE)));
+                ui.add(egui::ProgressBar::new(frac).text(RichText::new(text).color(theme::ON_ACCENT())));
                 ui.label(caption(format!(
                     "{} · this can take a few minutes; you can leave this page.",
                     if p.status.is_empty() { "connecting" } else { &p.status }
@@ -542,7 +548,7 @@ impl App {
                                 format!(" · {}", crate::safety::clip_text(&prog.current, 60))
                             }
                         ))
-                        .color(Color32::WHITE),
+                        .color(theme::ON_ACCENT()),
                     ),
                 );
                 ui.label(caption("Runs at low priority. Pausing keeps what is done so far."));

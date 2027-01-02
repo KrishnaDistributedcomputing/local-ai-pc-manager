@@ -951,7 +951,7 @@ impl App {
                     ui.label(caption("Enter to ask · Shift+Enter for a new line"));
                 });
             });
-            egui::CollapsingHeader::new(RichText::new("Advanced: choose the data yourself").size(12.0).color(theme::MUTED()))
+            egui::CollapsingHeader::new(RichText::new("Advanced: choose the data yourself").size(theme::CAPTION).color(theme::MUTED()))
                 .id_salt("chat_adv")
                 .default_open(false)
                 .show(ui, |ui| {
@@ -1382,7 +1382,7 @@ fn sources_ui(ui: &mut Ui, m: &Msg) -> Option<Fix> {
                 icon::WARNING,
                 unknown.join(", ")
             ))
-            .size(12.0)
+            .size(theme::CAPTION)
             .color(AMBER()),
         );
     }
@@ -1404,7 +1404,7 @@ fn chat_bubble(ui: &mut Ui, m: &Msg, settings: &Settings, last_answer: bool, bus
                     .inner_margin(egui::Margin::symmetric(14, 10))
                     .show(ui, |ui| {
                         ui.set_max_width(full * 0.78 - 30.0);
-                        ui.add(egui::Label::new(RichText::new(&m.text).size(14.5).color(TEXT())).wrap());
+                        ui.add(egui::Label::new(RichText::new(&m.text).size(theme::BODY).color(TEXT())).wrap());
                     });
             });
         }
@@ -1490,7 +1490,7 @@ fn chat_bubble(ui: &mut Ui, m: &Msg, settings: &Settings, last_answer: bool, bus
                 }
                 crate::feedback::report_button(ui, &m.title, &format!("{}: {}", m.title, m.text));
                 if let Some(t) = &m.tech {
-                    egui::CollapsingHeader::new(RichText::new("Technical details").size(12.0).color(theme::MUTED()))
+                    egui::CollapsingHeader::new(RichText::new("Technical details").size(theme::CAPTION).color(theme::MUTED()))
                         .id_salt(("chat_tech", m.id))
                         .default_open(false)
                         .show(ui, |ui| {
@@ -1593,11 +1593,17 @@ fn starter_grid(ui: &mut Ui, ready: bool, has_index: bool) -> Option<&'static st
                         p + egui::vec2(28.0, 0.0),
                         egui::Align2::LEFT_TOP,
                         *title,
-                        FontId::new(14.0, theme::semibold_family()),
+                        FontId::new(theme::BODY, theme::semibold_family()),
                         TEXT(),
                     );
                     let sub = crate::safety::clip_text(sub, ((w - 44.0) / 6.2) as usize);
-                    ui.painter().text(p + egui::vec2(28.0, 22.0), egui::Align2::LEFT_TOP, sub, FontId::proportional(12.0), theme::MUTED());
+                    ui.painter().text(
+                        p + egui::vec2(28.0, 22.0),
+                        egui::Align2::LEFT_TOP,
+                        sub,
+                        FontId::proportional(theme::CAPTION),
+                        theme::MUTED(),
+                    );
                     let resp = if ready { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp };
                     if resp.clicked() && ready {
                         picked = Some(*q);

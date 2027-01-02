@@ -484,7 +484,7 @@ impl App {
                             ui.separator();
                             ui.label(semi(format!("{} {}  ·  {}  ·  {}", it.entry.name, it.entry.version, it.entry.scope.label(), size_text(it.entry.size_kb))));
                             ui.label(caption(format!("Keeps: {}", it.kept)));
-                            ui.add(egui::Label::new(RichText::new(&it.command).monospace().size(12.0).color(TEXT())).wrap());
+                            ui.add(egui::Label::new(RichText::new(&it.command).monospace().size(theme::CAPTION).color(TEXT())).wrap());
                             ui.label(caption(format!("Signature: {}{}", it.signature, if it.needs_admin { "  ·  needs administrator" } else { "" })));
                             for w in &it.warnings {
                                 ui.add(egui::Label::new(RichText::new(format!("{} {w}", icon::WARNING)).color(AMBER()).size(12.5)).wrap());
@@ -502,7 +502,7 @@ impl App {
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         let label = if *no_restore { format!("{}  Remove {} item(s) now", icon::TRASH, review.items.len()) } else { format!("{}  Create restore point and remove {}", icon::TRASH, review.items.len()) };
-                        let b = egui::Button::new(RichText::new(label).color(Color32::WHITE).family(theme::semibold_family())).fill(if ready { RED().gamma_multiply(0.75) } else { theme::TRACK() });
+                        let b = egui::Button::new(RichText::new(label).color(theme::ON_ACCENT()).family(theme::semibold_family())).fill(if ready { RED().gamma_multiply(0.75) } else { theme::TRACK() });
                         if ui.add_enabled(ready, b).clicked() {
                             go = Some((review.clone(), if *no_restore { RestorePolicy::Skip } else { RestorePolicy::Create }));
                         }
@@ -664,7 +664,7 @@ fn group_card(
                         .truncate(),
                     )
                     .on_hover_text(&m.entry.install_location);
-                    ui.add(egui::Label::new(RichText::new(&m.why).size(12.0).color(FAINT())).wrap());
+                    ui.add(egui::Label::new(RichText::new(&m.why).size(theme::CAPTION).color(FAINT())).wrap());
                 });
             });
         }

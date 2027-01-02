@@ -132,7 +132,7 @@ fn error_card(ui: &mut Ui, what: &str, e: &str) {
         let spot = if lower.contains("denied") || lower.contains("admin") || lower.contains("privilege") { "permission" } else { "error" };
         crate::graphics::spot(ui, spot, 104.0);
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(icon::WARNING).size(16.0).color(AMBER()));
+            ui.label(RichText::new(icon::WARNING).size(theme::SECTION).color(AMBER()));
             ui.label(RichText::new(format!("{what}: {e}")).color(AMBER()));
         });
         crate::feedback::report_button(ui, what, &format!("{what}: {e}"));
@@ -141,7 +141,7 @@ fn error_card(ui: &mut Ui, what: &str, e: &str) {
 
 fn level_color(l: Level) -> Color32 {
     match l {
-        Level::Critical => Color32::from_rgb(244, 63, 94),
+        Level::Critical => RED(),
         Level::Error => RED(),
         Level::Warning => AMBER(),
         Level::AuditFailure => VIOLET(),
@@ -706,7 +706,7 @@ impl App {
             notice(ui, AMBER(), |ui| {
                 ui.horizontal_wrapped(|ui| {
                     crate::graphics::spot_inline(ui, "permission", 40.0);
-                    ui.label(RichText::new(icon::SHIELD_WARNING).size(16.0).color(AMBER()));
+                    ui.label(RichText::new(icon::SHIELD_WARNING).size(theme::SECTION).color(AMBER()));
                     ui.label(
                         RichText::new(
                             "Starting, stopping and reconfiguring services needs administrator rights. Viewing works without them.",
@@ -1276,7 +1276,7 @@ impl App {
                     row.col(|ui| {
                         cell_text(
                             ui,
-                            num(t.action.as_str()).color(if t.flag.is_some() { AMBER() } else { MUTED() }).size(12.0),
+                            num(t.action.as_str()).color(if t.flag.is_some() { AMBER() } else { MUTED() }).size(theme::CAPTION),
                             t.action.as_str(),
                         )
                     });
@@ -1536,7 +1536,7 @@ impl App {
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    let b = egui::Button::new(RichText::new(&c.button).color(Color32::WHITE).family(theme::semibold_family()))
+                    let b = egui::Button::new(RichText::new(&c.button).color(theme::ON_ACCENT()).family(theme::semibold_family()))
                         .fill(if c.danger { RED().gamma_multiply(0.75) } else { ACCENT().gamma_multiply(0.9) });
                     if ui.add(b).clicked() {
                         go = true;
