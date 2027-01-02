@@ -330,4 +330,14 @@ PC at `4ffb9a2`: first frame ~203 ms (−5%), idle/minimised better, but Dashboa
 | 3 | Fixed 300 ms sleep before the second refresh, with no mark for sampler start | Short CPU floor (100 ms, overlapped with IO init); `--diag` marks for thread start, Engine::new, first send, disks/networks init, refresh start |
 | 4 | Page art decoded at full 1536×512 (~3 MiB RGBA each) | Downscale on decode to ≤1024×540; still lazy per page |
 
+## Third pass (after PC measure of `f84006f`)
+
+PC at `f84006f`: Dashboard data still ~978 ms. New marks showed `System::new + cpu` ~500–566 ms and the first process refresh ~360–760 ms; disks/networks were only 6–37 ms.
+
+| Rank | Finding | Fix in this head |
+| --- | --- | --- |
+| 1 | `refresh_cpu_all()` opened PDH / CPU usage before the first send | Empty `System::new()` only; CPU brand via `CpuRefreshKind::nothing()` after the first send; CPU% on the next tick; UI shows "—" until `cpu_ready` |
+| 2 | sysinfo's first process pass still `OpenProcess`+`GetProcessTimes` per PID | First snapshot from Toolhelp32 + working-set reads; later refreshes stay memory+CPU only (no exe/cmd/cwd/environ/user) |
+| 3 | Coarse refresh timing | `--diag` sub-steps: Toolhelp32, system memory, working sets, refresh processes / cpu usage / memory / disks / networks / build rows |
+
 **Left alone.** Release profile already `opt-level=3`, fat LTO, `codegen-units=1`, `strip`; `panic` unchanged. AI visuals 33 ms only on that page. Signature auto-check on Processes kept. Glow stays the Windows default (wgpu allocation not gated in this pass).

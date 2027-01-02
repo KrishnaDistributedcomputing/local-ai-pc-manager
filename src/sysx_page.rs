@@ -249,7 +249,11 @@ impl App {
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(semi("CPU core heatmap"));
-                ui.label(caption(format!("{} logical cores  ·  total {:.0}%", self.sampler.per_core.len(), self.sampler.total_cpu)));
+                ui.label(caption(if self.sampler.cpu_ready {
+                    format!("{} logical cores  ·  total {:.0}%", self.sampler.per_core.len(), self.sampler.total_cpu)
+                } else {
+                    format!("{} logical cores  ·  total —", self.sampler.per_core.len().max(1))
+                }));
             });
             viz_ui::core_heatmap(ui, "viz_cores", &self.sampler.per_core);
         });

@@ -114,6 +114,7 @@ pub fn fill(s: &mut Stats) {
         }
     }
     s.total_cpu = (s.rows.iter().map(|r| r.cpu).sum::<f32>() + 6.0).min(99.0);
+    s.cpu_ready = true;
     s.per_core = (0..14).map(|i| (s.total_cpu * (0.55 + 0.9 * wave(5.0 + i as f32, i as f32 * 1.3))).clamp(2.0, 100.0)).collect();
     s.mem_total = 32 * GB;
     s.mem_used = (14.6 * GB as f32 + wave(30.0, 0.0) * 0.6 * GB as f32) as u64;

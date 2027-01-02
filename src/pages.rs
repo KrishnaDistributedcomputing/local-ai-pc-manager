@@ -154,17 +154,27 @@ impl App {
             ui.spacing_mut().item_spacing.x = 16.0;
             crate::theme::responsive_columns(ui, 4, 190.0, 4, |ui, k| {
                 if k == 0 {
+                    let (cpu_frac, cpu_value, cpu_sub, cpu_col) = if s.cpu_ready {
+                        (
+                            s.total_cpu / 100.0,
+                            format!("{:.0}%", s.total_cpu),
+                            format!("{} logical cores", s.per_core.len()),
+                            level_color(s.total_cpu / 100.0),
+                        )
+                    } else {
+                        (0.0, "—".to_owned(), "Collecting first CPU sample…".to_owned(), MUTED())
+                    };
                     gauge_card(
                         ui,
                         "g_cpu",
                         icon::CPU,
                         "CPU usage",
-                        s.total_cpu / 100.0,
-                        &format!("{:.0}%", s.total_cpu),
-                        &format!("{} logical cores", s.per_core.len()),
+                        cpu_frac,
+                        &cpu_value,
+                        &cpu_sub,
                         &history_of(h, |p| f64::from(p.cpu)),
                         100.0,
-                        level_color(s.total_cpu / 100.0),
+                        cpu_col,
                     );
                 } else if k == 1 {
                     gauge_card(
@@ -232,12 +242,16 @@ impl App {
                                 }
                             });
                         });
-                        let top = top_n(rows, 5, TopKey::Cpu);
-                        let scale = top.first().map_or(10.0, |r| r.cpu).max(10.0);
-                        for r in &top {
-                            ui.push_id(("topcpu", r.pid), |ui| {
-                                hbar(ui, &r.name, r.cpu / scale, &crate::procs::fmt_percent(r.cpu), level_color(r.cpu / 60.0));
-                            });
+                        if !self.sampler.cpu_ready {
+                            ui.label(muted("Waiting for the first CPU sample…"));
+                        } else {
+                            let top = top_n(rows, 5, TopKey::Cpu);
+                            let scale = top.first().map_or(10.0, |r| r.cpu).max(10.0);
+                            for r in &top {
+                                ui.push_id(("topcpu", r.pid), |ui| {
+                                    hbar(ui, &r.name, r.cpu / scale, &crate::procs::fmt_percent(r.cpu), level_color(r.cpu / 60.0));
+                                });
+                            }
                         }
                     });
                 } else if k == 1 {
@@ -674,12 +688,12 @@ impl App {
                         ui.horizontal(|ui| {
                             icon_badge(ui, icon::CPU, ACCENT(), 28.0);
                             ui.label(h2("CPU"));
-                            ui.label(
-                                RichText::new(format!("{:.0}%", s.total_cpu))
-                                    .family(theme::semibold_family())
-                                    .size(theme::SECTION)
-                                    .color(level_color(s.total_cpu / 100.0)),
-                            );
+                            let (cpu_txt, cpu_col) = if s.cpu_ready {
+                                (format!("{:.0}%", s.total_cpu), level_color(s.total_cpu / 100.0))
+                            } else {
+                                ("—".to_owned(), MUTED())
+                            };
+                            ui.label(RichText::new(cpu_txt).family(theme::semibold_family()).size(theme::SECTION).color(cpu_col));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.label(caption(format!("Up {}", fmt_uptime(s.uptime_secs))));
                             });
