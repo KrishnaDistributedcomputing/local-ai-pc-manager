@@ -358,6 +358,13 @@ pub fn run() -> Result<(), eframe::Error> {
         std::process::exit(code);
     }
 
+    // Start the process sampler before session bookkeeping and window creation so the first
+    // snapshot races the renderer. Disks/networks stay deferred inside the sampler (see procs).
+    if !headless {
+        crate::procs::Sampler::spawn_early();
+        crate::perf::mark("sampler spawn_early returned");
+    }
+
     // Remember how this run starts so the next run can tell whether it ended cleanly, and start the
     // crash watchdog (Windows only; never in the preview build).
     let tracked = !crate::llm::demo_mode() && std::env::var_os("TOOLBOX_SHOT_DIR").is_none();
@@ -380,9 +387,6 @@ pub fn run() -> Result<(), eframe::Error> {
         });
     }
     crate::perf::mark("session done");
-    if !headless {
-        crate::procs::Sampler::spawn_early();
-    }
     let r = run_window(&args);
     if tracked {
         crate::heal_ops::session_end();

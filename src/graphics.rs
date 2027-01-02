@@ -181,6 +181,12 @@ pub(crate) fn key_out_art_bg(img: &mut ColorImage) {
     }
 }
 
+/// Largest texture we keep in GPU/RAM for page art. Banners draw at ≤140 pt high (~280 px at 2×);
+/// how-to panels are 16:9 across the content width. Full 1536×512 RGBA is ~3 MiB each and was a
+/// large share of the ~390 MiB working set once several pages had been opened.
+const MAX_TEX_W: u32 = 1024;
+const MAX_TEX_H: u32 = 540;
+
 fn decode(bytes: &[u8]) -> Option<([usize; 2], ColorImage)> {
     let img = image::load_from_memory_with_format(bytes, image::ImageFormat::WebP).ok()?.into_rgba8();
     let (w, h) = img.dimensions();
@@ -188,6 +194,15 @@ fn decode(bytes: &[u8]) -> Option<([usize; 2], ColorImage)> {
     if w == 0 || h == 0 || w > 4096 || h > 4096 {
         return None;
     }
+    let img = if w > MAX_TEX_W || h > MAX_TEX_H {
+        let scale = (MAX_TEX_W as f32 / w as f32).min(MAX_TEX_H as f32 / h as f32);
+        let nw = ((w as f32) * scale).round().max(1.0) as u32;
+        let nh = ((h as f32) * scale).round().max(1.0) as u32;
+        image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let (w, h) = img.dimensions();
     let size = [w as usize, h as usize];
     let mut color = ColorImage::from_rgba_unmultiplied(size, img.as_raw());
     key_out_art_bg(&mut color);
@@ -748,7 +763,10 @@ mod tests {
     }
 
     fn decode_ok(name: &str) -> bool {
-        embedded(name).and_then(|(_, b)| decode(b)).is_some_and(|(size, _)| size == [1536, 512])
+        // Page art ships at 1536×512 and is downscaled toward display size on decode.
+        embedded(name)
+            .and_then(|(_, b)| decode(b))
+            .is_some_and(|(size, _)| size[0] > 0 && size[1] > 0 && size[0] <= MAX_TEX_W as usize && size[1] <= MAX_TEX_H as usize)
     }
 
     #[test]
@@ -769,7 +787,8 @@ mod tests {
             assert!(!key.is_empty(), "{page} has no cache key");
             assert_eq!(embedded(key).map(|(k, _)| k), Some(key), "{page}");
             let size = decode(bytes).map(|(size, _)| size);
-            assert_eq!(size, Some([960, 540]), "{page} is not 960x540");
+            // Source is 960×540; under the texture cap that stays as-is.
+            assert_eq!(size, Some([960, 540]), "{page} is not 960x540 after decode");
         }
         for title in [
             "Dashboard",

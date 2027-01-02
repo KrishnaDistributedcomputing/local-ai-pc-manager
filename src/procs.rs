@@ -279,18 +279,32 @@ impl Sampler {
                         c.request_repaint();
                     }
                 };
+                // Gap diagnostic: compare this mark to `first frame` and to the first
+                // `sampler refresh starting` / `dashboard has process data` lines.
+                crate::perf::mark("sampler thread started");
+                let t_new = Instant::now();
                 let mut engine = Engine::new();
-                engine.all_io = false; // the first reading had them; later ones only for the Processes page
-                                       // The first CPU figures need two readings; take the second one soon (300 ms)
-                                       // instead of after the normal 2 s period.
+                crate::perf::timed_ms("sampler Engine::new (processes only)", t_new);
+                // First reading already skipped per-process disk IO; keep that for the second too
+                // until the Processes page asks for it.
+                engine.all_io = false;
                 let first = engine.share();
                 let n = first.rows.len();
                 if tx.send(first).is_err() {
                     return;
                 }
-                crate::perf::mark(&format!("sampler sent a snapshot ({n} processes)"));
+                crate::perf::mark(&format!("sampler sent first snapshot ({n} processes)"));
                 ctx_repaint();
-                std::thread::sleep(Duration::from_millis(300));
+                // Disks/networks were deferred so the first process list could land during window
+                // creation. Init them now; that work usually covers the gap sysinfo needs between
+                // CPU samples. Keep a short floor so CPU % is not nonsense on a very fast PC.
+                let enrich = Instant::now();
+                engine.ensure_io_sources();
+                let floor = Duration::from_millis(100);
+                if let Some(left) = floor.checked_sub(enrich.elapsed()) {
+                    std::thread::sleep(left);
+                }
+                crate::perf::mark("sampler second refresh starting");
                 engine.refresh();
                 loop {
                     let snap = engine.share();
@@ -309,6 +323,7 @@ impl Sampler {
                         Err(RecvTimeoutError::Disconnected) => break,
                     }
                     while wake_rx.try_recv().is_ok() {}
+                    crate::perf::mark("sampler refresh starting");
                     engine.refresh();
                 }
             })
@@ -331,6 +346,7 @@ impl Sampler {
 /// tools, which run on a worker thread.
 pub fn snapshot_blocking() -> Stats {
     let mut e = Engine::new();
+    e.ensure_io_sources();
     std::thread::sleep(Duration::from_millis(1000));
     e.refresh();
     e.s
@@ -378,23 +394,27 @@ struct Engine {
 }
 
 impl Engine {
+    /// Process list + memory + CPU only. Disks and networks are deferred to `ensure_io_sources`
+    /// so the first Dashboard snapshot is not blocked by drive/NIC enumeration (hundreds of ms on
+    /// a PC).
     fn new() -> Self {
+        let t_sys = Instant::now();
         let mut sys = System::new().ok();
         if let Some(sys) = sys.as_mut() {
             sys.refresh_cpu_all();
         }
+        crate::perf::timed_ms("sampler System::new + cpu", t_sys);
         let cpus = sys.as_ref().map_or(&[][..], System::cpus);
         let cpu_brand =
             cpus.first().map(|c| c.brand().trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Unknown CPU".to_owned());
         let mut e = Self {
             cores: cpus.len().max(1) as f32,
             all_io: true,
-            // new_with_refreshed_list_specifics already loaded kind; later refreshes skip it.
-            disks_need_kind: false,
+            disks_need_kind: true,
             started_cache: HashMap::new(),
             sys,
-            disks: Disks::new_with_refreshed_list_specifics(DiskRefreshKind::everything()).ok(),
-            networks: Networks::new_with_refreshed_list().ok(),
+            disks: None,
+            networks: None,
             last: Instant::now(),
             started: Instant::now(),
             s: Stats { cpu_brand, uptime_secs: System::uptime().unwrap_or(0), ..Stats::default() },
@@ -406,9 +426,26 @@ impl Engine {
         }
         // Light first snapshot: no per-process disk counters, so the Dashboard gets rows sooner.
         e.all_io = false;
+        crate::perf::mark("sampler refresh starting");
         e.refresh();
         e.all_io = true;
         e
+    }
+
+    /// Drive and NIC lists (skipped in `new` so the first process snapshot can race the window).
+    fn ensure_io_sources(&mut self) {
+        if self.disks.is_none() {
+            let t0 = Instant::now();
+            // Storage + IO only: kind metadata waits for the next disk refresh.
+            self.disks = Disks::new_with_refreshed_list_specifics(DiskRefreshKind::nothing().with_storage().with_io_usage()).ok();
+            self.disks_need_kind = true;
+            crate::perf::timed_ms("sampler disks init", t0);
+        }
+        if self.networks.is_none() {
+            let t0 = Instant::now();
+            self.networks = Networks::new_with_refreshed_list().ok();
+            crate::perf::timed_ms("sampler networks init", t0);
+        }
     }
 
     /// Snapshot for the UI: one deep clone wrapped in Arc (shared until the next sample).

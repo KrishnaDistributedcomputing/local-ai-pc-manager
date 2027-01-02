@@ -319,4 +319,15 @@ Written while adding them. Decisions: one flat `index.bin` with brute-force cosi
 | Drop eframe `default_fonts` | Smaller exe (app fonts remain) |
 | Document `CloseMainWindow` / watchdog hazard | Safer before/after scripts |
 
-**Left alone.** Release profile already `opt-level=3`, fat LTO, `codegen-units=1`, `strip`; `panic` unchanged. AI visuals 33 ms only on that page. Signature auto-check on Processes kept. Full wgpu feature-gate left for a later size pass.
+## Second pass (after PC measure of first head)
+
+PC at `4ffb9a2`: first frame ~203 ms (−5%), idle/minimised better, but Dashboard process data ~936 ms (+10% vs v0.16.1's 851). First sampler refresh itself was only ~150–300 ms and ended near the Dashboard-ready mark, so ~650–750 ms after launch (mostly after first frame) was spent *before* that refresh began.
+
+| Rank | Finding | Fix in this head |
+| --- | --- | --- |
+| 1 | `Engine::new` built disks (`DiskRefreshKind::everything()`) and networks before the first process list | First snapshot is processes/CPU/memory only; disks/networks init after the first send |
+| 2 | Sampler started only after `session_begin` | `spawn_early` runs before session bookkeeping so it races the window |
+| 3 | Fixed 300 ms sleep before the second refresh, with no mark for sampler start | Short CPU floor (100 ms, overlapped with IO init); `--diag` marks for thread start, Engine::new, first send, disks/networks init, refresh start |
+| 4 | Page art decoded at full 1536×512 (~3 MiB RGBA each) | Downscale on decode to ≤1024×540; still lazy per page |
+
+**Left alone.** Release profile already `opt-level=3`, fat LTO, `codegen-units=1`, `strip`; `panic` unchanged. AI visuals 33 ms only on that page. Signature auto-check on Processes kept. Glow stays the Windows default (wgpu allocation not gated in this pass).
