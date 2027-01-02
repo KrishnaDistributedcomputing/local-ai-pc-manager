@@ -492,7 +492,6 @@ compiled and covered by unit tests, but have **not yet been fully exercised on a
 - Browser icon extraction from installed executables
 - Agents on a real Windows schedule
 - Feedback & issues on Windows: opening the browser, the clipboard, the draft and `feedback` folder locations, and how GitHub treats the prefilled link in a repository with issue templates (blank issues are enabled for this)
-- Media Foundation camera capture for **Silent speak (Preview)** on Chat with your PC (camera frames only; it does not recognise speech; no visual-speech model is bundled)
 - Disk usage **Move to Recycle Bin (Preview)** and process **command line** display on real Windows (see `docs/WINDOWS_SMOKE.md`)
 
 Treat those as untested on hardware until you, or a later release note, say otherwise.

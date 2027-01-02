@@ -42,8 +42,7 @@ def base_tree(tmp: Path) -> None:
     )
     (tmp / "docs" / "HELP.md").write_text(
         "# Help\nCredential Manager names begin with WindowsToolbox/ for LLM keys;\n"
-        "VirusTotal uses Procwell/virustotal-api-key.\n"
-        "Silent speak is a camera preview and does not recognise speech.\n",
+        "VirusTotal uses Procwell/virustotal-api-key.\n",
         encoding="utf-8",
     )
 

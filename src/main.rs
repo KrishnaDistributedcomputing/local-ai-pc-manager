@@ -114,9 +114,6 @@ mod disk_actions_demo;
 #[cfg(windows)]
 mod disk_actions_win;
 mod shot;
-mod silent;
-#[cfg(windows)]
-mod silent_win;
 mod snapshot;
 mod snapshot_cli;
 mod startup;
@@ -734,12 +731,6 @@ impl eframe::App for App {
         self.feedback_tick(ctx);
         if theme::take_explain_request(ctx) {
             self.explain_open = true;
-        }
-
-        // The camera is only ever on while the Chat page is showing.
-        if self.tab != Tab::AgentChat && self.agents.chat.silent.camera_active() {
-            self.agents.chat.silent.turn_off();
-            self.agents.chat.silent.poll();
         }
         if self.tab != self.prev_tab {
             if self.tab == Tab::Security && !self.scan.running() && self.scan.started.elapsed() > RESCAN_AFTER {

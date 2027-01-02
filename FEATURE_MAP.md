@@ -7,7 +7,13 @@ added, removed or materially changed. Current version: 0.16.2.
 
 - User-facing docs and registry text lead with outcomes (what is running, safe cleanup, signatures) instead of AI branding.
 - Optional Chat, **Explain this**, agents and **Know my PC** are described once as model-backed features; **AI providers** and **How local AI works** are renamed to **Models** and **How models work** in docs (in-app labels match in the same release).
-- No behaviour change; packaging versions bump to 0.16.2.
+- Packaging versions bump to 0.16.2.
+
+## Removed Silent speak (camera preview), v0.16.2
+
+- Feature name: Silent speak (Preview).
+- Status: removed. The Chat camera panel, `silent.rs` / `silent_win.rs`, Media Foundation capture and related screenshot hooks are gone. Procwell no longer accesses the camera.
+- Verification: `python3 tools/check_no_camera.py` and `python3 tools/test_check_no_camera.py` fail if Media Foundation or camera-capture APIs return under `src/`.
 
 ## Changes in 0.16.0
 

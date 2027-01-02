@@ -114,10 +114,10 @@ def main(path):
         check(not risky, "every static import is a KnownDLL or an API set"
               + (f" (risky: {', '.join(risky)})" if risky else ""))
 
-    # Media Foundation (camera preview) is optional on Windows N editions: it must be loaded at run
-    # time, never imported, or the app would not start there.
+    # Silent speak / camera capture was removed in v0.16.2: Media Foundation must not appear as an
+    # import (and must not be reintroduced via source — see tools/check_no_camera.py).
     mf = [d for d in static + delay if d in ("mf.dll", "mfplat.dll", "mfreadwrite.dll", "mfsensorgroup.dll")]
-    check(not mf, "Media Foundation is loaded at run time, not imported" + (f" (imported: {', '.join(mf)})" if mf else ""))
+    check(not mf, "Media Foundation is not imported (camera feature removed)" + (f" (imported: {', '.join(mf)})" if mf else ""))
 
     sec = oh.DATA_DIRECTORY[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]]
     print(f"note Authenticode signature: {'present (' + str(sec.Size) + ' bytes)' if sec.Size else 'not signed'}")

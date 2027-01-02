@@ -43,7 +43,7 @@ access, network call and LLM tool path.
 
 **Unsafe-code policy (new).** `src/main.rs` has `#![deny(unsafe_code)]` and `#![deny(clippy::undocumented_unsafe_blocks)]`. Modules with no
 Win32/COM/WinRT calls carry `#![forbid(unsafe_code)]` (a compile error if someone adds unsafe there). Modules that must call Windows APIs
-(`cmd`, `secrets`, `startup`, `launch_win`, `trainer_sys`, `dupes_win`, `office`'s `native` submodule, the Media Foundation and
+(`cmd`, `secrets`, `startup`, `launch_win`, `trainer_sys`, `dupes_win`, `office`'s `native` submodule, and
 Windows-event code, among others) carry `#![allow(unsafe_code)]` with a one-line reason, and every block has a `// SAFETY:` comment (two
 missing ones in `launch_win::verify` were added). The `windows` crate has no safe wrapper for these calls; the alternative would be more
 third-party code. `cargo clippy -- -D warnings` passes on Linux and on the MSVC target.
@@ -239,9 +239,13 @@ Residual risks: (a) secret scrubbing is pattern based. (b) The index is unencryp
 
 New unit tests (chunker, globs and exclude rules, walk, config validation, extractors, docx and zip bomb, secrets, incremental re-index, system documents, cosine top-k, index file, open-path safety, prompt fencing and redaction) and fuzz properties (index loader, zip/docx, chunker, glob, scrubber, HTML, embed replies); Linux and MSVC `clippy --all-targets -- -D warnings`; `cargo audit`; `cargo deny check`; `tools/check_pe.py`.
 
+## Note (v0.16.2): camera feature removed
+
+Silent speak (the Chat camera preview added in v0.8.3) was removed in v0.16.2. Procwell no longer accesses the camera, loads Media Foundation, or ships `silent.rs` / `silent_win.rs`. The historical v0.8.3 controls below describe the design that shipped then; they are not current behaviour. `tools/check_no_camera.py` fails if camera / Media Foundation APIs reappear under `src/`.
+
 ## v0.8.3: Explain this, fix suggestions, crash analyzer, Silent speak (Preview)
 
-New code: `explain.rs`, `silent.rs`, `silent_win.rs`, additions in `chat_page.rs`, `agent_runner.rs`, `agent_tools.rs`, `manage.rs`, `manage_win.rs`.
+New code (at the time): `explain.rs`, `silent.rs`, `silent_win.rs`, additions in `chat_page.rs`, `agent_runner.rs`, `agent_tools.rs`, `manage.rs`, `manage_win.rs`.
 
 | Risk | Control |
 |---|---|

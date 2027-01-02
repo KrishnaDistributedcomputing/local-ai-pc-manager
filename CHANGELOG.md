@@ -9,6 +9,7 @@ GitHub releases page.
 - **In-app labels:** sidebar group **Automate**; pages **Models** and **How models work**; Chat / Explain tooltips and empty states say model, not AI.
 - **Docs:** Automate section no longer says AI; **Models** and **How models work** replace **AI providers** and **How local AI works**.
 - **MCP and assistants:** registry and extension text describe read-only MCP for Claude Desktop, VS Code and other clients.
+- **Removed Silent speak (camera preview).** Procwell no longer uses the camera.
 
 ## v0.16.1 preview
 

@@ -1455,10 +1455,6 @@ impl App {
                 a.chat.queued.push_back("When does my car insurance renew, and what does it cost?".to_owned());
             }
             "crash-analyzer" => a.chat.queued.push_back(crate::chat_page::CRASH_QUESTION.to_owned()),
-            "silent-speak" => {
-                a.chat.silent.shot_open = true;
-                a.chat.silent.turn_on(ctx);
-            }
             _ => {}
         }
     }
@@ -1497,7 +1493,6 @@ impl App {
                 }
                 planned
             }
-            "silent-speak" => self.agents.chat.silent.frame.is_some(),
             "agent-editor" => self.agents.preview.as_ref().is_some_and(|j| j.ok().is_some()),
             _ => true,
         }

@@ -92,8 +92,6 @@ pub const CHECK: &str = "\u{E182}";
 pub const PLUGS_CONNECTED: &str = "\u{EB5A}";
 pub const EYE: &str = "\u{E220}";
 pub const WRENCH: &str = "\u{E5D4}";
-pub const CAMERA: &str = "\u{E10E}";
-pub const CAMERA_SLASH: &str = "\u{E110}";
 
 // v0.9.3
 pub const CARET_RIGHT: &str = "\u{E13A}";
