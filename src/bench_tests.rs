@@ -62,6 +62,32 @@ fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0
 }
 
+/// Pure-logic cost of the process creation-stamp cache (no Win32): how many reads a busy list needs.
+#[test]
+#[ignore]
+fn bench_creation_stamp_merge() {
+    use crate::procs::merge_creation_stamps;
+    use std::collections::HashMap;
+    let mut cache = HashMap::new();
+    let mut pids: Vec<u32> = (1..5_000).collect();
+    let t = Instant::now();
+    for round in 0..200 {
+        // ~1% churn each round
+        if round > 0 {
+            for (i, pid) in pids.iter_mut().enumerate().take(50) {
+                *pid = 10_000 + round * 50 + i as u32;
+            }
+        }
+        let mut reads = 0u64;
+        merge_creation_stamps(&mut cache, &pids, |pid| {
+            reads += 1;
+            Some(u64::from(pid) * 1000)
+        });
+        std::hint::black_box(reads);
+    }
+    println!("BENCH creation_stamp_merge 5k pids x200 rounds (~1% churn): {:.2} ms total, cache {}", ms(t), cache.len());
+}
+
 #[test]
 #[ignore]
 fn bench_search() {

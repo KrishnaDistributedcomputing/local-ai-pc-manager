@@ -48,6 +48,16 @@ added, removed or materially changed. Current version: 0.16.2.
 
 Deferred in 0.16.0: per-user Startup enable/disable (separate PR); system tray; vendor-agnostic GPU; trusted code signing / winget; PDF text extraction; open-handle enumeration.
 
+## Performance pass (post-0.16.1, draft)
+
+### Idle CPU, sampler cost and first-frame work
+- Feature name: Speed and idle-CPU pass.
+- Purpose: lower time to first frame, time until Dashboard process data is ready (v0.16.1 PC baseline median ~1.3 s), idle CPU while open or minimised (baseline ~0.8% / barely lower when minimised), working set / exe size, and Processes refresh cost — without changing behaviour, privacy redaction or safety checks.
+- Entry point: every page; measurement with `procwell.exe --diag` or `TOOLBOX_PERF=1` (see `docs/WINDOWS_SMOKE.md` section E).
+- Expected behavior: per-PID creation FILETIMEs are deferred until the Processes page is open (and cached across samples); sampler snapshots are shared with `Arc`; disk kind is not re-queried every sample; egui's 60 fps spinner is not used (12 fps paced spinner); while minimised or hidden the UI is not painted and only usage-history work runs on a 10 s wake; `--diag` / `TOOLBOX_PERF` timing is off unless requested; security scan workers start after the first frame; egui `default_fonts` are not bundled (app fonts only); Processes and Software avoid per-frame clone/sort of the full list when data is unchanged.
+- Acceptance criteria: no change to process-identity fail-closed rules, MCP/snapshot redaction, or user-visible copy; unit tests cover creation-stamp merge, disk refresh kind and pace flags; CI green on Linux and Windows.
+- Verification: `cargo test --locked`; on the PC, compare E1–E5 to the v0.16.1 baseline (first frame ~367 ms, dashboard data ~1,258 ms, settled idle ~0.8% CPU / ~400 MiB WS, exe ~26.7 MiB).
+
 ## Visual refresh (Fluent palette), v0.16.1
 
 ### Windows 11 Fluent colour and density refresh

@@ -77,6 +77,11 @@ fn lock_file(m: &Mutex<Option<File>>) -> std::sync::MutexGuard<'_, Option<File>>
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// True when `--diag` opened the startup.log file.
+pub fn diag_enabled() -> bool {
+    lock_file(&DIAG).is_some()
+}
+
 /// Starts appending to `%AppData%\Windows Toolbox\startup.log` (created if needed).
 pub fn start_diag() {
     let dir = cmd::app_config_dir();
@@ -94,8 +99,12 @@ pub fn start_diag() {
     }
 }
 
-/// One start-up step, when `--diag` is on: timestamped line in the log and on stderr.
+/// One start-up / performance step: timestamped line in the log (when `--diag`) and on stderr
+/// (when `--diag` or `TOOLBOX_PERF=1`). No-op otherwise, so idle runs stay quiet.
 pub fn diag(step: &str) {
+    if !crate::perf::logging() {
+        return;
+    }
     let line = format!("{}  {step}", cmd::local_stamp(cmd::now_unix()));
     if let Some(f) = lock_file(&DIAG).as_mut() {
         let _ = writeln!(f, "{line}");
@@ -331,6 +340,7 @@ pub fn run() -> Result<(), eframe::Error> {
     if has_flag(&args, "--diag") {
         start_diag();
     }
+    crate::perf::enable_from_env();
     install_panic_hook(headless);
     crate::perf::mark_start();
     diag("process hardening done");

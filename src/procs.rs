@@ -5,9 +5,10 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 
-type Early = Option<(Receiver<Stats>, Sender<()>)>;
+type Early = Option<(Receiver<std::sync::Arc<Stats>>, Sender<()>)>;
 static EARLY: std::sync::Mutex<Early> = std::sync::Mutex::new(None);
 static EARLY_CTX: std::sync::Mutex<Option<eframe::egui::Context>> = std::sync::Mutex::new(None);
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sysinfo::{DiskRefreshKind, Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -239,7 +240,7 @@ pub fn identity_matches(
 /// Handle to the background sampler thread. The UI thread never calls sysinfo itself, so a slow
 /// process or drive query can never freeze the window.
 pub struct Sampler {
-    rx: Receiver<Stats>,
+    rx: Receiver<Arc<Stats>>,
     wake: Sender<()>,
 }
 
@@ -264,7 +265,7 @@ impl Sampler {
         *EARLY.lock().unwrap_or_else(|e| e.into_inner()) = Some((rx, wake));
     }
 
-    fn start_thread(ctx: Option<eframe::egui::Context>) -> (Receiver<Stats>, Sender<()>) {
+    fn start_thread(ctx: Option<eframe::egui::Context>) -> (Receiver<Arc<Stats>>, Sender<()>) {
         if let Some(c) = ctx {
             *EARLY_CTX.lock().unwrap_or_else(|e| e.into_inner()) = Some(c);
         }
@@ -282,18 +283,22 @@ impl Sampler {
                 engine.all_io = false; // the first reading had them; later ones only for the Processes page
                                        // The first CPU figures need two readings; take the second one soon (300 ms)
                                        // instead of after the normal 2 s period.
-                if tx.send(engine.s.clone()).is_err() {
+                let first = engine.share();
+                let n = first.rows.len();
+                if tx.send(first).is_err() {
                     return;
                 }
-                crate::perf::mark(&format!("sampler sent a snapshot ({} processes)", engine.s.rows.len()));
+                crate::perf::mark(&format!("sampler sent a snapshot ({n} processes)"));
                 ctx_repaint();
                 std::thread::sleep(Duration::from_millis(300));
                 engine.refresh();
                 loop {
-                    if tx.send(engine.s.clone()).is_err() {
+                    let snap = engine.share();
+                    let n = snap.rows.len();
+                    if tx.send(snap).is_err() {
                         break; // the window has closed
                     }
-                    crate::perf::mark(&format!("sampler sent a snapshot ({} processes)", engine.s.rows.len()));
+                    crate::perf::mark(&format!("sampler sent a snapshot ({n} processes)"));
                     // Only a page with live numbers needs a new frame for every reading; the others pick
                     // the reading up whenever they next draw (the usage history asks for one every 10 s).
                     if crate::pace::live() {
@@ -312,7 +317,7 @@ impl Sampler {
     }
 
     /// The newest snapshot, if one arrived since the last call.
-    pub fn latest(&self) -> Option<Stats> {
+    pub fn latest(&self) -> Option<Arc<Stats>> {
         self.rx.try_iter().last()
     }
 
@@ -331,6 +336,29 @@ pub fn snapshot_blocking() -> Stats {
     e.s
 }
 
+/// Keeps FILETIME creation stamps across samples: only new PIDs are opened, gone PIDs are dropped.
+/// `read` is called only for PIDs missing from the cache. Unit-tested with a fake reader.
+pub fn merge_creation_stamps(cache: &mut HashMap<u32, u64>, live_pids: &[u32], mut read: impl FnMut(u32) -> Option<u64>) {
+    let live: HashSet<u32> = live_pids.iter().copied().collect();
+    cache.retain(|pid, _| live.contains(pid));
+    for &pid in live_pids {
+        if let std::collections::hash_map::Entry::Vacant(slot) = cache.entry(pid) {
+            if let Some(t) = read(pid) {
+                slot.insert(t);
+            }
+        }
+    }
+}
+
+/// Disk list refresh: storage and IO rates every sample; disk "kind" only once (it does not change).
+fn disk_refresh_kind(first: bool) -> DiskRefreshKind {
+    if first {
+        DiskRefreshKind::everything()
+    } else {
+        DiskRefreshKind::nothing().with_storage().with_io_usage()
+    }
+}
+
 /// sysinfo 0.40 constructors are fallible (`Error::Unsupported`); a missing source just leaves its
 /// part of the dashboard empty instead of panicking.
 struct Engine {
@@ -342,6 +370,10 @@ struct Engine {
     cores: f32,
     /// Read every process's disk counters, whatever page is open (agent tools do).
     all_io: bool,
+    /// True until the first disk refresh has included kind metadata.
+    disks_need_kind: bool,
+    /// Surviving-PID cache of GetProcessTimes stamps (avoids OpenProcess on every sample).
+    started_cache: HashMap<u32, u64>,
     s: Stats,
 }
 
@@ -357,6 +389,9 @@ impl Engine {
         let mut e = Self {
             cores: cpus.len().max(1) as f32,
             all_io: true,
+            // new_with_refreshed_list_specifics already loaded kind; later refreshes skip it.
+            disks_need_kind: false,
+            started_cache: HashMap::new(),
             sys,
             disks: Disks::new_with_refreshed_list_specifics(DiskRefreshKind::everything()).ok(),
             networks: Networks::new_with_refreshed_list().ok(),
@@ -375,12 +410,19 @@ impl Engine {
         e.all_io = true;
         e
     }
+
+    /// Snapshot for the UI: one deep clone wrapped in Arc (shared until the next sample).
+    fn share(&self) -> Arc<Stats> {
+        Arc::new(self.s.clone())
+    }
+
     fn refresh(&mut self) {
         #[cfg(not(windows))]
         if demo::enabled() {
             demo::fill(&mut self.s);
             return;
         }
+        let t0 = Instant::now();
         let mut kind = ProcessRefreshKind::nothing().with_cpu().with_memory();
         if self.all_io || crate::pace::wants_disk_io() {
             kind = kind.with_disk_usage();
@@ -394,7 +436,9 @@ impl Engine {
             }
         }
         if let Some(disks) = self.disks.as_mut() {
-            disks.refresh_specifics(true, DiskRefreshKind::everything());
+            let first = self.disks_need_kind;
+            disks.refresh_specifics(true, disk_refresh_kind(first));
+            self.disks_need_kind = false;
         }
         if let Some(networks) = self.networks.as_mut() {
             networks.refresh(true);
@@ -405,6 +449,7 @@ impl Engine {
         self.refresh_disks(secs);
         self.refresh_networks(secs);
         self.push_history();
+        crate::perf::timed_ms("sampler refresh", t0);
     }
 
     fn refresh_system(&mut self, secs: f64) {
@@ -425,8 +470,16 @@ impl Engine {
             .collect();
         self.s.parents = sys.processes().iter().filter_map(|(pid, p)| p.parent().map(|pp| (pid.as_u32(), pp.as_u32()))).collect();
         // Full-precision creation times for tree links. On Windows this is GetProcessTimes
-        // (FILETIME). On the Linux preview, native::creation_time supplies a stand-in per PID.
-        self.s.started = self.s.rows.iter().filter_map(|r| creation_time(r.pid).map(|t| (r.pid, t))).collect();
+        // (FILETIME). Deferred until the Processes page is open: opening every PID on the first
+        // Dashboard sample was the main reason "dashboard has process data" took ~1 s on a PC.
+        // Surviving PIDs reuse the cache so revisiting Processes stays cheap.
+        if crate::pace::wants_creation_stamps() {
+            let pids: Vec<u32> = self.s.rows.iter().map(|r| r.pid).collect();
+            merge_creation_stamps(&mut self.started_cache, &pids, creation_time);
+            self.s.started = self.started_cache.clone();
+        } else {
+            self.s.started.clear();
+        }
         self.s.total_cpu = sys.global_cpu_usage();
         self.s.per_core = sys.cpus().iter().map(|c| c.usage().min(100.0)).collect();
         self.s.mem_used = sys.used_memory();
@@ -615,8 +668,12 @@ mod native {
     }
 
     /// Captures the process creation time at selection (or any other moment before an action).
+    /// Opens the process once and reads only `GetProcessTimes` (no image-path query).
     pub fn creation_time(pid: u32) -> Option<u64> {
-        process_identity(pid).and_then(|(_, c)| c)
+        // SAFETY: plain Win32 call; the handle is owned by the guard.
+        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+        let p = Proc(h);
+        creation_from_handle(p.0)
     }
 
     fn image_from_handle(h: HANDLE) -> String {
@@ -892,6 +949,28 @@ mod fmt_tests {
         assert_eq!(fmt_percent(52.6), "53%");
         assert_eq!(group_thousands(1234567), "1,234,567");
         assert_eq!(group_thousands(999), "999");
+    }
+
+    #[test]
+    fn merge_creation_stamps_only_reads_new_pids() {
+        let mut cache = HashMap::from([(1, 100u64), (2, 200)]);
+        let mut reads = Vec::new();
+        merge_creation_stamps(&mut cache, &[2, 3], |pid| {
+            reads.push(pid);
+            Some(u64::from(pid) * 100)
+        });
+        assert_eq!(reads, vec![3], "surviving PID 2 must not be re-opened");
+        assert_eq!(cache.get(&1), None, "gone PID dropped");
+        assert_eq!(cache.get(&2), Some(&200));
+        assert_eq!(cache.get(&3), Some(&300));
+    }
+
+    #[test]
+    fn disk_refresh_skips_kind_after_the_first_pass() {
+        let first = disk_refresh_kind(true);
+        assert!(first.kind() && first.storage() && first.io_usage());
+        let later = disk_refresh_kind(false);
+        assert!(!later.kind() && later.storage() && later.io_usage());
     }
 }
 

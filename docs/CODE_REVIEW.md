@@ -277,3 +277,46 @@ Written while adding them. Decisions: one flat `index.bin` with brute-force cosi
 **Known limits.** The Windows-only parts compile and are clippy-clean for `x86_64-pc-windows-msvc` but have not run on Windows. The Linux preview shows demo data. The how-local-ai page quotes the app's real constants and has a test that fails if they change.
 
 **Checks.** `cargo test`, `cargo test fuzz_` (and 20,000 cases per property in release), `cargo clippy --all-targets -- -D warnings` on Linux and MSVC, `cargo audit`, `cargo deny check`, `tools/check_pe.py` (no CFG, import list reviewed).
+
+# Speed and idle-CPU review (post-0.16.1)
+
+**Method.** Ranked hot-path audit, then safe changes only (no behaviour, privacy or safety edits; no user-facing copy). Measurement on Windows is owner-side via `--diag` / `TOOLBOX_PERF=1` (see `docs/WINDOWS_SMOKE.md` section E). Linux numbers below are compile/test only unless marked.
+
+## Windows PC baseline (v0.16.1, i7-11370H, warm)
+
+| Metric | Value |
+| --- | --- |
+| First frame (`--diag`) | median 367 ms (219 / 511 / 367) |
+| Dashboard process data ready | median 1,258 ms — slowest user-visible step |
+| Fresh idle 60 s then settled | ~3.5% avg then ~0.8% CPU; ~403 MiB WS / 313 MiB private |
+| Minimised | ~0.78% CPU (barely lower than settled idle) |
+| Long-running Dashboard | 0.23% CPU, 219 MiB WS |
+| Exe | 26.7 MiB |
+
+## Ranked findings (before this pass)
+
+| Rank | Finding | Expected impact |
+| --- | --- | --- |
+| 1 | Every sample (including the first) called `creation_time` → `OpenProcess` for every PID | Dominates “dashboard has process data” (~1.3 s) |
+| 2 | Minimised window still painted and kept heal/usage timers | Minimised CPU ≈ focused idle |
+| 3 | `ui.spinner()` requested ~60 fps while loading | Idle CPU spikes on Processes / Disk / Network loads |
+| 4 | Frame-rate Mutex and `diag` stderr ran even without `--diag` | Constant per-frame cost |
+| 5 | Deep `Stats` clone; Processes/Software rebuilt views every frame | Alloc churn |
+| 6 | `DiskRefreshKind::everything()` every sample; security scan in `App::new` | Extra start-up / sample work |
+| 7 | egui `default_fonts` bundled beside Inter/Phosphor | Exe / working-set size |
+| — | `panic = "abort"`; `CloseMainWindow` vs Winit helper | abort unsafe; document close hazard |
+
+## What changed
+
+| Change | Expected effect |
+| --- | --- |
+| Defer creation FILETIMEs until Processes is open; cache survivors; lighter `creation_time` | Much faster first Dashboard snapshot; fewer opens later |
+| Skip painting + most timers while minimised; `App::logic` for hidden | Minimised CPU should fall below focused idle |
+| `Arc<Stats>` sampler handoff | Less clone traffic |
+| Paced `theme::spinner`; gate `--diag` / `TOOLBOX_PERF` | Lower load/idle overhead |
+| Lighter disk refresh; defer `Scan::start` to first frame | Less start-up contention |
+| Processes/Software view caches | Less per-frame work |
+| Drop eframe `default_fonts` | Smaller exe (app fonts remain) |
+| Document `CloseMainWindow` / watchdog hazard | Safer before/after scripts |
+
+**Left alone.** Release profile already `opt-level=3`, fat LTO, `codegen-units=1`, `strip`; `panic` unchanged. AI visuals 33 ms only on that page. Signature auto-check on Processes kept. Full wgpu feature-gate left for a later size pass.

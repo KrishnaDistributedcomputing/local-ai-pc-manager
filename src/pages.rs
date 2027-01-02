@@ -138,11 +138,10 @@ impl App {
         let net_peak = net_hist.iter().copied().fold(1_048_576.0_f32, f32::max);
         let disk_hist = history_of(h, |p| p.disk_io);
         let disk_peak = disk_hist.iter().copied().fold(1_048_576.0_f32, f32::max);
-        let sys_drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_owned());
         let drive = s
             .disk_rows
             .iter()
-            .find(|d| d.mount.to_ascii_uppercase().starts_with(&sys_drive.to_ascii_uppercase()))
+            .find(|d| d.mount.to_ascii_uppercase().starts_with(&self.system_drive.to_ascii_uppercase()))
             .or_else(|| s.disk_rows.first());
         let (disk_frac, disk_sub) = drive.map_or((0.0, "No disk found".to_owned()), |d| {
             let f = if d.total == 0 { 0.0 } else { d.used as f32 / d.total as f32 };
@@ -185,7 +184,7 @@ impl App {
                         ui,
                         "g_disk",
                         icon::HARD_DRIVES,
-                        &format!("Disk {sys_drive} used"),
+                        &format!("Disk {} used", self.system_drive),
                         disk_frac,
                         &format!("{:.0}%", disk_frac * 100.0),
                         &disk_sub,
@@ -485,10 +484,11 @@ impl App {
         }
 
         let filtering = !self.insp.filter.trim().is_empty();
-        let rows: Vec<ProcRow> = if filtering {
-            rows.iter().filter(|r| crate::inspect::matches_query(&r.name, r.pid, &self.insp.filter)).cloned().collect()
+        // Keep the Rc when not filtering — cloning hundreds of ProcRow every frame was free CPU.
+        let rows: std::rc::Rc<Vec<ProcRow>> = if filtering {
+            std::rc::Rc::new(rows.iter().filter(|r| crate::inspect::matches_query(&r.name, r.pid, &self.insp.filter)).cloned().collect())
         } else {
-            rows.as_ref().clone()
+            std::rc::Rc::clone(&rows)
         };
         if self.insp.tree {
             self.process_tree_table(ui);
@@ -499,21 +499,28 @@ impl App {
             let total_mem = self.sampler.mem_total.max(1) as f32;
             let sort = self.sort;
             let mut clicked = None;
-            let list_sigs: std::collections::HashMap<u32, (String, Color32, bool, String)> = rows
-                .iter()
-                .map(|r| {
-                    let sg = self.sig_of(r.pid);
-                    (
-                        r.pid,
+            let sig_gen = self.insp.sigs.generation();
+            if self.sig_label_cache.as_ref().is_none_or(|(g, _)| *g != sig_gen) {
+                let map = self
+                    .insp
+                    .sig_cache
+                    .iter()
+                    .map(|(&pid, sg)| {
                         (
-                            sg.status.label().to_owned(),
-                            crate::inspect_page::sig_color(sg.status),
-                            sg.status.is_warning(),
-                            crate::inspect_page::sig_text(&sg),
-                        ),
-                    )
-                })
-                .collect();
+                            pid,
+                            (
+                                sg.status.label().to_owned(),
+                                crate::inspect_page::sig_color(sg.status),
+                                sg.status.is_warning(),
+                                crate::inspect_page::sig_text(sg),
+                            ),
+                        )
+                    })
+                    .collect();
+                self.sig_label_cache = Some((sig_gen, std::rc::Rc::new(map)));
+            }
+            // Rc clone so the table borrow does not overlap select_process.
+            let list_sigs = self.sig_label_cache.as_ref().map(|(_, m)| std::rc::Rc::clone(m)).unwrap_or_default();
             // Leave room below the table for the details of the selected process.
             let reserve = if self.selected.is_some() { 330.0 } else { 8.0 };
             let table_height = (crate::inspect_page::visible_below(ui) - reserve).max(220.0);

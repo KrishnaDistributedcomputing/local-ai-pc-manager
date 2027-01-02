@@ -55,6 +55,8 @@ pub struct InspectUi {
     pub cmdline_reveal: bool,
     pub sigs: Job<HashMap<u32, SigInfo>>,
     pub sig_cache: HashMap<u32, SigInfo>,
+    /// `sigs.generation()` when `sig_cache` was last copied.
+    pub sig_cache_gen: u64,
     pub find_query: String,
     pub find: Job<FindResult>,
     pub find_done_for: Option<String>,
@@ -79,6 +81,7 @@ impl Default for InspectUi {
             cmdline_reveal: false,
             sigs: Job::new(),
             sig_cache: HashMap::new(),
+            sig_cache_gen: 0,
             find_query: String::new(),
             find: Job::new(),
             find_done_for: None,
@@ -131,8 +134,11 @@ impl App {
     pub(crate) fn ensure_signatures(&mut self, ctx: &egui::Context) {
         self.insp.sigs.poll();
         if let Some(Ok(m)) = self.insp.sigs.data.as_ref() {
-            if self.insp.sig_cache != *m {
+            // Compare by job generation — a full HashMap equality check every frame was wasted work.
+            let gen = self.insp.sigs.generation();
+            if self.insp.sig_cache_gen != gen {
                 self.insp.sig_cache = m.clone();
+                self.insp.sig_cache_gen = gen;
             }
         }
         let stale = self.insp.sigs.loaded_at.is_none() || self.insp.sigs.data.is_none();
@@ -188,7 +194,7 @@ impl App {
                 self.insp.find.start(ui.ctx(), move || Ok(inspect::find_module(&q, &pids)));
             }
             if self.insp.find.loading() {
-                ui.spinner();
+                crate::theme::spinner(ui);
             }
         });
         self.insp.find.poll();
@@ -391,7 +397,7 @@ impl App {
             ui.label(semi(format!("Details: {name} (PID {pid})")));
             let Some(res) = self.insp.detail.data.as_ref() else {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::theme::spinner(ui);
                     ui.label(muted("Reading…"));
                 });
                 return;
@@ -426,7 +432,7 @@ impl App {
             match self.insp.cmdline.data.as_ref() {
                 None if self.insp.cmdline.loading() => {
                     ui.horizontal(|ui| {
-                        ui.spinner();
+                        crate::theme::spinner(ui);
                         ui.label(muted("Reading command line…"));
                     });
                 }
@@ -608,7 +614,7 @@ impl App {
         });
         let Some(res) = self.insp.net.data.as_ref() else {
             ui.horizontal(|ui| {
-                ui.spinner();
+                crate::theme::spinner(ui);
                 ui.label(muted("Reading network endpoints…"));
             });
             return;
@@ -690,7 +696,7 @@ impl App {
         });
         let Some(res) = self.insp.autoruns.data.as_ref() else {
             ui.horizontal(|ui| {
-                ui.spinner();
+                crate::theme::spinner(ui);
                 ui.label(muted("Reading startup entries and checking signatures…"));
             });
             return;

@@ -706,7 +706,7 @@ impl App {
                 let n = self.sysx.disk_progress.entries.load(Ordering::Relaxed);
                 let b = self.sysx.disk_progress.bytes.load(Ordering::Relaxed);
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::theme::spinner(ui);
                     ui.label(muted(format!(
                         "Scanning in the background (low priority)… {} items, {}",
                         crate::procs::group_thousands(n),
@@ -1100,7 +1100,7 @@ impl App {
                     go = true;
                 }
                 if self.sysx.file_job.loading() {
-                    ui.spinner();
+                    crate::theme::spinner(ui);
                 }
             });
             if go && !self.sysx.file_job.loading() {
@@ -1187,7 +1187,7 @@ impl App {
             ui.label(caption("Press the button, then click any window on the screen. Esc cancels."));
             ui.horizontal_wrapped(|ui| {
                 if self.sysx.picker.active {
-                    ui.spinner();
+                    crate::theme::spinner(ui);
                     ui.label(RichText::new("Click the window you want to identify… (Esc to cancel)").color(ACCENT()));
                     if ui.button("Cancel").clicked() {
                         self.sysx.picker.cancel();
@@ -1238,7 +1238,7 @@ impl App {
                 });
             }
         } else if job.loading() {
-            ui.spinner();
+            crate::theme::spinner(ui);
         } else if let Some(res) = job.data.as_ref() {
             match res {
                 Ok(r) => {

@@ -11,7 +11,7 @@ Backend harness results (same functions the UI calls) may supplement this list. 
 1. Copy the unsigned exe to a working folder.
 2. Confirm SHA-256 matches the PR note.
 3. Start as a **standard user** first: `.\procwell.exe`
-4. Optional: `.\procwell.exe --diag` and keep `startup.log` if anything fails.
+4. Optional: `.\procwell.exe --diag` and keep `startup.log` if anything fails. For speed marks without a log file, `$env:TOOLBOX_PERF=1; .\procwell.exe` prints the same timing lines on stderr (first frame, sampler refresh, frames per 5 s).
 5. Optional local helper (never MCP): `.\procwell.exe --smoke-cmdline <pid>` prints one process command line to stdout and exits.
 
 ## A. Process command line (local only)
@@ -72,6 +72,22 @@ Notes from that run (fixed after `2f0f25e`): refusal text said "Disk actions pre
 Recorded on Windows 11 Enterprise build 26300 (standard user, self-signed build of `4ce9fe9`): backend harness passed command-line isolation (including protected processes), snapshot/MCP absence of 262 real command lines, recycle of a dummy folder into Recycle Bin namespace, junction/UNC/missing/summary refusals, confirmation path, and basic perf. Failures from that run (stale disk index selection, explorer.exe under System32, MCP path truncate at 64, terminating-process status text) were fixed in later heads.
 
 **Heads after `2f0f25e` still need a re-smoke** on the exact SHA before preview approval.
+
+## E. Speed / idle CPU (before–after helper)
+
+Use a release build. Capture stderr or `startup.log`. Baseline on an i7-11370H (v0.16.1 warm): first frame ~367 ms median, dashboard process data ~1,258 ms median, settled idle ~0.8% CPU / ~400 MiB WS, minimised ~0.78% (barely lower — this pass aims to cut that).
+
+| # | Steps | Record |
+| --- | --- | --- |
+| E1 | `$env:TOOLBOX_PERF='1'; .\procwell.exe` (or `--diag`) | `perf: first frame at N ms`, `app constructed`, `security scan started (after first frame)`, `dashboard has process data` (target: well under the 1.2 s baseline) |
+| E2 | Leave Dashboard focused, idle 30 s | `N frames in 5.0 s` lines — expect a low count (not ~300) |
+| E3 | Minimise for 30 s | Frames should nearly stop; sampler ~10 s; CPU below the focused idle figure |
+| E4 | Open Processes, wait for signatures | Note time to a populated Signature column; UI should stay responsive (paced spinner, not locked) |
+| E5 | Task Manager: Procwell CPU / WS while idle on Dashboard and while minimised | Compare to the previous build on the same PC |
+
+### Testing hazard: closing the process
+
+`Process.CloseMainWindow()` can hit a Winit helper window instead of the egui root viewport; force-killing the process is treated as a crash by the optional watchdog (safe-mode relaunch). Prefer Alt+F4, the window Close button, or ending the task only after the main window has closed. Do not use `CloseMainWindow` alone in automated before/after scripts.
 
 ## Sign-off
 
